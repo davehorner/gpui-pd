@@ -1,0 +1,3 @@
+# The native build script reads Pd's backslash-LF continuation lines directly.
+# Keep this upstream build input identical on Windows and Unix checkouts.
+crates/pd-engine-sys/vendor/pure-data/libpd/Makefile text eol=lf
