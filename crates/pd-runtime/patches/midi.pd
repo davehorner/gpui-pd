@@ -1,0 +1,13 @@
+#N canvas 40 40 1050 700 12;
+#X obj 30 30 r emidi-note;
+#X obj 30 70 list prepend next;
+#X obj 30 110 list trim;
+#X obj 30 150 clone emidi-voice 32;
+#X obj 30 195 clip~ -0.95 0.95;
+#X obj 30 240 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;
+#X connect 4 0 5 1;

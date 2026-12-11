@@ -1,0 +1,3 @@
+The .pd help patches in this directory are unmodified fixtures copied from
+pure-data/pure-data at revision 35d40769d4d6130c017c6fddc93ed74c8dabf0f6.
+Copyright Miller Puckette and others. BSD license: public/licenses/Pure-Data-BSD.txt.

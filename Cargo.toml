@@ -1,0 +1,78 @@
+[package]
+name = "gpui-pd"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+authors = ["David Horner"]
+repository = "https://github.com/davehorner/gpui-pd"
+documentation = "https://docs.rs/gpui-pd"
+readme = "README.md"
+keywords = ["pure-data", "audio", "gpui", "editor", "wasm"]
+categories = ["multimedia::audio", "gui"]
+publish = ["crates-io"]
+license = "MIT"
+description = "GPUI Kit editor for the reusable Pure Data runtime"
+include = ["/src/**", "/examples/**", "/scripts/pd-shell/**", "/assets/**", "/patches/**", "/web/*.js", "/public/library/manifest.json", "/public/library/assets.bin", "/public/licenses/**", "/build.rs", "/README.md", "/RELEASING.md", "/LICENSE"]
+
+[package.metadata.docs.rs]
+features = ["web-assets"]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[workspace]
+members = ["crates/pd-engine-sys", "crates/pd-runtime"]
+exclude = ["vendor/1-visible-dave"]
+resolver = "3"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["ui"]
+ui = ["dep:gpui-kit"]
+shell = ["ui", "dep:gpui-shell"]
+web-assets = ["pd-runtime/web-assets"]
+native-host = ["ui", "pd-runtime/native", "dep:cpal"]
+
+[[bin]]
+name = "gpui-pd"
+path = "src/main.rs"
+required-features = ["ui"]
+
+[[example]]
+name = "trigger-fixtures"
+required-features = ["ui"]
+
+[[example]]
+name = "library-fixtures"
+required-features = ["ui"]
+
+[[bin]]
+name = "gpui-pd-assets"
+path = "src/bin/assets.rs"
+required-features = ["web-assets"]
+
+[dependencies]
+pd-runtime = { path = "crates/pd-runtime", version = "0.1.0" }
+gpui-kit = { version = "=0.13.0", optional = true, default-features = false, features = ["gpui-pre", "component", "assets"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-channel = "0.3"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+cpal = { version = "0.18.2", optional = true }
+gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs", "components"], optional = true }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+

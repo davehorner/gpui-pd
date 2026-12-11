@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>Embedded Pd assignment audit</title>
+<style>body{background:#111827;color:#e5e7eb;font:16px system-ui;padding:24px}button{font:inherit;padding:10px}pre{white-space:pre-wrap}</style>
+<h1>All embedded Pd songs through Rust Player.assign</h1>
+<button id="run" disabled>Loading Rust WASM…</button><button id="stop">Stop</button>
+<p id="status">Loading…</p><pre id="results"></pre>
+<script type="module">
+import init,* as api from './pkg/pd_assignment_audit.js';
+await init();const songs=JSON.parse(api.catalog());
+const run=document.querySelector('#run'),status=document.querySelector('#status'),output=document.querySelector('#results');
+let stopped=false;run.disabled=false;run.textContent='Run all assignments';status.textContent=`Ready: ${songs.length} embedded Pd songs`;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const check=(ok,message)=>{if(!ok)throw Error(message);};
+const snap=()=>JSON.parse(api.snapshot());
+const requests=()=>performance.getEntriesByType('resource').map(e=>e.name);
+document.querySelector('#stop').onclick=()=>{stopped=true;if(snap().playing)api.toggle();};
+run.onclick=async()=>{
+ run.disabled=true;stopped=false;const results=[];
+ try{
+  for(let i=0;i<songs.length;i++){
+   if(stopped)throw Error('Stopped');status.textContent=`Assigning ${songs[i].title}`;
+   // The first assignment resumes AudioContext directly in this button gesture.
+   api.assign(i);let samples=[];
+   for(let n=0;n<12;n++){await delay(250);samples.push(snap());}
+   let last=samples.at(-1);check(last.playing && last.status.includes(songs[i].patch),JSON.stringify(last));
+   check(!samples.some(s=>/error|failed|no such|couldn.t create/i.test(s.status)),JSON.stringify(samples));
+   for(let c=0;c<2;c++)check(samples.some(s=>s.rms[c]>-65&&s.peak[c]>-65),`No stereo output ${songs[i].patch} channel ${c}`);
+   api.mute();await delay(300);const muted=snap();check(muted.muted&&muted.playing&&muted.rms.every(v=>v===-100)&&muted.peak.every(v=>v===-100),'Mute failed');
+   api.mute();api.volume(-40);await delay(250);const zero=snap();check(zero.volume===0&&zero.rms.every(v=>v===-100),'Zero volume failed');
+   api.volume(40);await delay(400);const restored=snap();check(restored.peak.every(v=>v>-65),'Audio did not return');
+   api.toggle();await delay(500);const paused=snap();check(!paused.playing&&paused.rms.every(v=>v===-100),'Pause failed');
+   api.toggle();await delay(500);const resumed=snap();check(resumed.playing&&resumed.peak.every(v=>v>-65),'Resume failed');
+   api.toggle();await delay(150);
+   results.push({...songs[i],passed:true,samples,muted,zero,restored,paused,resumed});output.textContent=JSON.stringify({passed:results.length,total:songs.length,songs:results},null,2);
+  }
+  const urls=requests();check(!urls.some(u=>/puredata\/|pd-songs\/|\/songs\/|\.(pd|txt|wav)(\?|$)/.test(u)),'Song data was fetched');
+  const engines=urls.filter(u=>u.includes('pd-engine.wasm'));check(engines.length===1,'Expected one shared engine fetch: '+engines.length);
+  status.textContent=`PASS ${results.length}/${songs.length}: Rust assignment, embedded companions, stereo meters, mute, volume, pause/resume; no song fetches; one shared engine`;
+ }catch(error){status.textContent='FAIL '+error.stack;console.error(error);if(snap().playing)api.toggle();}
+ finally{run.disabled=false;}
+};
+</script>

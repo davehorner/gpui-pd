@@ -1,0 +1,20 @@
+[package]
+name = "pd-assignment-audit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+e_midi = { path = "../../vendor/1-visible-dave/vendor/e-midi/e_midi", default-features = false, features = ["pd", "web"] }
+wasm-bindgen = "0.2"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

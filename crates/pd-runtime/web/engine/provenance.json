@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/pure-data/pure-data",
+  "revision": "35d40769d4d6130c017c6fddc93ed74c8dabf0f6",
+  "compiler": "Emscripten 7.0.4",
+  "optimization": "-O3 -flto",
+  "npm": false,
+  "debug": false,
+  "compatibility": [
+    "m_obj.c: register existing _inlet_wrong adapter for typed inlet errors"
+  ]
+}

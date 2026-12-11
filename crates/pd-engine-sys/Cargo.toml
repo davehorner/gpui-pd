@@ -1,0 +1,27 @@
+[package]
+name = "pd-engine-sys"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+authors = ["David Horner"]
+repository = "https://github.com/davehorner/gpui-pd"
+documentation = "https://docs.rs/pd-engine-sys"
+readme = "README.md"
+keywords = ["pure-data", "audio", "dsp", "ffi"]
+categories = ["multimedia::audio", "external-ffi-bindings"]
+license = "BSD-3-Clause"
+description = "Pinned upstream Pure Data sources and raw embedding bindings"
+publish = ["crates-io"]
+include = ["src/**", "compat/**", "vendor/**", "build.rs", "README.md", "LICENSE*"]
+links = "pd_engine"
+
+[package.metadata.docs.rs]
+features = ["native"]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[features]
+default = []
+native = []
+
+[build-dependencies]
+cc = "1"

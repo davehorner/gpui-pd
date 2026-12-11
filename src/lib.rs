@@ -1,0 +1,221 @@
+#![cfg(feature="ui")]
+extern crate gpui_kit as gpui;
+mod editor;
+pub mod library;
+pub use pd_runtime::{live, model, vu};
+#[cfg(all(feature = "shell", not(target_family = "wasm")))]
+mod scripting;
+mod shortcuts;
+mod workspace;
+#[cfg(all(feature="native-host",not(target_family="wasm")))]
+pub mod native_host;
+
+pub use editor::Editor;
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::{prelude::*, *};
+use std::{borrow::Cow, cell::RefCell};
+pub use workspace::Workspace;
+pub use workspace::PdMenuAction;
+
+/// Services supplied by the application hosting an editor. Implementations may
+/// route audio, files and scripts without giving the editor application ownership.
+pub trait EditorHost {
+    fn dispatch(&self, command: &str, argument: &str) -> Result<(), String>;
+    fn poll(&self)->Vec<(String,String)>{vec![]}
+    fn native_files(&self)->bool{false}
+}
+pub struct BrowserHost;
+impl EditorHost for BrowserHost {
+    fn dispatch(&self, command: &str, argument: &str) -> Result<(), String> { dispatch(command, argument) }
+}
+
+/// Mount a complete dock/sidebar workspace in an existing GPUI application.
+/// The caller initializes GPUI Kit and chooses the application theme.
+pub fn embedded_workspace(window: &mut Window, cx: &mut App) -> Entity<Workspace> {
+    embedded_workspace_with_host(std::rc::Rc::new(BrowserHost), window, cx)
+}
+pub fn embedded_workspace_with_host(host: std::rc::Rc<dyn EditorHost>, window: &mut Window, cx: &mut App) -> Entity<Workspace> {
+    embedded_workspace_with_examples(host,library::examples(),window,cx)
+}
+/// Supply application-specific examples without changing the core editor catalog.
+pub fn embedded_workspace_with_examples(host: std::rc::Rc<dyn EditorHost>, examples:Vec<library::Example>, window: &mut Window, cx: &mut App) -> Entity<Workspace> {
+    register_fonts(cx);
+    let editor = cx.new(|cx| Editor::with_host(host, window, cx));
+    EDITOR.with(|current| *current.borrow_mut() = Some(editor.clone()));
+    cx.new(|cx| Workspace::with_examples(editor, examples, window, cx))
+}
+pub fn set_active(active: bool) {
+    let changed=ACTIVE.with(|value|value.replace(active)!=active);
+    #[cfg(target_family="wasm")]
+    if changed {set_browser_active(active);}
+    #[cfg(not(target_family="wasm"))]
+    let _=changed;
+}
+pub fn retain_application(handle: ApplicationHandle) { APPLICATION.with(|app| *app.borrow_mut() = Some(handle)); }
+#[cfg(target_family="wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen(module="/web/embedded-host.js")]
+extern "C" {
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=preparePdEditorHost)]
+    pub fn prepare_browser_host(libraries:&str);
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=preparePdEditorHost)]
+    pub fn prepare_browser_host_with_library(libraries:&str,manifest:&str,assets:&[u8]);
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=setPdEditorActive)]
+    fn set_browser_active(active:bool);
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=pdEditorLevels)]
+    /// Running, muted, RMS L/R, peak L/R (dBFS), and normalized output volume.
+    pub fn browser_output_levels()->Vec<f32>;
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=mutePdEditor)]
+    pub fn mute_browser_output(muted:bool);
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=volumePdEditor)]
+    pub fn volume_browser_output(volume:f32);
+}
+gpui_kit::assets::icon_assets!(
+    AppAssets,
+    [
+        Close,
+        Ellipsis,
+        Maximize,
+        Minimize,
+        PanelBottom,
+        PanelBottomOpen,
+        PanelLeft,
+        PanelLeftOpen,
+        PanelLeftClose,
+        PanelRight,
+        PanelRightOpen,
+        PanelRightClose,
+        ChevronDown,
+        ChevronRight,
+        ChevronLeft,
+        Eye,
+        EyeOff,
+        Check
+    ]
+);
+
+thread_local! {
+    static APPLICATION: RefCell<Option<ApplicationHandle>> = const { RefCell::new(None) };
+    static EDITOR: RefCell<Option<Entity<Editor>>> = const { RefCell::new(None) };
+    static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+#[cfg(target_family = "wasm")]
+use wasm_bindgen::prelude::*;
+
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(catch, js_namespace = pdHost, js_name = dispatch)]
+    fn host_dispatch(command: &str, source: &str) -> Result<(), JsValue>;
+}
+pub(crate) fn dispatch(command: &str, source: &str) -> Result<(), String> {
+    #[cfg(target_family = "wasm")]
+    {
+        host_dispatch(command, source).map_err(|e| format!("{e:?}"))
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let _ = (command, source);
+        Err("Audio/file actions currently require the browser host".into())
+    }
+}
+
+fn register_fonts(cx: &mut App) {
+    cx.text_system()
+        .add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf").as_slice()),
+        ])
+        .expect("Bundled fonts must load");
+}
+fn launch(cx: &mut App) {
+    gpui_kit::init(cx);
+    register_fonts(cx);
+    Theme::change(ThemeMode::Light, None, cx);
+    Theme::update(cx, |t| {
+        t.font_family = "Inter Variable".into();
+        t.mono_font_family = "JetBrains Mono".into();
+    });
+    gpui_kit::open_window(
+        WindowOptions {
+            titlebar: Some(TitlebarOptions {
+                title: Some("Pure Data — GPUI".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        cx,
+        |window, cx| {
+            let editor = cx.new(|cx| Editor::new(window, cx));
+            EDITOR.with(|e| *e.borrow_mut() = Some(editor.clone()));
+            cx.new(|cx| Workspace::new(editor, window, cx))
+        },
+    )
+    .detach_and_log_err(cx);
+    cx.activate(true);
+}
+
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen]
+pub fn run() {
+    console_error_panic_hook::set_once();
+    gpui_kit::platform::web_init();
+    use gpui_kit::web::{CanvasFontFallback, WebBackendPreference, WebPlatform};
+    let platform = std::rc::Rc::new(WebPlatform::new_with_backend_and_font_fallback(
+        false,
+        WebBackendPreference::Auto,
+        CanvasFontFallback::EmojiAndCjk,
+    ));
+    let http = std::sync::Arc::new(platform.fetch_http_client());
+    let app = Application::with_platform(platform)
+        .with_http_client(http)
+        .with_assets(AppAssets);
+    APPLICATION.with(|a| *a.borrow_mut() = Some(app.run_embedded(launch)));
+}
+
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen]
+pub fn editor_command(command: &str, argument: &str) -> Result<String, JsValue> {
+    let mut result = Err("Editor is still starting".to_owned());
+    APPLICATION.with(|app| {
+        if let Some(app) = app.borrow().as_ref() {
+            app.update(|cx| {
+                EDITOR.with(|e| {
+                    if let Some(editor) = e.borrow().as_ref() {
+                        result = editor.update(cx, |e, cx| e.command(command, argument, cx));
+                    }
+                })
+            });
+        }
+    });
+    result.map_err(|e| JsValue::from_str(&e))
+}
+
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen]
+pub fn editor_canvas_focused() -> bool {
+    if !ACTIVE.with(|value| value.get()) { return false; }
+    let mut focused = false;
+    APPLICATION.with(|app| {
+        if let Some(app) = app.borrow().as_ref() {
+            app.update(|cx| {
+                if let Some(window) = cx.windows().first().copied() {
+                    let _ = window.update(cx, |_, window, cx| {
+                        EDITOR.with(|editor| {
+                            if let Some(editor) = editor.borrow().as_ref() {
+                                focused = editor.read(cx).canvas_focused(window);
+                            }
+                        });
+                    });
+                }
+            });
+        }
+    });
+    focused
+}
+
+#[cfg(not(any(target_os="android",target_os="ios")))]
+pub fn run_native() {
+    gpui_kit::application().with_assets(AppAssets).run(launch);
+}

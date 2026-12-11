@@ -1,0 +1,13 @@
+The pinned Pure Data engine includes d_fft_fftsg.c from the OOURA FFT package.
+The following notice is preserved from that source file's Pd-specific prologue:
+
+Copyright:
+    Copyright(C) 1996-2001 Takuya OOURA
+    email: ooura@mmm.t.u-tokyo.ac.jp
+    download: http://momonga.t.u-tokyo.ac.jp/~ooura/fft.html
+    You may use, copy, modify this code for any purpose and
+    without fee. You may distribute this ORIGINAL package.
+
+The full source and Pd-specific prologue remain in
+vendor/pure-data/src/d_fft_fftsg.c in pd-engine-sys.
+Pinned upstream revision: 35d40769d4d6130c017c6fddc93ed74c8dabf0f6.

@@ -1,0 +1,9 @@
+#N canvas 0 0 900 650 12;
+#X text 50 35 Pure Data;
+#X text 50 65 Start DSP to hear the patch. Edit mode: Ctrl+E.;
+#X obj 80 145 osc~ 220;
+#X obj 80 225 *~ 0.05;
+#X obj 80 310 dac~;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;

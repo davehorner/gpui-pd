@@ -1,0 +1,94 @@
+name: Host gpui-pd on GitHub Pages
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-pd-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and validate the standalone editor
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache pinned build tools
+        uses: actions/cache@v4
+        with:
+          path: .tools
+          key: gpui-pd-tools-${{ runner.os }}-emsdk-7.0.4-bindgen-0.2.127-rust-1.100.0
+      - name: Install pinned Emscripten and wasm-bindgen
+        run: ./scripts/setup.ps1
+      - name: Build optimized UI and Pd engine
+        run: ./scripts/build-web.ps1
+      - name: Check the published site contents
+        run: python scripts/verify-web-dist.py
+      - name: Test native documents and Pd instances
+        run: cargo test --locked -p pd-runtime --features native -- --test-threads=1
+      - name: Test the real Pd WASM engine and embedded editor host
+        run: |
+          node scripts/test-engine.mjs
+          if ($LASTEXITCODE) { throw 'Pd engine regression failed' }
+          node --test scripts/test-editor-host.mjs
+          if ($LASTEXITCODE) { throw 'Editor host regression failed' }
+      - name: Disable Jekyll processing
+        run: New-Item -ItemType File -Force dist/.nojekyll | Out-Null
+      - name: Upload static site
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpui-pd-site
+          path: dist/
+          include-hidden-files: true
+          retention-days: 7
+
+  deploy:
+    name: Deploy standalone editor
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpui-pd-site
+          path: site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

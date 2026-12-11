@@ -1,0 +1,31 @@
+[package]
+name = "pd-runtime"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+authors = ["David Horner"]
+repository = "https://github.com/davehorner/gpui-pd"
+documentation = "https://docs.rs/pd-runtime"
+readme = "README.md"
+keywords = ["pure-data", "audio", "dsp", "wasm"]
+categories = ["multimedia::audio"]
+license = "MIT"
+description = "Pure Data patch model, live editing, and optional native/browser playback"
+publish = ["crates-io"]
+include = ["src/**", "patches/**", "tests/**", "web/**", "README.md", "LICENSE*"]
+
+[package.metadata.docs.rs]
+features = ["native", "web-assets"]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[features]
+default = []
+native = ["pd-engine-sys/native"]
+web = []
+web-assets = []
+
+[dependencies]
+pd-engine-sys = { path = "../pd-engine-sys", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+

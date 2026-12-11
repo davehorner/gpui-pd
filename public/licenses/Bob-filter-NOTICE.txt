@@ -1,0 +1,4 @@
+The bundled Pd engine includes bob~ from the pinned official Pure Data sources.
+Copyright 2015 Miller Puckette - BSD license.
+See Pure-Data-BSD.txt for the license terms.
+Source: https://github.com/pure-data/pure-data/tree/35d40769d4d6130c017c6fddc93ed74c8dabf0f6/extra/bob~

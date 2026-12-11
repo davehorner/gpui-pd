@@ -1,0 +1,910 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Node {
+    pub kind: String,
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Wire {
+    pub from: usize,
+    pub outlet: usize,
+    pub to: usize,
+    pub inlet: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Patch {
+    pub header: String,
+    pub nodes: Vec<Node>,
+    pub wires: Vec<Wire>,
+    pub children: BTreeMap<usize, Patch>,
+    pub data: BTreeMap<usize, Vec<f32>>,
+    pub trailing: BTreeMap<usize, Vec<String>>,
+    pub extra: Vec<String>,
+    #[serde(default)]
+    pub ids: Vec<u32>,
+}
+// Runtime identities are not part of a Pd document's saved contents.
+impl PartialEq for Patch {
+    fn eq(&self, other: &Self) -> bool {
+        self.header == other.header
+            && self.nodes == other.nodes
+            && self.wires == other.wires
+            && self.children == other.children
+            && self.data == other.data
+            && self.trailing == other.trailing
+            && self.extra == other.extra
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Widget {
+    pub name: String,
+    pub width: f32,
+    pub height: f32,
+    pub low: f32,
+    pub high: f32,
+    pub logarithmic: bool,
+    pub count: usize,
+    pub label: String,
+    pub label_x: f32,
+    pub label_y: f32,
+    pub font_size: f32,
+    pub font_style: u8,
+    pub draw_scale: bool,
+    pub background: u32,
+    pub foreground: u32,
+    pub label_color: u32,
+    pub initial: f32,
+}
+/// Split Pd atoms without losing escaped whitespace in symbols.
+pub fn atoms(text: &str) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut atom = String::new();
+    let mut escaped = false;
+    for c in text.chars() {
+        if c.is_whitespace() && !escaped {
+            if !atom.is_empty() {
+                result.push(std::mem::take(&mut atom));
+            }
+        } else {
+            atom.push(c);
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    if !atom.is_empty() {
+        result.push(atom);
+    }
+    result
+}
+fn number(a: &[&str], i: usize, default: f32) -> f32 {
+    a.get(i)
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(default)
+}
+fn color(a: &[&str], i: usize, default: u32) -> u32 {
+    let Some(s) = a.get(i) else { return default };
+    if let Some(hex) = s.strip_prefix('#') {
+        return u32::from_str_radix(hex, 16).unwrap_or(default);
+    }
+    // Pd's legacy packed negative colors use six bits per RGB channel.
+    if let Ok(v) = s.parse::<i32>() {
+        if v < 0 {
+            let c = (-1i64 - v as i64) as u32;
+            return ((c >> 12 & 63) << 18) | ((c >> 6 & 63) << 10) | ((c & 63) << 2);
+        }
+        const PALETTE: [u32; 30] = [
+            16579836, 10526880, 4210752, 16572640, 16572608, 16579784, 14220504, 14220540,
+            14476540, 16308476, 14737632, 8158332, 2105376, 16525352, 16559172, 15263784, 1370132,
+            2684148, 3952892, 16003312, 12369084, 6316128, 0, 9177096, 5779456, 7874580, 2641940,
+            17488, 5256, 5767248,
+        ];
+        return PALETTE[v as usize % PALETTE.len()];
+    }
+    default
+}
+impl Node {
+    pub fn widget(&self) -> Option<Widget> {
+        if self.kind != "obj" {
+            return None;
+        }
+        let raw = atoms(&self.text);
+        let a: Vec<_> = raw.iter().map(String::as_str).collect();
+        let name = *a.first()?;
+        let mut w = Widget {
+            name: name.into(),
+            width: 20.,
+            height: 20.,
+            low: 0.,
+            high: 127.,
+            logarithmic: false,
+            count: 8,
+            label: String::new(),
+            label_x: 0.,
+            label_y: -8.,
+            font_size: 10.,
+            font_style: 0,
+            draw_scale: false,
+            background: 0xfcfcfc,
+            foreground: 0x000000,
+            label_color: 0x000000,
+            initial: 0.,
+        };
+        let (label, lx, ly, bg, fg, lc) = match name {
+            "bng" => {
+                w.width = number(&a, 1, 20.);
+                w.height = w.width;
+                (7, 8, 9, 12, 13, 14)
+            }
+            "tgl" => {
+                w.width = number(&a, 1, 20.);
+                w.height = w.width;
+                w.high = number(&a, 14, 1.);
+                w.initial = number(&a, 13, 0.);
+                (5, 6, 7, 10, 11, 12)
+            }
+            "hsl" | "vsl" => {
+                w.width = number(&a, 1, 128.);
+                w.height = number(&a, 2, 15.);
+                w.low = number(&a, 3, 0.);
+                w.high = number(&a, 4, 127.);
+                w.logarithmic = number(&a, 5, 0.) != 0.;
+                let travel = if name == "hsl" { w.width } else { w.height };
+                w.initial = w.slider_value(number(&a, 17, 0.) / (100. * (travel - 1.).max(1.)));
+                (9, 10, 11, 14, 15, 16)
+            }
+            "hradio" | "vradio" => {
+                let cell = number(&a, 1, 20.).max(4.);
+                w.count = number(&a, 4, 8.).clamp(1., 128.) as usize;
+                w.width = if name == "hradio" {
+                    cell * w.count as f32
+                } else {
+                    cell
+                };
+                w.height = if name == "vradio" {
+                    cell * w.count as f32
+                } else {
+                    cell
+                };
+                w.high = w.count as f32 - 1.;
+                w.initial = number(&a, 15, 0.);
+                (7, 8, 9, 12, 13, 14)
+            }
+            "nbx" => {
+                w.width = number(&a, 1, 5.) * 8. + 18.;
+                w.height = number(&a, 2, 20.);
+                w.low = number(&a, 3, -1e37);
+                w.high = number(&a, 4, 1e37);
+                w.initial = number(&a, 17, 0.);
+                (9, 10, 11, 14, 15, 16)
+            }
+            "cnv" => {
+                w.width = number(&a, 2, 100.);
+                w.height = number(&a, 3, 60.);
+                (6, 7, 8, 11, 12, 12)
+            }
+            "vu" => {
+                w.width = number(&a, 1, 15.);
+                w.height = number(&a, 2, 120.);
+                w.low = -100.;
+                w.high = 12.;
+                w.initial = -101.;
+                w.draw_scale = number(&a, 11, 1.) != 0.;
+                (4, 5, 6, 9, 10, 10)
+            }
+            _ => return None,
+        };
+        w.width = w.width.clamp(4., 4096.);
+        w.height = w.height.clamp(4., 4096.);
+        w.label = a
+            .get(label)
+            .filter(|s| **s != "empty" && **s != "-")
+            .unwrap_or(&"")
+            .replace("\\ ", " ");
+        w.label_x = number(&a, lx, 0.);
+        w.label_y = number(&a, ly, -8.);
+        w.font_style = number(&a, ly + 1, 0.).clamp(0., 2.) as u8;
+        w.font_size = number(&a, ly + 2, 10.).clamp(4., 100.);
+        w.background = color(&a, bg, 0xfcfcfc);
+        w.foreground = color(&a, fg, 0x000000);
+        w.label_color = color(&a, lc, 0x000000);
+        Some(w)
+    }
+    pub fn width(&self) -> f32 {
+        if let Some(w) = self.widget() {
+            return w.width;
+        }
+        if self.kind == "array" {
+            return 260.;
+        }
+        if self.kind == "floatatom" || self.kind == "symbolatom" {
+            return self
+                .text
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(5.)
+                * 8.
+                + 12.;
+        }
+        (self.text.chars().count() as f32 * 8. + 12.).max(44.)
+    }
+    pub fn height(&self) -> f32 {
+        self.widget()
+            .map(|w| w.height)
+            .unwrap_or(if self.kind == "array" { 140. } else { 22. })
+    }
+    pub fn ports(&self) -> (usize, usize) {
+        if self.kind == "text" || self.kind == "array" || self.kind == "declare" {
+            return (0, 0);
+        }
+        let a = self.text.split_whitespace().next().unwrap_or("");
+        match a {
+            "t" | "trigger" => {
+                let count = self.text.split_whitespace().count() - 1;
+                (1, if count == 0 { 2 } else { count })
+            }
+            "cnv" => (0, 0),
+            "vu" => (2, 2),
+            "dac~" => (2, 0),
+            "adc~" => (0, 2),
+            "inlet" | "inlet~" | "r" | "receive" | "r~" | "receive~" | "loadbang" => (0, 1),
+            "outlet" | "outlet~" | "s" | "send" | "s~" | "send~" | "print" => (1, 0),
+            "+" | "-" | "*" | "/" | "+~" | "-~" | "*~" | "/~" | "osc~" | "phasor~" => (2, 1),
+            _ => (1, 1),
+        }
+    }
+    pub fn actionable(&self) -> bool {
+        self.kind == "msg"
+            || self.kind == "floatatom"
+            || self.kind == "symbolatom"
+            || self
+                .widget()
+                .is_some_and(|w| w.name != "cnv" && w.name != "vu")
+    }
+}
+impl Widget {
+    pub fn slider_value(&self, fraction: f32) -> f32 {
+        let t = fraction.clamp(0., 1.);
+        if self.logarithmic && self.low * self.high > 0. {
+            self.low * (self.high / self.low).powf(t)
+        } else {
+            self.low + (self.high - self.low) * t
+        }
+    }
+    pub fn fraction(&self, value: f32) -> f32 {
+        if self.low == self.high {
+            return 0.;
+        }
+        if self.logarithmic && self.low * self.high > 0. && value / self.low > 0. {
+            (value / self.low).ln() / (self.high / self.low).ln()
+        } else {
+            (value - self.low) / (self.high - self.low)
+        }
+    }
+}
+impl Patch {
+    pub fn ensure_ids(&mut self, next: &mut u32) {
+        self.ids.resize(self.nodes.len(), 0);
+        for id in &mut self.ids {
+            if *id == 0 {
+                *id = *next;
+                *next = next.checked_add(1).expect("Runtime ID limit");
+            }
+        }
+        for child in self.children.values_mut() {
+            child.ensure_ids(next);
+        }
+    }
+    pub fn clear_ids(&mut self) {
+        self.ids.clear();
+        for child in self.children.values_mut() {
+            child.clear_ids();
+        }
+    }
+    pub fn find_id(&self, id: u32) -> Option<(Vec<usize>, usize)> {
+        if let Some(index) = self.ids.iter().position(|v| *v == id) {
+            return Some((vec![], index));
+        }
+        for (index, child) in &self.children {
+            if let Some((mut path, item)) = child.find_id(id) {
+                path.insert(0, *index);
+                return Some((path, item));
+            }
+        }
+        None
+    }
+    pub fn set_object_text(&mut self, index: usize, text: &str) -> Result<(), String> {
+        let node = self.nodes.get_mut(index).ok_or("Missing object")?;
+        if text.contains([';', '\n', '\r']) {
+            return Err("Object text contains a record delimiter".into());
+        }
+        if matches!(node.kind.as_str(), "obj" | "restore")
+            && (text == "pd" || text.starts_with("pd "))
+        {
+            let name = text.strip_prefix("pd").unwrap().trim();
+            let name = if name.is_empty() { "subpatch" } else { name };
+            if name.split_whitespace().count() != 1 {
+                return Err("Use a single subpatch name".into());
+            }
+            let was_subpatch = node.kind == "restore";
+            node.kind = "restore".into();
+            node.text = format!("pd {name}");
+            let child = self
+                .children
+                .entry(index)
+                .or_insert_with(|| Self::empty(name));
+            let mut header = child
+                .header
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            if header.len() >= 8 {
+                header[6] = name.into();
+                child.header = header.join(" ");
+            }
+            if !was_subpatch {
+                self.wires.retain(|w| w.from != index && w.to != index);
+            }
+        } else {
+            node.text = text.into();
+        }
+        Ok(())
+    }
+    pub fn empty(name: &str) -> Self {
+        Self {
+            header: format!("#N canvas 0 0 900 650 {name} 0"),
+            nodes: vec![],
+            wires: vec![],
+            children: BTreeMap::new(),
+            data: BTreeMap::new(),
+            trailing: BTreeMap::new(),
+            extra: vec![],
+            ids: vec![],
+        }
+    }
+    pub fn parse(source: &str) -> Result<Self, String> {
+        let records = records(source)?;
+        let mut pos = 0;
+        let patch = Self::read(&records, &mut pos, 0)?;
+        if pos != records.len() {
+            return Err("Unexpected records after root canvas".into());
+        }
+        Ok(patch)
+    }
+    fn read(records: &[String], pos: &mut usize, depth: usize) -> Result<Self, String> {
+        if depth > 128 {
+            return Err("Subpatch nesting exceeds 128".into());
+        }
+        let header = records
+            .get(*pos)
+            .filter(|s| s.starts_with("#N canvas "))
+            .ok_or("Missing Pd canvas header")?
+            .clone();
+        *pos += 1;
+        let mut p = Self::empty("");
+        p.header = header;
+        while let Some(record) = records.get(*pos) {
+            let a: Vec<_> = record.split_whitespace().collect();
+            if record.starts_with("#X restore ") {
+                if depth == 0 {
+                    return Err("Unmatched restore".into());
+                }
+                break;
+            }
+            if record.starts_with("#N canvas ") {
+                let child = Self::read(records, pos, depth + 1)?;
+                let restore = records.get(*pos).ok_or("Unclosed subpatch")?;
+                let a: Vec<_> = restore.split_whitespace().collect();
+                if a.len() < 5 || a[1] != "restore" {
+                    return Err("Missing subpatch restore".into());
+                }
+                p.children.insert(p.nodes.len(), child);
+                p.nodes.push(Node {
+                    kind: "restore".into(),
+                    x: coordinate(a[2])?,
+                    y: coordinate(a[3])?,
+                    text: a[4..].join(" "),
+                });
+                *pos += 1;
+                continue;
+            }
+            match a.as_slice() {
+                [
+                    "#X",
+                    kind @ ("obj" | "msg" | "text" | "floatatom" | "symbolatom" | "listbox"),
+                    x,
+                    y,
+                    rest @ ..,
+                ] => p.nodes.push(Node {
+                    kind: kind.to_string(),
+                    x: coordinate(x)?,
+                    y: coordinate(y)?,
+                    text: rest.join(" "),
+                }),
+                ["#X", "array", name, size, rest @ ..] => {
+                    let len: usize = size.parse().map_err(|_| "Invalid array size")?;
+                    if len > 1_000_000 {
+                        return Err("Array exceeds one million samples".into());
+                    }
+                    p.data.insert(p.nodes.len(), vec![0.; len]);
+                    p.nodes.push(Node {
+                        kind: "array".into(),
+                        x: 25.,
+                        y: 35.,
+                        text: format!("{name} {size} {}", rest.join(" ")),
+                    });
+                }
+                ["#A", offset, values @ ..] => {
+                    let index = p
+                        .nodes
+                        .len()
+                        .checked_sub(1)
+                        .ok_or("Array data without object")?;
+                    let Ok(offset) = offset.parse::<usize>() else {
+                        p.trailing.entry(index).or_default().push(record.clone());
+                        *pos += 1;
+                        continue;
+                    };
+                    let data = p.data.entry(index).or_default();
+                    let end = offset
+                        .checked_add(values.len())
+                        .filter(|n| *n <= 1_000_000)
+                        .ok_or("Array data too large")?;
+                    data.resize(data.len().max(end), 0.);
+                    for (i, v) in values.iter().enumerate() {
+                        data[offset + i] = coordinate(v)?;
+                    }
+                }
+                ["#X", "connect", from, outlet, to, inlet] => p.wires.push(Wire {
+                    from: from.parse().map_err(|_| "Invalid source")?,
+                    outlet: outlet.parse().map_err(|_| "Invalid outlet")?,
+                    to: to.parse().map_err(|_| "Invalid destination")?,
+                    inlet: inlet.parse().map_err(|_| "Invalid inlet")?,
+                }),
+                ["#X", "declare", ..] => p.extra.push(record.clone()),
+                ["#X", "coords", ..] => p.extra.push(record.clone()),
+                ["#X", "f", ..] => {
+                    let index = p
+                        .nodes
+                        .len()
+                        .checked_sub(1)
+                        .ok_or("Text width without object")?;
+                    p.trailing.entry(index).or_default().push(record.clone());
+                }
+                _ => {
+                    return Err(format!(
+                        "Unsupported record (document was not replaced): {record}"
+                    ));
+                }
+            }
+            *pos += 1;
+        }
+        for w in &p.wires {
+            if w.from >= p.nodes.len() || w.to >= p.nodes.len() {
+                return Err("Connection references missing object".into());
+            }
+        }
+        Ok(p)
+    }
+    pub fn source(&self) -> String {
+        self.serialize(None, &[])
+    }
+    pub fn runtime_source(&self) -> String {
+        self.serialize(Some(()), &[])
+    }
+    fn serialize(&self, runtime: Option<()>, path: &[usize]) -> String {
+        let mut s = format!("{};\n", self.header);
+        for record in self
+            .extra
+            .iter()
+            .filter(|record| record.starts_with("#X declare "))
+        {
+            s.push_str(record);
+            s.push_str(";\n");
+        }
+        for (i, n) in self.nodes.iter().enumerate() {
+            if let Some(child) = self.children.get(&i) {
+                let mut next = path.to_vec();
+                next.push(i);
+                s.push_str(&child.serialize(runtime, &next));
+            }
+            match n.kind.as_str() {
+                "array" | "declare" => s.push_str(&format!("#X {} {};\n", n.kind, n.text)),
+                _ => s.push_str(&format!("#X {} {} {} {};\n", n.kind, n.x, n.y, n.text)),
+            }
+            if let Some(data) = self.data.get(&i) {
+                for (chunk, values) in data.chunks(128).enumerate() {
+                    s.push_str(&format!(
+                        "#A {} {};\n",
+                        chunk * 128,
+                        values
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ));
+                }
+            }
+            if let Some(records) = self.trailing.get(&i) {
+                for record in records {
+                    s.push_str(record);
+                    s.push_str(";\n");
+                }
+            }
+        }
+        let mut wires = self.wires.clone();
+        if runtime.is_some() {
+            let mut next = self.nodes.len();
+            for (i, n) in self.nodes.iter().enumerate() {
+                if n.actionable() {
+                    let key = Self::key(path, i);
+                    s.push_str(&format!(
+                        "#X obj 0 0 r __gpui_in_{key};\n#X obj 0 0 s __gpui_out_{key};\n"
+                    ));
+                    wires.push(Wire {
+                        from: next,
+                        outlet: 0,
+                        to: i,
+                        inlet: 0,
+                    });
+                    wires.push(Wire {
+                        from: i,
+                        outlet: 0,
+                        to: next + 1,
+                        inlet: 0,
+                    });
+                    next += 2;
+                } else if n.kind == "array" {
+                    let key = Self::key(path, i);
+                    let name = n.text.split_whitespace().next().unwrap_or("");
+                    s.push_str(&format!(
+                        "#X obj 0 0 r __gpui_array_{key};\n#X obj 0 0 s {name};\n"
+                    ));
+                    wires.push(Wire {
+                        from: next,
+                        outlet: 0,
+                        to: next + 1,
+                        inlet: 0,
+                    });
+                    next += 2;
+                } else if n.widget().is_some_and(|w| w.name == "vu") {
+                    let key = Self::key(path, i);
+                    s.push_str(&format!("#X obj 0 0 s __gpui_out_{key};\n"));
+                    for wire in self.wires.iter().filter(|w| w.to == i && w.inlet == 0) {
+                        wires.push(Wire {
+                            from: wire.from,
+                            outlet: wire.outlet,
+                            to: next,
+                            inlet: 0,
+                        });
+                    }
+                    next += 1;
+                }
+            }
+        }
+        for w in wires {
+            s.push_str(&format!(
+                "#X connect {} {} {} {};\n",
+                w.from, w.outlet, w.to, w.inlet
+            ));
+        }
+        for extra in self
+            .extra
+            .iter()
+            .filter(|record| !record.starts_with("#X declare "))
+        {
+            s.push_str(extra);
+            s.push_str(";\n");
+        }
+        s
+    }
+    pub fn key(path: &[usize], index: usize) -> String {
+        path.iter()
+            .chain(std::iter::once(&index))
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("_")
+    }
+    pub fn at(&self, path: &[usize]) -> &Self {
+        path.iter().fold(self, |p, i| &p.children[i])
+    }
+    pub fn at_mut(&mut self, path: &[usize]) -> &mut Self {
+        let mut p = self;
+        for i in path {
+            p = p.children.get_mut(i).expect("Validated canvas path");
+        }
+        p
+    }
+    pub fn valid_path(&self, path: &[usize]) -> bool {
+        let mut p = self;
+        for i in path {
+            let Some(child) = p.children.get(i) else {
+                return false;
+            };
+            p = child;
+        }
+        true
+    }
+    pub fn ports(&self, index: usize) -> (usize, usize) {
+        if let Some(child) = self.children.get(&index) {
+            return (
+                child
+                    .nodes
+                    .iter()
+                    .filter(|n| matches!(n.text.as_str(), "inlet" | "inlet~"))
+                    .count(),
+                child
+                    .nodes
+                    .iter()
+                    .filter(|n| matches!(n.text.as_str(), "outlet" | "outlet~"))
+                    .count(),
+            );
+        }
+        self.nodes[index].ports()
+    }
+    pub fn graph_size(&self) -> Option<(f32, f32)> {
+        let c = self.extra.iter().find(|s| s.starts_with("#X coords "))?;
+        let a: Vec<_> = c.split_whitespace().collect();
+        if number(&a, 8, 0.) != 0. {
+            Some((
+                number(&a, 6, 260.).clamp(20., 4096.),
+                number(&a, 7, 140.).clamp(20., 4096.),
+            ))
+        } else {
+            None
+        }
+    }
+    pub fn dimensions(&self, index: usize) -> (f32, f32) {
+        self.children
+            .get(&index)
+            .and_then(Self::graph_size)
+            .unwrap_or((self.nodes[index].width(), self.nodes[index].height()))
+    }
+    pub fn hit_test(&self, x: f32, y: f32, running: bool) -> Option<usize> {
+        let contains = |i: usize, padding: f32| {
+            let n = &self.nodes[i];
+            let (w, h) = self.dimensions(i);
+            x >= n.x - padding
+                && x <= n.x + w + padding
+                && y >= n.y - padding
+                && y <= n.y + h + padding
+        };
+        // Comments and decorative canvases can have bounds larger than their
+        // visible contents. They must never steal a widget's actual click area.
+        let functional = (0..self.nodes.len())
+            .rev()
+            .find(|&i| self.nodes[i].actionable() && contains(i, 0.));
+        if functional.is_some() {
+            return functional;
+        }
+        if running {
+            return (0..self.nodes.len()).rev().find(|&i| {
+                (self.children.contains_key(&i) || self.nodes[i].kind == "array") && contains(i, 0.)
+            });
+        }
+        for padding in [0., 5.] {
+            if let Some(i) = (0..self.nodes.len()).rev().find(|&i| {
+                !matches!(self.nodes[i].kind.as_str(), "text" | "declare") && contains(i, padding)
+            }) {
+                return Some(i);
+            }
+        }
+        (0..self.nodes.len())
+            .rev()
+            .find(|&i| self.nodes[i].kind == "text" && contains(i, 0.))
+    }
+    pub fn delete(&mut self, index: usize) {
+        self.nodes.remove(index);
+        if index < self.ids.len() {
+            self.ids.remove(index);
+        }
+        self.wires.retain(|w| w.from != index && w.to != index);
+        for w in &mut self.wires {
+            if w.from > index {
+                w.from -= 1;
+            }
+            if w.to > index {
+                w.to -= 1;
+            }
+        }
+        self.children = std::mem::take(&mut self.children)
+            .into_iter()
+            .filter(|(i, _)| *i != index)
+            .map(|(i, p)| (if i > index { i - 1 } else { i }, p))
+            .collect();
+        self.data = std::mem::take(&mut self.data)
+            .into_iter()
+            .filter(|(i, _)| *i != index)
+            .map(|(i, p)| (if i > index { i - 1 } else { i }, p))
+            .collect();
+        self.trailing = std::mem::take(&mut self.trailing)
+            .into_iter()
+            .filter(|(i, _)| *i != index)
+            .map(|(i, p)| (if i > index { i - 1 } else { i }, p))
+            .collect();
+    }
+}
+fn coordinate(s: &str) -> Result<f32, String> {
+    s.parse::<f32>()
+        .ok()
+        .filter(|x| x.is_finite())
+        .ok_or_else(|| format!("Invalid finite number: {s}"))
+}
+fn records(source: &str) -> Result<Vec<String>, String> {
+    let mut result = vec![];
+    let mut current = String::new();
+    let mut escaped = false;
+    for c in source.chars() {
+        if c == ';' && !escaped {
+            if !current.trim().is_empty() {
+                result.push(current.trim().to_owned());
+            }
+            current.clear();
+        } else {
+            current.push(c);
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    if !current.trim().is_empty() {
+        return Err("Unterminated Pd record".into());
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bang_circle_is_not_shadowed_by_the_risset_play_comment() {
+        let p=Patch::parse("#N canvas 0 0 613 599 12;#X obj 118 302 bng 19 250 50 0 empty empty empty 0 -6 0 8 #dfdfdf #000000 #000000;#X text 53 302 play -->;").unwrap();
+        // The old reverse-order hit test chose the comment at the circle center.
+        for (x, y) in [
+            (127.5, 311.5),
+            (119., 303.),
+            (136., 320.),
+            (118., 311.),
+            (137., 311.),
+        ] {
+            assert_eq!(p.hit_test(x, y, true), Some(0));
+            assert_eq!(p.hit_test(x, y, false), Some(0));
+        }
+        assert_eq!(p.hit_test(90., 310., false), Some(1));
+        assert_eq!(p.hit_test(90., 310., true), None);
+        assert_eq!(p.hit_test(138., 311., true), None);
+    }
+    #[test]
+    fn decorative_canvas_cannot_intercept_controls_in_run_mode() {
+        let p=Patch::parse("#N canvas 0 0 400 300 12;#X obj 50 50 tgl 20 0 empty empty empty 0 -8 0 10 #ffffff #000000 #000000 0 1;#X obj 0 0 cnv 15 200 150 empty empty panel 4 12 0 12 #e0e0e0 #000000 0;").unwrap();
+        assert_eq!(p.hit_test(60., 60., true), Some(0));
+        assert_eq!(p.hit_test(100., 100., true), None);
+        assert_eq!(p.hit_test(100., 100., false), Some(1));
+    }
+
+    #[test]
+    fn typing_pd_creates_and_renames_a_real_subpatch() {
+        let mut p = Patch::parse(include_str!("../patches/hello.pd")).unwrap();
+        p.set_object_text(2, "pd voice").unwrap();
+        assert_eq!(p.nodes[2].kind, "restore");
+        assert!(p.children.contains_key(&2));
+        p.set_object_text(2, "pd renamed").unwrap();
+        assert!(p.children[&2].header.contains("renamed"));
+        assert_eq!(p, Patch::parse(&p.source()).unwrap());
+    }
+    #[test]
+    fn upstream_gui_help_patches_roundtrip() {
+        for source in [
+            include_str!("../tests/fixtures/sliders-help.pd"),
+            include_str!("../tests/fixtures/toggle-help.pd"),
+            include_str!("../tests/fixtures/radio-help.pd"),
+        ] {
+            let p = Patch::parse(source).unwrap();
+            assert_eq!(p, Patch::parse(&p.source()).unwrap());
+        }
+    }
+    #[test]
+    fn text_width_stays_with_its_object() {
+        let p = Patch::parse(
+            "#N canvas 0 0 800 600 12;#X text 20 20 hello;#X f 12;#X obj 20 60 osc~ 220;",
+        )
+        .unwrap();
+        let s = p.source();
+        assert!(s.find("#X f 12").unwrap() < s.find("osc~").unwrap());
+    }
+    #[test]
+    fn roundtrip() {
+        let p = Patch::parse(include_str!("../patches/hello.pd")).unwrap();
+        assert_eq!(p, Patch::parse(&p.source()).unwrap());
+    }
+    #[test]
+    fn nested_arrays_roundtrip() {
+        let p = Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
+        assert_eq!(p, Patch::parse(&p.source()).unwrap());
+        assert_eq!(p.children.len(), 2);
+        assert!(p.children.values().any(|p| !p.data.is_empty()));
+    }
+    #[test]
+    fn malformed_nesting_rejected() {
+        assert!(Patch::parse("#N canvas 0 0 1 1 12; #N canvas 0 0 1 1 12;").is_err());
+    }
+    #[test]
+    fn deleting_reindexes_children() {
+        let mut p = Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
+        let old = p.children.keys().copied().collect::<Vec<_>>();
+        p.delete(0);
+        assert_eq!(
+            p.children.keys().copied().collect::<Vec<_>>(),
+            old.iter().map(|i| i - 1).collect::<Vec<_>>()
+        );
+    }
+    #[test]
+    fn escaped_semicolon() {
+        let p = Patch::parse("#N canvas 0 0 1 1 12; #X msg 1 2 hello \\; world;").unwrap();
+        assert_eq!(p.nodes[0].text, "hello \\; world");
+    }
+    #[test]
+    fn runtime_proxies_do_not_change_document() {
+        let p = Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
+        assert!(!p.source().contains("__gpui"));
+        let runtime = Patch::parse(&p.runtime_source()).unwrap();
+        assert!(runtime.nodes.len() > p.nodes.len());
+        for w in &runtime.wires {
+            assert!(w.from < runtime.nodes.len() && w.to < runtime.nodes.len());
+        }
+    }
+    #[test]
+    fn slider_log_mapping() {
+        let n = Node {
+            kind: "obj".into(),
+            x: 0.,
+            y: 0.,
+            text: "hsl 128 15 1 100 1 0 empty empty empty 0 -8 0 10 #ffffff #000000 #000000 0 1"
+                .into(),
+        };
+        let w = n.widget().unwrap();
+        assert!((w.slider_value(0.5) - 10.).abs() < 0.001);
+    }
+}
+#[test]
+fn declaration_metadata_does_not_shift_connection_indices() {
+    let p=Patch::parse("#N canvas 0 0 800 600 12;#X declare -path ./;#X obj 20 20 osc~ 440;#X obj 20 80 dac~;#X connect 0 0 1 0;").unwrap();
+    assert_eq!(p.nodes.len(), 2);
+    assert_eq!(p.nodes[0].text, "osc~ 440");
+    assert_eq!(p.wires[0].from, 0);
+    assert_eq!(p.wires[0].to, 1);
+    assert!(p.source().find("#X declare").unwrap() < p.source().find("#X obj").unwrap());
+    assert_eq!(p, Patch::parse(&p.source()).unwrap());
+}
+
+#[test]
+fn escaped_widget_labels_preserve_fonts_colors_and_saved_values() {
+    let n = Node {
+        kind: "obj".into(),
+        x: 0.,
+        y: 0.,
+        text: "hsl 128 15 0 127 0 0 empty empty cutoff\\ frequency 4 -10 1 16 10 22 0 6350 1"
+            .into(),
+    };
+    let w = n.widget().unwrap();
+    assert_eq!(w.label, "cutoff frequency");
+    assert_eq!(w.font_size, 16.);
+    assert_eq!(w.font_style, 1);
+    assert_eq!(w.background, 14737632);
+    assert_eq!(w.foreground, 0);
+    assert_eq!(w.initial, 63.5);
+    assert_eq!(atoms(&n.text)[17], "6350");
+    assert_eq!(atoms(&n.text).join(" "), n.text);
+}
+
+#[test]
+fn canvas_label_uses_its_own_font_argument_positions() {
+    let n = Node { kind: "obj".into(), x: 0., y: 0., text:
+        "cnv 15 400 25 empty empty Analog\\ Synth\\ Style\\ Sequencer 15 13 0 16 #dfdfdf #000000 0".into() };
+    let w = n.widget().unwrap();
+    assert_eq!(w.label, "Analog Synth Style Sequencer");
+    assert_eq!((w.width, w.height, w.font_size), (400., 25., 16.));
+    assert_eq!(w.background, 0xdfdfdf);
+}

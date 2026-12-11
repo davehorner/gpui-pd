@@ -1,0 +1,19 @@
+use gpui_pd::{library, live::LiveDocument, model::Patch};
+use serde_json::json;
+fn main() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("upstream/pure-data");
+    let host=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/1-visible-dave/vendor/e-midi/e_midi/pd");
+    let examples=if std::env::args().any(|a|a=="--host-songs"){
+        serde_json::from_str(&std::fs::read_to_string(host.join("examples.json")).expect("e_midi song catalog is required for --host-songs")).unwrap()
+    }else{library::examples()};
+    let fixtures=examples.into_iter().map(|example:library::Example|{
+        let path = if example.path.starts_with("music/") {
+            host.parent().unwrap().join("puredata").join(example.path.strip_prefix("music/").unwrap())
+        } else { root.join(&example.path) };
+        let source=std::fs::read_to_string(path).unwrap();
+        let mut patch=Patch::parse(&source).unwrap_or_else(|error|panic!("{}: {error}",example.id));
+        let mut next=1;patch.ensure_ids(&mut next);
+        json!({"directory":format!("/pd/{}",example.path.rsplit_once('/').unwrap().0),"example":example,"document":LiveDocument::new(&patch,false,false)})
+    }).collect::<Vec<_>>();
+    println!("{}", serde_json::to_string(&fixtures).unwrap());
+}

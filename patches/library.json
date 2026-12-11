@@ -1,0 +1,214 @@
+[
+  {
+    "id": "analog-sequencer",
+    "title": "Analog sequencer",
+    "category": "Generative & instruments",
+    "path": "doc/3.audio.examples/C08.analog.sequencer.pd",
+    "description": "Nine-step wavetable sequence with an editable pitch table and envelope.",
+    "startup": []
+  },
+  {
+    "id": "shepard",
+    "title": "Shepard tone",
+    "category": "Generative & instruments",
+    "path": "doc/3.audio.examples/D09.shepard.tone.pd",
+    "description": "A continuously rising or falling bank of twenty oscillators with reverb.",
+    "startup": []
+  },
+  {
+    "id": "classic-synth",
+    "title": "Classic subtractive synth",
+    "category": "Generative & instruments",
+    "path": "doc/3.audio.examples/J08.classicsynth.pd",
+    "description": "Random notes through an oversampled oscillator, Moog-style filter and ADSR envelopes.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "tgl",
+        "selector": "float",
+        "values": [
+          1
+        ]
+      }
+    ]
+  },
+  {
+    "id": "risset-bell",
+    "title": "Risset additive bell",
+    "category": "Generative & instruments",
+    "path": "doc/3.audio.examples/D07.additive.pd",
+    "description": "Eleven partials form a bell-like instrument. Play retriggers the bell.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "bng",
+        "selector": "bang",
+        "values": []
+      }
+    ]
+  },
+  {
+    "id": "phase-fm",
+    "title": "Phase modulation",
+    "category": "FM & timbre",
+    "path": "doc/3.audio.examples/E08.phase.mod.pd",
+    "description": "Control carrier, modulator frequency and modulation index.",
+    "startup": []
+  },
+  {
+    "id": "sweep-fm",
+    "title": "Sweepable FM",
+    "category": "FM & timbre",
+    "path": "doc/3.audio.examples/F10.sweepable.FM.pd",
+    "description": "Sweep a frequency-modulated spectrum while its fundamental stays stable.",
+    "startup": []
+  },
+  {
+    "id": "ring-mod",
+    "title": "Ring modulation",
+    "category": "FM & timbre",
+    "path": "doc/3.audio.examples/E02.ring.modulation.pd",
+    "description": "Two oscillators create sum and difference tones.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "tgl",
+        "selector": "float",
+        "values": [
+          1
+        ],
+        "all": true
+      }
+    ]
+  },
+  {
+    "id": "shaker",
+    "title": "Shaker texture",
+    "category": "Rhythm & sampling",
+    "path": "doc/3.audio.examples/G07.shaker.pd",
+    "description": "Random moving comb-filter gains create a changing rhythmic texture.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "tgl",
+        "selector": "float",
+        "values": [
+          1
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sample-loop",
+    "title": "Granular sample loop",
+    "category": "Rhythm & sampling",
+    "path": "doc/3.audio.examples/B08.sampler.loop.pd",
+    "description": "Loops the original upstream voice sample with variable rate and grain size.",
+    "startup": []
+  },
+  {
+    "id": "delay-loop",
+    "title": "Delay feedback instrument",
+    "category": "Rhythm & sampling",
+    "path": "doc/3.audio.examples/G02.delay.loop.pd",
+    "description": "An enveloped pitched oscillator excites a feedback delay. Play retriggers it.",
+    "startup": [
+      {
+        "kind": "floatatom",
+        "text": "7 0 130",
+        "selector": "float",
+        "values": [
+          60
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pitch-shift",
+    "title": "Pitch shifter",
+    "category": "FM & timbre",
+    "path": "doc/3.audio.examples/G09.pitchshift.pd",
+    "description": "Two moving delay heads transpose the bundled bell sample.",
+    "startup": [
+      {
+        "kind": "floatatom",
+        "text": "6 0 0 0 - transpose",
+        "selector": "float",
+        "values": [
+          400
+        ]
+      }
+    ]
+  },
+  {
+    "id": "phaser",
+    "title": "Phaser",
+    "category": "FM & timbre",
+    "path": "doc/3.audio.examples/H15.phaser.pd",
+    "description": "A sweeping all-pass phaser colors an internally generated chord.",
+    "startup": []
+  },
+  {
+    "id": "smooth-loop",
+    "title": "Smooth sample loop",
+    "category": "Rhythm & sampling",
+    "path": "doc/3.audio.examples/B09.sampler.loop.smooth.pd",
+    "description": "A cosine envelope smooths the looping upstream voice sample.",
+    "startup": []
+  },
+  {
+    "id": "scratch-sampler",
+    "title": "Scratch sampler",
+    "category": "Rhythm & sampling",
+    "path": "doc/3.audio.examples/B07.sampler.scratch.pd",
+    "description": "Play sweeps through the voice sample; drag the read point to scratch.",
+    "startup": [
+      {
+        "kind": "msg",
+        "text": "0 \\, 48000 1000",
+        "selector": "bang",
+        "values": []
+      }
+    ]
+  },
+  {
+    "id": "phase-vocoder",
+    "title": "Phase vocoder",
+    "category": "Spectral processing",
+    "path": "doc/3.audio.examples/I07.phase.vocoder.pd",
+    "description": "Time-stretch the upstream voice sample to 20% speed with FFT resynthesis.",
+    "startup": [
+      {
+        "kind": "msg",
+        "text": "20",
+        "selector": "bang",
+        "values": []
+      }
+    ]
+  },
+  {
+    "id": "timbre-stamp",
+    "title": "Timbre stamping",
+    "category": "Spectral processing",
+    "path": "doc/3.audio.examples/I06.timbre.stamp.pd",
+    "description": "Stamp a looped voice spectral envelope onto a looped bell sample.",
+    "startup": []
+  },
+  {
+    "id": "poly-synth",
+    "title": "Polyphonic preset synth",
+    "category": "Generative & instruments",
+    "path": "doc/7.stuff/synth/1.poly.synth.pd",
+    "description": "Sixteen subtractive voices, saved parameters, four presets and a random-note tester.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "tgl",
+        "selector": "float",
+        "values": [
+          1
+        ]
+      }
+    ]
+  }
+]
