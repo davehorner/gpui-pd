@@ -10,4 +10,5 @@ stage(destination)
 # Prove the package files build without reusing native source-workspace archives.
 environment=dict(os.environ,CARGO_TARGET_DIR=str(destination/'build-target'))
 subprocess.run(['cargo','test','--manifest-path',str(destination/'Cargo.toml'),'--workspace','--offline','--features','gpui-pd/web-assets,pd-runtime/native','--','--test-threads=1'],env=environment,check=True)
+subprocess.run(['cargo','test','--manifest-path',str(destination/'Cargo.toml'),'--workspace','--offline','--features','gpui-pd/web-assets,gpui-pd/native-host,pd-runtime/native','--','--test-threads=1'],env=environment,check=True)
 print(f'Clean package-content smoke test passed: {destination}')

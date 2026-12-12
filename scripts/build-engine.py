@@ -44,6 +44,7 @@ exports = ['gpui_pd_init','gpui_pd_open','gpui_pd_render','gpui_pd_dollarzero','
 exports += ['gpui_pd_begin','gpui_pd_end','gpui_pd_register','gpui_pd_create','gpui_pd_bridge','gpui_pd_remove',
             'gpui_pd_wire','gpui_pd_move','gpui_pd_rename_canvas','gpui_pd_canvas_message','gpui_pd_array_size',
             'gpui_pd_array_read','gpui_pd_array_write','gpui_pd_array_config','gpui_pd_object_address']
+exports += ['gpui_pd_view_snapshot','gpui_pd_gop_reset','gpui_pd_gop_snapshot','gpui_pd_gop_values']
 exports += ['gpui_pd_open_at','gpui_pd_music_level','libpd_add_to_search_path']
 command = [sys.executable,str(sdk/'upstream/emscripten/emcc.py'),*[str(f) for f in files],str(root/'crates/pd-engine-sys/src/pd_bridge.c'),str(root/'crates/pd-engine-sys/src/pd_editor.c'),
     '-I'+str(source/'src'),'-DPD','-DPD_INTERNAL','-DPDINSTANCE','-DUSEAPI_DUMMY','-DHAVE_UNISTD_H',

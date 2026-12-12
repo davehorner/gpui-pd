@@ -1,5 +1,6 @@
 //! UI-independent Pure Data documents, editing, metering, and playback.
 pub mod model;
+pub mod gop;
 pub mod live;
 mod selection;
 pub mod vu;

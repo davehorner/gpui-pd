@@ -1,5 +1,4 @@
 use crate::editor::Editor;
-#[cfg(target_family = "wasm")]
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{
     button::Button,
@@ -56,63 +55,44 @@ impl Render for Console {
     }
 }
 
-#[cfg(target_family = "wasm")]
-struct BrowserScripts {
-    host: Rc<dyn crate::EditorHost>,
-    input: Entity<TextareaState>,
-    focus: FocusHandle,
+struct JavaScriptConsole {
+    editor:Entity<Editor>,input:Entity<TextareaState>,output:Vec<String>,running:bool,script_name:String,focus:FocusHandle,generation:Rc<std::cell::Cell<u64>>,scheduled:Rc<std::cell::RefCell<Vec<Task<()>>>>,
 }
-#[cfg(target_family = "wasm")]
-impl EventEmitter<PanelEvent> for BrowserScripts {}
-#[cfg(target_family = "wasm")]
-impl Focusable for BrowserScripts {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+impl EventEmitter<PanelEvent> for JavaScriptConsole {}
+impl Focusable for JavaScriptConsole{fn focus_handle(&self,_:&App)->FocusHandle{self.focus.clone()}}
+impl BasePanel for JavaScriptConsole{fn panel_name(&self)->&'static str{"PdJavaScriptConsole"}fn closable(&self,_:&App)->bool{false}}
+impl Panel for JavaScriptConsole{fn title(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement{"JavaScript"}}
+impl JavaScriptConsole{
+    fn run(&mut self,cx:&mut Context<Self>){
+        let source=self.input.read(cx).value().to_string();
+        self.run_source(source,cx);
+    }
+    fn run_source(&mut self,source:String,cx:&mut Context<Self>){
+        self.scheduled.borrow_mut().clear();let scheduled=self.scheduled.clone();
+        self.generation.set(self.generation.get()+1);let generation=self.generation.clone();let run_id=generation.get();
+        #[cfg(target_family="wasm")]
+        {if let Err(error)=self.editor.read(cx).host_bridge.dispatch("script",&source){self.output.push(error);}}
+        #[cfg(all(feature="native-host",not(target_family="wasm")))]
+        {self.running=true;let editor=self.editor.clone();cx.spawn(async move|panel,cx|{if generation.get()!=run_id{return;}let host_cx=cx.clone();let result=crate::native_js::run(&source,move|command,argument|host_cx.update(|cx|editor.update(cx,|e,cx|match command{"schedule-message"=>{let mut value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let delay=value["delay"].as_u64().filter(|v|*v<=60000).ok_or("Delay must be 0..60000 ms")?;value.as_object_mut().unwrap().remove("delay");let host=e.host_bridge.clone();let generation=generation.clone();let timer=cx.background_executor().timer(std::time::Duration::from_millis(delay));scheduled.borrow_mut().push(cx.spawn(async move|_,_|{timer.await;if generation.get()!=run_id{return;}let _=host.dispatch("message",&value.to_string());}));Ok(String::new())},"start"|"stop"=>{e.host(command,cx);Ok(String::new())},"message"=>{e.host_bridge.dispatch("message",argument)?;Ok(String::new())},_=>e.command(command,argument,cx)})).map_err(|e|e.to_string()));let _=panel.update(cx,|panel,cx|{panel.running=false;match result{Ok(lines)=>{panel.output.extend(lines);panel.output.push("JavaScript completed.".into());},Err(error)=>panel.output.push(error)}if panel.output.len()>200{panel.output.drain(..panel.output.len()-200);}cx.notify();});}).detach();}
+        #[cfg(all(not(feature="native-host"),not(target_family="wasm")))]
+        self.output.push("Enable native-host to run the native JavaScript console.".into());
+        cx.notify();
     }
 }
-#[cfg(target_family = "wasm")]
-impl BasePanel for BrowserScripts {
-    fn panel_name(&self) -> &'static str {
-        "BrowserScripts"
-    }
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
-}
-#[cfg(target_family = "wasm")]
-impl Panel for BrowserScripts {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "JavaScript"
-    }
-}
-#[cfg(target_family = "wasm")]
-impl Render for BrowserScripts {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .v_flex()
-            .size_full()
-            .p_2()
-            .gap_2()
-            .child(
-                div()
-                    .id("workspace-toolbar")
-                    .h_flex()
-                    .overflow_x_scroll()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        Button::new("run-js")
-                            .label("Run JavaScript")
-                            .small()
-                            .on_click(cx.listener(|e, _, _, cx| {
-                                let source = e.input.read(cx).value().to_string();
-                                let _ = e.host.dispatch("script", &source);
-                            })),
-                    )
-                    .child("Browser JavaScript · editor API: pd"),
-            )
-            .child(Textarea::new(&self.input).size_full())
+impl Render for JavaScriptConsole{
+    fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+        div().v_flex().size_full().min_h_0().p_2().gap_1()
+        .child(div().id("javascript-toolbar").h_flex().overflow_x_scroll().flex_shrink_0().gap_2().items_center()
+            .child(Button::new("run-js").label(if self.running{"Running…"}else{"Run JavaScript"}).small().disabled(self.running).on_click(cx.listener(|e,_,_,cx|e.run(cx))))
+            .child(Button::new("inspect-js").label("Inspect example").small().on_click(cx.listener(|e,_,w,cx|{e.input.update(cx,|input,cx|input.set_value(include_str!("console-inspect.js"),w,cx));})))
+            .child(Button::new("tone-js").label("Demo example").small().on_click(cx.listener(|e,_,w,cx|{e.input.update(cx,|input,cx|input.set_value(include_str!("console-tone.js"),w,cx));})))
+            .child(Button::new("patch-script").label("Onload script").small().on_click(cx.listener(|e,_,w,cx|{match crate::patch_script::read(&e.editor.read(cx).patch,"onload"){Some(source)=>{e.script_name="onload".into();e.input.update(cx,|input,cx|input.set_value(source,w,cx));},None=>e.output.push("This patch has no embedded script.".into())}cx.notify();})))
+            .child(Button::new("onbang-script").label("Onbang script").small().on_click(cx.listener(|e,_,w,cx|{if let Some(source)=crate::patch_script::read(&e.editor.read(cx).patch,"onbang"){e.script_name="onbang".into();e.input.update(cx,|input,cx|input.set_value(source,w,cx));}else{e.output.push("No embedded onbang script.".into());}cx.notify();})))
+            .child(Button::new("save-patch-script").label("Save script to patch").small().on_click(cx.listener(|e,_,_,cx|{let source=e.input.read(cx).value().to_string();let result=e.editor.update(cx,|editor,cx|editor.command("save-patch-script",&serde_json::json!({"name":e.script_name,"source":source}).to_string(),cx));e.output.push(match result{Ok(_)=>"Script saved in patch. Save .pd to keep it on disk.".into(),Err(error)=>error});cx.notify();})))
+            .child(Button::new("clear-js").label("Clear output").small().on_click(cx.listener(|e,_,_,cx|{e.output.clear();cx.notify();}))))
+        .child(Textarea::new(&self.input).w_full().flex_1().min_h(px(60.)))
+        .child(div().id("javascript-output").h(px(52.)).flex_shrink_0().overflow_y_scroll().font_family("JetBrains Mono").text_size(px(12.)).children(self.output.iter().map(|line|div().child(line.clone())))
+            .when(cfg!(target_family="wasm"),|view|view.children(self.editor.read(cx).logs.iter().rev().take(5).rev().map(|line|div().child(line.clone())))))
     }
 }
 
@@ -141,7 +121,7 @@ impl BasePanel for ScriptPanel {
 #[cfg(all(feature = "shell", not(target_family = "wasm")))]
 impl Panel for ScriptPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "JavaScript"
+        "GPUI Shell"
     }
 }
 #[cfg(all(feature = "shell", not(target_family = "wasm")))]
@@ -259,6 +239,8 @@ fn pd_menus(state: (bool, bool, bool, bool, bool)) -> Vec<OwnedMenu> {
             vec![
                 item("Close Subwindows", "root", parent),
                 item("Pd Window", "console", true),
+                item("JavaScript Console", "javascript", true),
+                item("Floating VU monitor", "monitor", true),
                 item("Parent Window", "parent", parent),
             ],
         ),
@@ -288,6 +270,8 @@ fn pd_menus(state: (bool, bool, bool, bool, bool)) -> Vec<OwnedMenu> {
 }
 
 pub struct Workspace {
+    monitor:Entity<crate::monitor::VuMonitor>,
+    monitor_visible:bool,
     menu_visible:bool,
     menu_extensions:Vec<OwnedMenu>,
     editor: Entity<Editor>,
@@ -297,6 +281,7 @@ pub struct Workspace {
     _skin: Rc<DockSkin>,
     collapsed: bool,
     console: Entity<Console>,
+    script:Entity<JavaScriptConsole>,
     examples: Vec<crate::library::Example>,
     #[cfg(all(feature = "shell", not(target_family = "wasm")))]
     _shell: Option<(Rc<gpui_shell::ShellRuntime>, Entity<gpui_shell::ShellRoot>)>,
@@ -311,6 +296,8 @@ impl Workspace {
         self.menu_bar.update(cx,|bar,cx|bar.reload(cx));cx.notify();
     }
     pub fn menu_action(&mut self,action:&PdMenuAction,window:&mut Window,cx:&mut Context<Self>){
+        if matches!(action.command.as_str(),"console"|"javascript"){let panel=if action.command=="javascript"{self.script.entity_id()}else{self.console.entity_id()}.into();self.dock.update(cx,|dock,cx|{if !dock.is_dock_open(DockPlacement::Bottom){dock.toggle_dock(DockPlacement::Bottom,window,cx);}dock.select_panel(panel,window,cx);});cx.notify();return;}
+        if action.command=="monitor"{self.monitor_visible=!self.monitor_visible;cx.notify();return;}
         self.editor.update(cx,|editor,cx|editor.menu_action(&action.command,window,cx));
     }
     /// Forward an explicit host action, for example opening a bundled example.
@@ -321,6 +308,24 @@ impl Workspace {
         Self::with_examples(editor,crate::library::examples(),window,cx)
     }
     pub fn with_examples(editor: Entity<Editor>, examples:Vec<crate::library::Example>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if let Err(error)=editor.read(cx).host_bridge.dispatch("test-assets",&crate::library::test_bundle()){editor.update(cx,|editor,_|editor.logs.push(error));}
+        let monitor=cx.new(|_|crate::monitor::VuMonitor::new());
+        cx.subscribe(&monitor,|workspace,_,event,cx|{
+            let host=workspace.editor.read(cx).host_bridge.clone();
+            match event{
+                crate::monitor::Event::Close=>workspace.monitor_visible=false,
+                crate::monitor::Event::Mute=>host.mute_output(!workspace.monitor.read(cx).muted),
+                crate::monitor::Event::Volume(value)=>host.volume_output(*value as f32/100.),
+            }cx.notify();
+        }).detach();
+        cx.spawn(async move |workspace,cx|{loop{
+            cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
+            if workspace.update(cx,|workspace,cx|{if workspace.monitor_visible{
+                if let Some(data)=workspace.editor.read(cx).host_bridge.output_levels(){
+                    workspace.monitor.update(cx,|monitor,cx|monitor.update_levels(crate::monitor::Levels{rms:[data[2],data[3]],peak:[data[4],data[5]]},true,data[1]>0.,(data[6]*100.).round() as u8,cx));
+                }cx.notify();
+            }}).is_err(){break;}
+        }}).detach();
         let menu_state = editor.read(cx).menu_state();
         gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(pd_menus(menu_state));
         let menu_bar = gpui_kit::component::menu::AppMenuBar::new(cx);
@@ -329,20 +334,12 @@ impl Workspace {
             editor: editor.clone(),
             focus: cx.focus_handle(),
         });
-        #[cfg(target_family = "wasm")]
-        let script = cx.new(|cx| BrowserScripts {
-            host: editor.read(cx).host_bridge.clone(),
-            input: cx.new(|cx| {
-                TextareaState::new(window, cx)
-                    .rows(4)
-                    .default_value("pd.add('osc~ 440', 400, 150);\npd.print(pd.snapshot());")
-            }),
-            focus: cx.focus_handle(),
-        });
+        let script=cx.new(|cx|{cx.observe(&editor,|panel:&mut JavaScriptConsole,editor,cx|{if editor.read(cx).cancel_scripts{editor.update(cx,|editor,_|editor.cancel_scripts=false);panel.scheduled.borrow_mut().clear();panel.generation.set(panel.generation.get()+1);}
+let script=editor.read(cx).script_requested.clone();let creation=script.is_some();if creation{editor.update(cx,|e,_|{e.script_requested=None;});let source={crate::patch_script::read(&editor.read(cx).patch,script.as_deref().unwrap()).unwrap_or_else(||"throw new Error('Missing embedded JavaScript text buffer');".into())};panel.run_source(source,cx);}cx.notify();}).detach();JavaScriptConsole{editor:editor.clone(),input:cx.new(|cx|TextareaState::new(window,cx).rows(3).default_value(include_str!("console-tone.js"))),output:vec![],running:false,script_name:"onload".into(),focus:cx.focus_handle(),generation:Rc::new(std::cell::Cell::new(0)),scheduled:Rc::new(std::cell::RefCell::new(Vec::new()))}});
         #[cfg(all(feature = "shell", not(target_family = "wasm")))]
         let shell = crate::scripting::init(editor.clone(), window, cx);
         #[cfg(all(feature = "shell", not(target_family = "wasm")))]
-        let script = cx.new(|cx| ScriptPanel {
+        let shell_panel = cx.new(|cx| ScriptPanel {
             root: shell.1.clone(),
             focus: cx.focus_handle(),
         });
@@ -370,15 +367,18 @@ impl Workspace {
                 cx,
             );
             let bottom = DockLayout::tabs().panel_view(panel_handle(console.clone()), cx);
-            #[cfg(target_family = "wasm")]
-            let bottom = bottom.panel_view(panel_handle(script), cx);
+            let bottom = bottom.panel_view(panel_handle(script.clone()), cx);
             #[cfg(all(feature = "shell", not(target_family = "wasm")))]
-            let bottom = bottom.panel_view(panel_handle(script), cx);
+            let bottom = bottom.panel_view(panel_handle(shell_panel), cx);
             d.set_dock(DockPlacement::Bottom, bottom, window, cx);
-            d.set_dock_size(DockPlacement::Bottom, px(170.), window, cx);
+            d.set_dock_size(DockPlacement::Bottom, px(260.), window, cx);
             d.set_dock_collapsible(DockPlacement::Bottom, true, window, cx);
+            if d.is_dock_open(DockPlacement::Bottom) {
+                d.toggle_dock(DockPlacement::Bottom, window, cx);
+            }
         });
         Self {
+            monitor,monitor_visible:false,
             menu_visible:true,menu_extensions:Vec::new(),
             editor,
             menu_bar,
@@ -386,7 +386,7 @@ impl Workspace {
             dock,
             _skin: skin,
             collapsed: false,
-            console,
+            console,script,
             examples,
             #[cfg(all(feature = "shell", not(target_family = "wasm")))]
             _shell: Some(shell),
@@ -394,12 +394,18 @@ impl Workspace {
     }
 }
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
+        let (position,width)=self.monitor.read(cx).geometry(window.viewport_size());
+        *crate::MONITOR_REGION.lock().unwrap()=self.monitor_visible.then_some([position[0],position[1],width,112.]);
         div()
+            .relative()
+            .on_mouse_move(cx.listener(|this,event:&MouseMoveEvent,window,cx|{if this.monitor.read(cx).dragging(){this.monitor.update(cx,|monitor,cx|monitor.drag_to(event.position,window.viewport_size(),cx));}}))
+            .on_mouse_up(MouseButton::Left,cx.listener(|this,event:&MouseUpEvent,window,cx|{this.monitor.update(cx,|monitor,cx|{if monitor.dragging(){monitor.drag_to(event.position,window.viewport_size(),cx);}monitor.end_drag();});cx.notify();}))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,event:&MouseUpEvent,window,cx|{this.monitor.update(cx,|monitor,cx|{if monitor.dragging(){monitor.drag_to(event.position,window.viewport_size(),cx);}monitor.end_drag();});cx.notify();}))
             .v_flex()
             .on_action(cx.listener(|e, action: &PdMenuAction, window, cx| {
-                e.editor.update(cx, |editor, cx| editor.menu_action(&action.command, window, cx));
+                e.menu_action(action,window,cx);
             }))
             .on_action(cx.listener(|e,_:&crate::editor::ShowConsole,window,cx|{
                 let panel=e.console.entity_id().into();
@@ -408,6 +414,7 @@ impl Render for Workspace {
                     dock.select_panel(panel,window,cx);
                 });
             }))
+            .on_action(cx.listener(|e,_:&crate::editor::ShowJavaScript,window,cx|{let panel=e.script.entity_id().into();e.dock.update(cx,|dock,cx|{if !dock.is_dock_open(DockPlacement::Bottom){dock.toggle_dock(DockPlacement::Bottom,window,cx);}dock.select_panel(panel,window,cx);});}))
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
@@ -445,7 +452,7 @@ impl Render for Workspace {
                                 .label(if sample&&id=="start"{"Play"}else if sample&&id=="stop"{"Stop"}else{label})
                                 .small()
                                 .on_click(move |_, _, cx| editor.update(cx, |e, cx| {
-                                    if id=="start"&&e.sample_id.is_some(){if let Err(error)=e.host_bridge.dispatch("play-example",""){e.logs.push(error);cx.notify();}}
+                                    if id=="start"&&e.sample_id.is_some()&&!e.has_runtime_view(){if let Err(error)=e.host_bridge.dispatch("play-example",""){e.logs.push(error);cx.notify();}}
                                     else{e.host(id,cx);}
                                 }))
                         }),
@@ -478,6 +485,9 @@ impl Render for Workspace {
                                         )
                                     })
                                 )))
+                                .child(SidebarGroup::new("Tests").child(SidebarMenu::new().children(crate::library::tests().into_iter().map(|test|{
+                                    let id=test.id;let editor=editor.clone();SidebarMenuItem::new(test.title).id(SharedString::from(format!("example-{id}"))).active(self.editor.read(cx).sample_id.as_deref()==Some(id.as_str())).on_click(move|_,_,cx|{if let Err(error)=editor.read(cx).host_bridge.dispatch("example",&id){editor.update(cx,|editor,cx|{editor.logs.push(error);cx.notify();});}})
+                                }))))
                                 .child(
                                     SidebarGroup::new("Put").child(
                                         SidebarMenu::new().children(
@@ -525,5 +535,6 @@ impl Render for Workspace {
                             .child(self.dock.clone()),
                     ),
             )
+            .when(self.monitor_visible,|page|page.child(div().absolute().left(px(position[0])).top(px(position[1])).w(px(width)).child(self.monitor.clone())))
     }
 }

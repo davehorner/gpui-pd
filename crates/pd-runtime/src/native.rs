@@ -16,7 +16,10 @@ pub struct Engine {
     transpose: i8,
     editor: *mut std::ffi::c_void,
     document: Option<crate::live::LiveDocument>,
+    views:std::collections::HashMap<u32,crate::live::LiveDocument>,
     bindings:Vec<*mut std::ffi::c_void>,
+    gops_dirty:bool,
+    runtime_arrays:Vec<u32>,
     _not_sync: PhantomData<Cell<()>>,
 }
 // Every C call selects this owned instance under LOCK. No pointers escape.
@@ -81,7 +84,7 @@ impl Engine {
         let path = c(directory.to_str().ok_or("Pd directory must be UTF-8")?)?;
         let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
-            INIT.get_or_init(|| { ffi::libpd_init();ffi::bob_tilde_setup();ffi::lrshift_tilde_setup(); });
+            INIT.get_or_init(|| { ffi::libpd_init();ffi::gpui_js_setup();ffi::bob_tilde_setup();ffi::lrshift_tilde_setup(); });
             let instance = NonNull::new(ffi::libpd_new_instance()).ok_or("Pd instance allocation failed")?;
             ffi::libpd_set_instance(instance.as_ptr());
             ffi::libpd_set_printhook(Some(editor::capture_print));
@@ -94,7 +97,7 @@ impl Engine {
             ffi::libpd_finish_message(c"pd".as_ptr(),c"dsp".as_ptr());
             ffi::libpd_set_instance(ffi::libpd_main_instance());
             if let Some(patch) = patch {
-                Ok(Self { instance, patch, directory, samples:[0.;128], cursor:64, receiver:None, transpose:0, editor:std::ptr::null_mut(),document:None, bindings:vec![], _not_sync:PhantomData })
+                Ok(Self { instance, patch, directory, samples:[0.;128], cursor:64, receiver:None, transpose:0, editor:std::ptr::null_mut(),document:None,views:Default::default(), bindings:vec![], gops_dirty:false,runtime_arrays:vec![], _not_sync:PhantomData })
             } else { ffi::libpd_free_instance(instance.as_ptr());Err("Pd MIDI patch failed to open".into()) }
         }
     }

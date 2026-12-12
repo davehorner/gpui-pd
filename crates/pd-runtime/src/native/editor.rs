@@ -15,9 +15,10 @@ unsafe extern "C" fn feedback(receiver:*const std::ffi::c_char,value:f32){
         FEEDBACK.get_or_init(Default::default).lock().unwrap().entry(instance).or_default().insert(key.into(),value);
     }
 }
+unsafe extern "C" fn bang_feedback(receiver:*const std::ffi::c_char){unsafe{feedback(receiver,1.);}}
 impl Engine {
     pub fn take_prints(&mut self)->String{PRINTS.get_or_init(Default::default).lock().unwrap().remove(&(self.instance.as_ptr() as usize)).unwrap_or_default()}
-    pub fn editor_output_level(&mut self,level:f32){let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_output_level(self.patch.as_ptr(),level.clamp(0.,1.));ffi::libpd_set_instance(ffi::libpd_main_instance());}}
+    pub fn editor_output_level(&mut self,level:f32){let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_output_level(self.patch.as_ptr(),level.clamp(0.,1.));if !self.editor.is_null(){ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_gop_values();}ffi::libpd_set_instance(ffi::libpd_main_instance());}}
     pub fn search_path(&mut self,path:&std::path::Path)->Result<(),String>{
         let path=c(path.to_str().ok_or("Invalid Pd search path")?)?;let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_add_to_search_path(path.as_ptr());ffi::libpd_set_instance(ffi::libpd_main_instance());}Ok(())
     }
@@ -36,18 +37,53 @@ impl Engine {
         unsafe {
             ffi::libpd_set_instance(self.instance.as_ptr());
             ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
-            for node in doc.nodes.iter().filter(|n|n.kind=="array") {
-                let count=ffi::gpui_pd_array_size(node.id);
+            for id in doc.nodes.iter().filter(|n|n.kind=="array").map(|n|n.id).chain(self.runtime_arrays.iter().copied()).collect::<std::collections::BTreeSet<_>>() {
+                let count=ffi::gpui_pd_array_size(id);
                 if (1..=1_000_000).contains(&count) {
                     let mut data=vec![0.;count as usize];
-                    if ffi::gpui_pd_array_read(node.id,data.as_mut_ptr(),count)==0 {
-                        arrays.push((node.id.to_string(),data));
+                    if ffi::gpui_pd_array_read(id,data.as_mut_ptr(),count)==0 {
+                        arrays.push((id.to_string(),data));
                     }
                 }
             }
             ffi::libpd_set_instance(ffi::libpd_main_instance());
         }
         arrays
+    }
+    pub fn editor_gops(&mut self)->Result<Option<String>,String>{
+        if !self.gops_dirty||self.editor.is_null(){return Ok(None);}
+        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        let source=unsafe {
+            ffi::libpd_set_instance(self.instance.as_ptr());
+            ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
+            let source=std::ffi::CStr::from_ptr(ffi::gpui_pd_gop_snapshot()).to_string_lossy().into_owned();
+            let parsed:serde_json::Value=serde_json::from_str(&source).map_err(|e|e.to_string())?;
+            for view in parsed.as_array().ok_or("Invalid GOP views")? {
+                for control in view["controls"].as_array().ok_or("Invalid GOP controls")? {
+                    if let Some(id)=control["id"].as_u64().filter(|id|*id>0){
+                        if control["flags"].as_u64().unwrap_or(0)&2!=0{self.runtime_arrays.push(id as u32);}
+                        let name=c(&format!("__gpui_out_{id}"))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}
+                        if control["flags"].as_u64().unwrap_or(0)&4!=0 {let peak=c(&format!("__gpui_out_{id}_peak"))?;if ffi::libpd_exists(peak.as_ptr())==0{self.bindings.push(ffi::libpd_bind(peak.as_ptr()));}}
+                    }
+                }
+            }
+            ffi::gpui_pd_gop_values();
+            ffi::libpd_set_instance(ffi::libpd_main_instance());source
+        };
+        self.runtime_arrays.sort_unstable();self.runtime_arrays.dedup();self.gops_dirty=false;Ok(Some(source))
+    }
+    pub fn editor_view(&mut self,id:u32)->Result<String,String>{
+        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
+            let source=std::ffi::CStr::from_ptr(ffi::gpui_pd_view_snapshot(id)).to_string_lossy().into_owned();
+            let parsed=crate::gop::RuntimeView::parse(&source);
+            if let Ok(view)=&parsed{for control in view.nodes.iter().chain(view.gops.iter().flat_map(|v|v.controls.iter())){
+                if control.flags&2!=0{self.runtime_arrays.push(control.id);}
+                if control.flags&5!=0{let name=c(&format!("__gpui_out_{}",control.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}
+                if control.flags&4!=0{let name=c(&format!("__gpui_out_{}_peak",control.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}
+            }ffi::gpui_pd_gop_values();}
+            ffi::libpd_set_instance(ffi::libpd_main_instance());let view=parsed?;self.views.insert(id,LiveDocument::scoped(&view.patch(),id,false));self.runtime_arrays.sort_unstable();self.runtime_arrays.dedup();Ok(source)
+        }
     }
     /// Load an editor document and attach its stable-ID widget inputs.
     pub fn editor_load(&mut self,doc:LiveDocument,directory:&std::path::Path)->Result<(),String>{
@@ -79,7 +115,7 @@ impl Engine {
         unsafe{
             ffi::libpd_set_instance(self.instance.as_ptr());
             for binding in self.bindings.drain(..){ffi::libpd_unbind(binding);}
-            ffi::libpd_set_floathook(Some(feedback));
+            ffi::libpd_set_floathook(Some(feedback));ffi::libpd_set_banghook(Some(bang_feedback));
             if self.editor.is_null(){self.editor=ffi::gpui_pd_context_new();}
             if self.editor.is_null(){ffi::libpd_set_instance(ffi::libpd_main_instance());return Err("Cannot allocate editor state".into());}
             ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
@@ -88,43 +124,50 @@ impl Engine {
             ffi::gpui_pd_end();ffi::libpd_set_instance(ffi::libpd_main_instance());result?;
         }
         drop(_guard);self.bind_feedback(&doc)?;
-        self.document=Some(doc);Ok(())
+        self.document=Some(doc);self.gops_dirty=true;Ok(())
     }
     /// Incrementally update objects and connections without restarting DSP.
     pub fn editor_sync(&mut self,doc:LiveDocument,directory:&std::path::Path)->Result<(),String>{
+        if doc.scope!=0{let scope=doc.scope;let old=self.views.remove(&scope).ok_or("Open the abstraction before editing it")?;let root=self.document.replace(old);let result=self.editor_sync_inner(doc);let updated=self.document.take();self.document=root;if let Some(updated)=updated{self.views.insert(scope,updated);}return result;}
+        self.views.clear();
         if doc.replace_document||self.document.is_none(){return self.editor_load(doc,directory);}
+        self.editor_sync_inner(doc)
+    }
+    fn editor_sync_inner(&mut self,doc:LiveDocument)->Result<(),String>{
         let old=self.document.as_ref().unwrap();
-        let replaced:std::collections::HashSet<_>=doc.nodes.iter().filter(|n|old.nodes.iter().any(|p|p.id==n.id&&(p.kind!=n.kind||p.text!=n.text||p.parent!=n.parent))).map(|n|n.id).collect();
+        let replaced:std::collections::HashSet<_>=doc.nodes.iter().filter(|n|old.nodes.iter().any(|p|p.id==n.id&&(p.kind!=n.kind||p.creation_signature()!=n.creation_signature()||p.parent!=n.parent))).map(|n|n.id).collect();
         // Replacing a canvas also replaces all its descendant objects.
         let mut removed=replaced;
         for n in &old.nodes{if removed.contains(&n.parent)||!doc.nodes.iter().any(|p|p.id==n.id){removed.insert(n.id);}}
         let created:Vec<_>=doc.nodes.iter().filter(|n|removed.contains(&n.id)||!old.nodes.iter().any(|p|p.id==n.id)).collect();
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
         unsafe{
-            ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_begin();
+            ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());if doc.scope==0{ffi::gpui_pd_gop_reset();}ffi::gpui_pd_begin();
             let result:Result<(),String>=(||{
                 // Reconnect all fanouts in saved order, preserving Pd message order.
                 for w in &old.wires{check(ffi::gpui_pd_wire(w.from,w.outlet as i32,w.to,w.inlet as i32,0))?;}
                 for n in old.nodes.iter().rev().filter(|n|removed.contains(&n.id)){check(ffi::gpui_pd_remove(n.id))?;}
                 for n in created{check(ffi::gpui_pd_create(n.id,n.parent,c(&n.fragment)?.as_ptr()))?;check(ffi::gpui_pd_bridge(n.id,n.flags as i32))?;}
                 for n in &doc.nodes{check(ffi::gpui_pd_move(n.id,n.x as i32,n.y as i32))?;}
-                for w in &doc.wires{check(ffi::gpui_pd_wire(w.from,w.outlet as i32,w.to,w.inlet as i32,1))?;}Ok(())
+                for canvas in &doc.canvases{if !old.canvases.iter().any(|c|c.id==canvas.id&&c.extra==canvas.extra){for record in &canvas.extra{if let Some(coords)=record.strip_prefix("#X coords "){check(ffi::gpui_pd_canvas_message(canvas.id,c"coords".as_ptr(),c(coords)?.as_ptr()))?;}}}}
+                for w in &doc.wires{check(ffi::gpui_pd_wire(w.from,w.outlet as i32,w.to,w.inlet as i32,1))?;}
+                if doc.restore_arrays{for node in doc.nodes.iter().filter(|n|n.kind=="array"){if let Some(data)=&node.data{let count=(data.len() as i32).min(ffi::gpui_pd_array_size(node.id));if count>0{check(ffi::gpui_pd_array_write(node.id,data.as_ptr(),count))?;}}}}Ok(())
             })();
             ffi::gpui_pd_end();ffi::libpd_set_instance(ffi::libpd_main_instance());result?;
         }
-        drop(_guard);self.bind_feedback(&doc)?;self.document=Some(doc);Ok(())
+        drop(_guard);if doc.scope!=0{self.runtime_arrays.extend(doc.nodes.iter().filter(|n|n.kind=="array").map(|n|n.id));}self.bind_feedback(&doc)?;self.document=Some(doc);self.gops_dirty=true;Ok(())
     }
     fn bind_feedback(&mut self,doc:&LiveDocument)->Result<(),String>{
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{
-            ffi::libpd_set_instance(self.instance.as_ptr());for binding in self.bindings.drain(..){ffi::libpd_unbind(binding);}
-            for n in &doc.nodes{if n.flags&5!=0{let name=c(&format!("__gpui_out_{}",n.id))?;self.bindings.push(ffi::libpd_bind(name.as_ptr()));}if n.flags&4!=0{let name=c(&format!("__gpui_out_{}_peak",n.id))?;self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}
+            ffi::libpd_set_instance(self.instance.as_ptr());if doc.scope==0{for binding in self.bindings.drain(..){ffi::libpd_unbind(binding);}}
+            for n in &doc.nodes{if n.flags&5!=0{let name=c(&format!("__gpui_out_{}",n.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}if n.flags&4!=0{let name=c(&format!("__gpui_out_{}_peak",n.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}}
             ffi::libpd_set_instance(ffi::libpd_main_instance());
         }Ok(())
     }
     pub fn message(&mut self,receiver:&str,selector:&str,values:&[serde_json::Value])->Result<(),String>{
         let receiver=c(receiver)?;let selector=c(selector)?;
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
-        let result=unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_start_message(values.len() as i32);for value in values{if let Some(number)=value.as_f64(){ffi::libpd_add_float(number as f32);}else{ffi::libpd_add_symbol(c(value.as_str().ok_or("Invalid Pd message atom")?)?.as_ptr());}}let result=ffi::libpd_finish_message(receiver.as_ptr(),selector.as_ptr());ffi::libpd_set_instance(ffi::libpd_main_instance());result};
+        let result=unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_start_message(values.len() as i32);for value in values{if let Some(number)=value.as_f64(){ffi::libpd_add_float(number as f32);}else{ffi::libpd_add_symbol(c(value.as_str().ok_or("Invalid Pd message atom")?)?.as_ptr());}}let result=ffi::libpd_finish_message(receiver.as_ptr(),selector.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_gop_values();ffi::libpd_set_instance(ffi::libpd_main_instance());result};
         check(result)
     }
 }
@@ -133,6 +176,127 @@ fn check(result:i32)->Result<(),String>{if result<0{Err(format!("Pd editor opera
 mod tests{
     use super::*;
     fn document(source:&str)->LiveDocument{let mut patch=crate::model::Patch::parse(source).unwrap();let mut id=1;patch.ensure_ids(&mut id);LiveDocument::new(&patch,false,false)}
+    #[test]
+    fn upstream_comment_display_matches_pd_binbuf(){
+        let mut engine=Engine::new(48000).unwrap();let directory=engine.directory.clone();
+        let source=r"#N canvas 0 0 800 600 12;#X text 20 20 hello world again \, yes, f 12;#X text 20 80 first \; second;#X text 20 140 first\nsecond;#X text 20 200 literal \\\\n;#X text 20 230 literal \, f 12;";
+        let doc=document(source);let patch=crate::model::Patch::parse(source).unwrap();engine.editor_load(doc,&directory).unwrap();let view=crate::gop::RuntimeView::parse(&engine.editor_view(0).unwrap()).unwrap();
+        for (i,control) in view.nodes.iter().enumerate(){assert_eq!(patch.display_text(i),control.display,"comment {i}");}
+    }
+    #[test]
+    fn structural_edits_in_live_abstraction_keep_parent_audio_and_sibling_state(){
+        let mut engine=Engine::new(48000).unwrap();let directory=engine.directory.clone();
+        std::fs::write(directory.join("voice.pd"),"#N canvas 0 0 300 250 12;#X obj 20 20 osc~ 220;#X obj 20 80 outlet~;
+#X connect 0 0 1 0;").unwrap();
+        let source="#N canvas 0 0 500 400 12;#X obj 20 20 voice;#X obj 180 20 voice;#X obj 20 200 dac~;#X connect 0 0 2 0;#X connect 1 0 2 1;";
+        engine.editor_load(document(source),&directory).unwrap();
+        let view=crate::gop::RuntimeView::parse(&engine.editor_view(1).unwrap()).unwrap();let mut patch=view.patch();let original=patch.clone();let oscillator=patch.ids[0];
+        patch.nodes.push(crate::model::Node{kind:"obj".into(),text:"*~ 0".into(),x:20.,y:50.});let mut next=100;patch.ensure_ids(&mut next);patch.wires=vec![crate::model::Wire{from:0,to:2,outlet:0,inlet:0},crate::model::Wire{from:2,to:1,outlet:0,inlet:0}];
+        engine.editor_sync(LiveDocument::scoped(&patch,1,false),&directory).unwrap();
+        let mut energy=[0.;2];for _ in 0..4096{let frame=engine.next_stereo();for i in 0..2{energy[i]+=frame[i]*frame[i];}}assert!(energy[0]<0.000001&&energy[1]>100.,"{energy:?}");
+        let fresh=crate::gop::RuntimeView::parse(&engine.editor_view(1).unwrap()).unwrap();assert_eq!(fresh.patch().ids[0],oscillator);assert_eq!(fresh.nodes.len(),3);
+        engine.editor_sync(LiveDocument::scoped(&original,1,false),&directory).unwrap();
+        let mut difference=0.;for _ in 0..4096{let frame=engine.next_stereo();difference+=(frame[0]-frame[1]).abs();}assert!(difference<0.001,"unchanged oscillator phase must survive edits and undo: {difference}");
+        assert_eq!(engine.document.as_ref().unwrap().source,document(source).source);
+        assert_eq!(crate::gop::RuntimeView::parse(&engine.editor_view(2).unwrap()).unwrap().nodes.len(),2);
+    }
+    #[test]
+    fn nested_abstraction_structural_edits_preserve_arrays_and_control_ids(){
+        let mut engine=Engine::new(48000).unwrap();let directory=engine.directory.clone();std::fs::write(directory.join("runtime-view.pd"),include_bytes!("../../tests/fixtures/synth/runtime-view.pd")).unwrap();engine.editor_load(document("#N canvas 0 0 500 400 12;#X obj 20 20 runtime-view;"),&directory).unwrap();
+        let view=crate::gop::RuntimeView::parse(&engine.editor_view(1).unwrap()).unwrap();let mut patch=view.patch();assert_eq!(patch.children.len(),1);let array=patch.children.values().next().unwrap().ids[0];let mut next=100;
+        let toggle=patch.ids[0];engine.message(&format!("__gpui_in_{toggle}"),"float",&[serde_json::json!(1)]).unwrap();let mut atoms=crate::model::atoms(&patch.nodes[0].text);atoms[13]="1".into();patch.nodes[0].text=atoms.join(" ");
+        let original=patch.clone();patch.nodes.push(crate::model::Node{kind:"obj".into(),text:"tgl 20 0 empty empty new 25 10 0 12 #ffffff #000000 #000000 0 1".into(),x:20.,y:60.});patch.ensure_ids(&mut next);engine.editor_sync(LiveDocument::scoped(&patch,1,false),&directory).unwrap();engine.editor_gops().unwrap();engine.message("__gpui_in_100","float",&[serde_json::json!(1)]).unwrap();let feedback=engine.editor_feedback();assert!(feedback.iter().any(|(key,value)|key=="100"&&*value==1.));assert!(feedback.iter().any(|(key,value)|key==&toggle.to_string()&&*value==1.),"an unrelated structural edit must retain the live toggle state");
+        assert!(engine.editor_arrays().iter().any(|(key,data)|key==&array.to_string()&&data.len()==8));
+        engine.editor_sync(LiveDocument::scoped(&original,1,false),&directory).unwrap();
+        let graph=*original.children.keys().next().unwrap();let child=crate::gop::RuntimeView::parse(&engine.editor_view(original.ids[graph]).unwrap()).unwrap();let mut child_patch=child.patch();child_patch.nodes.push(crate::model::Node{kind:"text".into(),text:"nested edit".into(),x:10.,y:90.});child_patch.ensure_ids(&mut next);engine.editor_sync(LiveDocument::scoped(&child_patch,child.owner,false),&directory).unwrap();assert_eq!(crate::gop::RuntimeView::parse(&engine.editor_view(child.owner).unwrap()).unwrap().nodes.len(),2);
+        let parent=crate::gop::RuntimeView::parse(&engine.editor_view(1).unwrap()).unwrap().patch();assert_eq!(parent.children[&graph].nodes.len(),2);assert_eq!(parent.children[&graph].ids[0],array);assert!(!parent.source().contains("__gpui_"));
+    }
+    #[test]
+    fn editor_array_restore_keeps_live_gop_undo_data(){
+        let mut engine=Engine::new(48000).unwrap();let source="#N canvas 0 0 400 300 12;#N canvas 0 0 150 100 graph 0;#X array undo-wave 4 float 3;#A 0 -1 0 1 0;#X coords 0 1 3 -1 120 60 1 0 0;#X restore 20 20 graph;";
+        let mut doc=document(source);let id=doc.nodes.iter().find(|n|n.kind=="array").unwrap().id;let directory=engine.directory.clone();engine.editor_load(doc.clone(),&directory).unwrap();engine.editor_gops().unwrap();
+        engine.message(&format!("__gpui_array_{id}"),"list",&[serde_json::json!(1),serde_json::json!(0.75)]).unwrap();
+        assert_eq!(engine.editor_arrays().iter().find(|(key,_)|key==&id.to_string()).unwrap().1[1],0.75);
+        doc.restore_arrays=true;engine.editor_sync(doc,&directory).unwrap();assert_eq!(engine.editor_arrays().iter().find(|(key,_)|key==&id.to_string()).unwrap().1[1],0.);
+    }
+    #[test]
+    fn runtime_views_and_subpatch_graphs_keep_controls_and_arrays_live(){
+        let mut engine=Engine::new(48000).unwrap();
+        std::fs::write(engine.directory.join("runtime-view.pd"),include_bytes!("../../tests/fixtures/synth/runtime-view.pd")).unwrap();
+        let source="#N canvas 0 0 600 500 12;#X obj 20 20 runtime-view;#N canvas 0 0 200 200 panel 0;#X obj 10 10 tgl 20 0 empty empty test 25 10 0 12 #ffffff #000000 #000000 0 1;#X coords 0 -1 1 1 100 70 1 0 0;#X restore 250 20 pd panel;";
+        let directory=engine.directory.clone();engine.editor_load(document(source),&directory).unwrap();
+        let graphs=crate::gop::View::parse(&engine.editor_gops().unwrap().unwrap()).unwrap();
+        assert!(graphs.iter().any(|v|!v.abstraction&&v.graph&&v.controls.iter().any(|c|c.source.contains(" tgl "))));
+        let abstraction=graphs.iter().find(|v|v.abstraction).unwrap();
+        let array=abstraction.controls.iter().find(|c|c.flags&2!=0).unwrap().id;
+        let view=crate::gop::RuntimeView::parse(&engine.editor_view(abstraction.owner).unwrap()).unwrap();
+        let binding_count=engine.bindings.len();engine.editor_view(abstraction.owner).unwrap();assert_eq!(engine.bindings.len(),binding_count,"reopening a view must reuse its feedback receivers");
+        assert_eq!(view.nodes.len(),3);assert_eq!(view.wires.len(),1);
+        assert!(view.nodes.iter().all(|c|!c.source.contains("__gpui_")));
+        let graph=view.nodes.iter().find(|c|c.node.as_ref().is_some_and(|n|n.kind=="restore")).unwrap().id;
+        let nested=crate::gop::RuntimeView::parse(&engine.editor_view(graph).unwrap()).unwrap();
+        assert_eq!(nested.nodes.iter().filter(|n|n.flags&2!=0).count(),1);
+        engine.message(&format!("__gpui_array_{array}"),"list",&[serde_json::json!(2),serde_json::json!(0.75)]).unwrap();
+        let arrays=engine.editor_arrays();assert_eq!(arrays.iter().find(|(key,_)|key==&array.to_string()).unwrap().1[2],0.75);
+        let toggle=view.nodes.iter().find(|c|c.source.contains(" tgl ")).unwrap().id;
+        engine.message(&format!("__gpui_in_{toggle}"),"float",&[serde_json::json!(1)]).unwrap();
+        assert!(engine.editor_feedback().iter().any(|(key,value)|key==&toggle.to_string()&&*value==1.));
+        assert_eq!(engine.document.as_ref().unwrap().source,document(source).source);
+    }
+    #[test]
+    fn observing_gop_output_controls_does_not_mute_or_retrigger_audio(){
+        let mut engine=Engine::new(48000).unwrap();
+        std::fs::write(engine.directory.join("output~.pd"),include_bytes!("../../tests/fixtures/synth/output~.pd")).unwrap();
+        let source="#N canvas 0 0 400 300 12;#X obj 20 20 osc~ 220;#X obj 20 80 output~;#X connect 0 0 1 0;";
+        let directory=engine.directory.clone();engine.editor_load(document(source),&directory).unwrap();engine.editor_output_level(0.55);
+        let energy=|engine:&mut Engine|(0..8192).map(|_|engine.next_stereo()[0].powi(2)).sum::<f32>();
+        energy(&mut engine);let before=energy(&mut engine);assert!(before>0.1);
+        assert!(engine.editor_gops().unwrap().is_some());
+        engine.editor_view(2).unwrap();
+        let after=energy(&mut engine);assert!(after/before>0.95&&after/before<1.05,"{before} -> {after}");
+        engine.gops_dirty=true;let views=crate::gop::View::parse(&engine.editor_gops().unwrap().unwrap()).unwrap();
+        let controls:Vec<_>=views.iter().flat_map(|v|v.controls.iter()).collect();
+        let volume=controls.iter().find(|c|c.source.contains(" hsl ")).unwrap().id;
+        let mute=controls.iter().find(|c|c.source.contains(" tgl ")).unwrap().id;
+        let initial=engine.editor_feedback();assert!(initial.iter().any(|(key,value)|key==&volume.to_string()&&(*value-0.55).abs()<0.0001),"{initial:?}");
+        let set=|engine:&mut Engine,id,value:f32|engine.message(&format!("__gpui_in_{id}"),"float",&[serde_json::json!(value)]).unwrap();
+        set(&mut engine,volume,0.2);energy(&mut engine);let quiet=energy(&mut engine);
+        set(&mut engine,volume,0.8);
+        let number=controls.iter().find(|c|c.source.contains("floatatom")).unwrap().id;
+        assert!(engine.editor_feedback().iter().any(|(key,value)|key==&number.to_string()&&(*value-0.8_f32.powi(4)).abs()<0.0001));
+        energy(&mut engine);assert!(energy(&mut engine)>quiet*10.);
+        set(&mut engine,mute,1.);energy(&mut engine);assert!(energy(&mut engine)<0.000001);
+        set(&mut engine,mute,0.);energy(&mut engine);assert!(energy(&mut engine)>0.1);
+
+    }
+    #[test]
+    fn gop_preset_store_recall_uses_real_abstraction_controls() {
+        let mut engine=Engine::new(48000).unwrap();
+        for (name,bytes) in [
+            ("preset.pd",include_bytes!("../../tests/fixtures/synth/preset.pd").as_slice()),
+            ("numset.pd",include_bytes!("../../tests/fixtures/synth/numset.pd").as_slice()),
+            ("preset1.txt",include_bytes!("../../tests/fixtures/synth/preset1.txt").as_slice()),
+        ] {std::fs::write(engine.directory.join(name),bytes).unwrap();}
+        let source="#N canvas 0 0 500 400 12;#X obj 20 20 preset preset1 x;#X obj 20 100 numset amp x;#A saved 100;";
+        let directory=engine.directory.clone();engine.editor_load(document(source),&directory).unwrap();
+        let views=crate::gop::View::parse(&engine.editor_gops().unwrap().unwrap()).unwrap();
+        assert_eq!(views.len(),2);
+        let controls:Vec<_>=views.iter().flat_map(|v|v.controls.iter()).collect();
+        let id=|needle:&str|controls.iter().find(|c|c.source.contains(needle)).unwrap().id;
+        let number=id("floatatom");let store=id(" store ");let recall=id(" recall ");
+        let send=|engine:&mut Engine,id,selector,values:&[serde_json::Value]|engine.message(&format!("__gpui_in_{id}"),selector,values).unwrap();
+        send(&mut engine,number,"float",&[serde_json::json!(31.5)]);
+        send(&mut engine,store,"bang",&[]);
+        let saved=std::fs::read_to_string(engine.directory.join("preset1.txt")).unwrap();
+        assert!(saved.contains("31.5"),"{saved}");
+        send(&mut engine,number,"float",&[serde_json::json!(17)]);
+        engine.editor_feedback();send(&mut engine,recall,"bang",&[]);
+        assert!(engine.editor_feedback().iter().any(|(key,value)|key==&number.to_string()&&*value==31.5));
+        let original=engine.document.as_ref().unwrap().source.clone();
+        engine.editor_sync(document(source),&directory).unwrap();
+        assert!(engine.editor_gops().unwrap().is_some());
+        assert_eq!(engine.document.as_ref().unwrap().source,original);
+    }
     #[test]
     fn editor_demo_trigger_cycles_waveforms_and_gain_gate_control_audio() {
         let mut engine = Engine::new(48000).unwrap();

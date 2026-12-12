@@ -66,13 +66,21 @@ impl NativeHost{
     }
 }
 impl EditorHost for NativeHost{
+    fn output_levels(&self)->Option<[f32;7]>{Some(self.levels())}
+    fn mute_output(&self,muted:bool){self.mute(muted);}
+    fn volume_output(&self,volume:f32){self.volume(volume);}
     fn native_files(&self)->bool{true}
     fn dispatch(&self,command:&str,argument:&str)->Result<(),String>{
         match command{
+            "test-assets"=>{let bundle:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let bytes:Vec<u8>=serde_json::from_value(bundle["bytes"].clone()).map_err(|e|e.to_string())?;self.mount(&bundle["manifest"].to_string(),&bytes)?;}
+            "resume"=>{let state=self.audio()?;state.lock().unwrap().running=true;self.event("event","DSP on");}
             "start"=>{let doc=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;let mut state=state.lock().unwrap();state.engine.editor_sync(doc,&self.directory.borrow())?;state.running=true;self.event("event","DSP on");}
             "sync"=>{if self.loading.get(){return Ok(());}let doc=serde_json::from_str(argument).map_err(|e|e.to_string())?;if let Some(a)=self.audio.borrow().as_ref(){a.state.lock().unwrap().engine.editor_sync(doc,&self.directory.borrow())?;}}
             "stop"=>self.stop(),
             "directory"=>{self.loading.set(false);*self.directory.borrow_mut()=PathBuf::from(argument);*self.example.borrow_mut()=None;}
+            "view-refresh"=>{let id=argument.parse().map_err(|_|"Invalid runtime view ID")?;let state=self.audio()?;let view=state.lock().unwrap().engine.editor_view(id)?;self.event("view-update",view);}
+            "view-adopt"=>{}
+            "view"=>{let id=argument.parse().map_err(|_|"Invalid runtime view ID")?;let state=self.audio()?;let view=state.lock().unwrap().engine.editor_view(id)?;self.event("view-feedback",view);}
             "message"=>{let m:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;state.lock().unwrap().engine.message(m["receiver"].as_str().ok_or("Missing receiver")?,m["selector"].as_str().ok_or("Missing selector")?,m["values"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;}
             "example"=>{
                 self.stop();let example=self.examples.borrow().iter().find(|e|e.id==argument).cloned().ok_or("Unknown Pd example")?;
@@ -96,7 +104,7 @@ impl EditorHost for NativeHost{
                 if let Some(error)=value["error"].as_str(){self.event("event",error);}
             },Err(error)=>self.event("event",format!("Document picker: {error}"))}
         }}
-        if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();let feedback=state.engine.editor_feedback();if !feedback.is_empty(){self.event("meter-feedback",serde_json::to_string(&feedback).unwrap());}for array in state.engine.editor_arrays(){self.event("array-feedback",serde_json::to_string(&array).unwrap());}let prints=state.engine.take_prints();for line in prints.lines(){self.event("event",line);}if let Some(error)=state.error.take(){self.event("event",format!("Audio output: {error}"));}}
+        if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();match state.engine.editor_gops(){Ok(Some(views))=>self.event("gop-feedback",views),Err(error)=>self.event("event",error),_=>{}}let feedback=state.engine.editor_feedback();if !feedback.is_empty(){self.event("meter-feedback",serde_json::to_string(&feedback).unwrap());}for array in state.engine.editor_arrays(){self.event("array-feedback",serde_json::to_string(&array).unwrap());}let prints=state.engine.take_prints();for line in prints.lines(){if let Some(name)=line.strip_prefix("__GPUI_JS__:"){self.event("run-patch-script",name);}else{self.event("event",line);}}if let Some(error)=state.error.take(){self.event("event",format!("Audio output: {error}"));}}
         self.events.take()
     }
 }
@@ -128,6 +136,8 @@ mod tests{
             engine.editor_load(doc.clone(),path.parent().unwrap()).unwrap();
             engine.editor_load(doc.clone(),path.parent().unwrap()).unwrap();engine.editor_output_level(0.55);
             for startup in &example.startup{for node in doc.nodes.iter().filter(|n|n.parent==0&&n.kind==startup.kind&&(n.text==startup.text||n.text.starts_with(&format!("{} ",startup.text)))).take(if startup.all{usize::MAX}else{1}){engine.message(&format!("__gpui_in_{}",node.id),&startup.selector,&startup.values).unwrap();}}
+            let view=crate::gop::RuntimeView::parse(&engine.editor_view(0).unwrap()).unwrap();
+            for (i,node) in patch.nodes.iter().enumerate().filter(|(_,n)|n.kind=="text"){let control=view.nodes.iter().find(|c|c.id==patch.ids[i]).unwrap();assert_eq!(patch.display_text(i),control.display,"{}: {}",example.id,node.text);}
             let mut energy=[0.;2];let mut peak=[0f32;2];
             for _ in 0..96000{let sample=engine.next_stereo();for i in 0..2{assert!(sample[i].is_finite(),"{} invalid PCM",example.id);energy[i]+=sample[i]*sample[i];peak[i]=peak[i].max(sample[i].abs());}}
             eprintln!("{} energy={energy:?} peak={peak:?}",example.id);
@@ -142,7 +152,7 @@ mod tests{
 impl crate::Editor{
     pub(crate) fn native_file(&mut self,command:&str,cx:&mut gpui_kit::Context<Self>){
         use gpui_kit::*;
-        let save=command=="save";let source=self.patch.source();let name=self.document_name.clone();
+        let save=command=="save";let source=self.save_source();let name=self.save_name();
         let picker=if save{cx.prompt_for_new_path(&std::env::current_dir().unwrap_or_default(),Some(&name))}else{
             let picker=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,prompt:Some("Open Pure Data patch".into())});
             let(tx,rx)=futures_channel::oneshot::channel();cx.spawn(async move|_,_|{let result=picker.await.map(|r|r.map(|p|p.and_then(|v|v.into_iter().next())));if let Ok(result)=result{let _=tx.send(result);}}).detach();rx
@@ -151,7 +161,7 @@ impl crate::Editor{
             let result=if save{std::fs::write(&path,&source).map(|_|None)}else{std::fs::read_to_string(&path).map(Some)};
             let _=editor.update(cx,|editor,cx|match result{Ok(data)=>{
                 if let Some(source)=data{let _=editor.host_bridge.dispatch("stop","");let _=editor.host_bridge.dispatch("directory",&path.parent().unwrap().to_string_lossy());let _=editor.command("load",&source,cx);}
-                editor.document_name=path.file_name().unwrap().to_string_lossy().into_owned();editor.dirty=false;editor.logs.push(format!("{} {}",if save{"Saved"}else{"Opened"},path.display()));cx.notify();
+                if !save||!editor.has_runtime_view(){editor.document_name=path.file_name().unwrap().to_string_lossy().into_owned();}editor.dirty=false;editor.logs.push(format!("{} {}",if save{"Saved"}else{"Opened"},path.display()));cx.notify();
             },Err(error)=>{editor.logs.push(error.to_string());cx.notify();}});
         }}).detach();
     }

@@ -1,6 +1,7 @@
 use gpui_pd::{library, live::LiveDocument, model::Patch};
 use serde_json::json;
 fn main() {
+    if std::env::args().any(|a|a=="--console-tone"){let source=include_str!("../src/console-tone.js").split_once("pd.load(`").unwrap().1.split_once("`);").unwrap().0.replace("\\\\","\\");let mut patch=Patch::parse(&source).unwrap();patch.ensure_ids(&mut 1);println!("{}",serde_json::to_string(&LiveDocument::new(&patch,false,true)).unwrap());return;}
     if std::env::args().any(|a|a=="--editor-demo") {
         let mut patch=Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
         patch.ensure_ids(&mut 1);
@@ -19,7 +20,7 @@ fn main() {
         let source=std::fs::read_to_string(path).unwrap();
         let mut patch=Patch::parse(&source).unwrap_or_else(|error|panic!("{}: {error}",example.id));
         let mut next=1;patch.ensure_ids(&mut next);
-        json!({"directory":format!("/pd/{}",example.path.rsplit_once('/').unwrap().0),"example":example,"document":LiveDocument::new(&patch,false,false)})
+        json!({"directory":format!("/pd/{}",example.path.rsplit_once('/').unwrap().0),"example":example,"document":LiveDocument::new(&patch,false,false),"comments":patch.nodes.iter().enumerate().filter(|(_,n)|n.kind=="text").map(|(i,_)|json!({"id":patch.ids[i],"display":patch.display_text(i),"lines":patch.comment_lines(i),"columns":patch.text_columns(i)})).collect::<Vec<_>>()})
     }).collect::<Vec<_>>();
     println!("{}", serde_json::to_string(&fixtures).unwrap());
 }

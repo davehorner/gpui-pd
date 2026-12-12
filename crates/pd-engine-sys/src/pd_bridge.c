@@ -3,6 +3,7 @@
 #include <emscripten.h>
 
 extern void bob_tilde_setup(void);
+extern void gpui_js_setup(void);
 extern void lrshift_tilde_setup(void);
 static void *patch;
 extern void gpui_pd_editor_reset(void);
@@ -48,6 +49,7 @@ int gpui_pd_init(int sample_rate) {
     libpd_set_listhook(browser_list);
     libpd_set_messagehook(browser_message);
     libpd_init();
+    gpui_js_setup();
     bob_tilde_setup();
     lrshift_tilde_setup();
     return libpd_init_audio(0, 2, sample_rate);
@@ -68,7 +70,7 @@ static int music_level(t_canvas *canvas,float level){
     for(t_gobj *object=canvas->gl_list;object;object=object->g_next)if(pd_class(&object->g_pd)==canvas_class){
         t_canvas *child=(t_canvas *)object;t_binbuf *text=child->gl_obj.te_binbuf;
         if(text&&binbuf_getnatom(text)>0&&atom_getsymbol(binbuf_getvec(text))==gensym("output~")){
-            char receiver[80];snprintf(receiver,sizeof(receiver),"%d-hsl",libpd_getdollarzero(child));
+            char receiver[80];snprintf(receiver,sizeof(receiver),"%d-hsl-set",libpd_getdollarzero(child));
             t_symbol *symbol=gensym(receiver);if(symbol->s_thing){pd_float(symbol->s_thing,level);count++;}
         }
         count+=music_level(child,level);

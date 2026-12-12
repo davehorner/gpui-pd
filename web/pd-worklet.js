@@ -18,7 +18,7 @@ class PureDataProcessor extends AudioWorkletProcessor {
     },
       print:text=>this.port.postMessage({type:'print',text}),
       printErr:text=>this.port.postMessage({type:'print',text}),
-      onPdPrint:text=>this.port.postMessage({type:'print',text}),
+      onPdPrint:text=>{this.printBuffer=(this.printBuffer??'')+text;let end;while((end=this.printBuffer.indexOf('\n'))>=0){const line=this.printBuffer.slice(0,end);this.printBuffer=this.printBuffer.slice(end+1);this.port.postMessage(line.startsWith('__GPUI_JS__:')?{type:'run-patch-script',name:line.slice(12)}:{type:'print',text:line});}},
       onPdFloat:(receiver,value)=>{
         if(this.meterKeys.has(receiver))this.meterFeedback.set(receiver.slice('__gpui_out_'.length),value);
         else this.port.postMessage({type:'feedback',receiver,value});
@@ -46,26 +46,29 @@ class PureDataProcessor extends AudioWorkletProcessor {
     try {
       const e=this.engine,a=this.api;
       if(data.type==='assets') {this.live.mount(data.files);this.port.postMessage({type:'assets-ready'});}
-      else if(data.type==='music-level') {e._gpui_pd_music_level(data.value);}
+      else if(data.type==='music-level') {e._gpui_pd_music_level(data.value);this.live.api.gopValues();}
       else if(data.type==='load') {
         this.loaded=false;
         this.setMeters(data.document);this.meterFeedback.clear();
         const stats=this.live.load(data.document);
-        this.frame=64;this.loaded=true;this.port.postMessage({type:'loaded',stats});
+        this.port.postMessage({type:'gop',views:this.live.gops});this.frame=64;this.loaded=true;this.port.postMessage({type:'loaded',stats});
       } else if(data.type==='sync') {
         this.setMeters(data.document);
-        const stats=this.live.sync(data.document);
-        this.port.postMessage({type:'synced',revision:data.revision,stats});
+        const stats=data.document.scope?this.live.syncView(data.document):this.live.sync(data.document);
+        this.port.postMessage({type:'gop',views:this.live.gops});this.port.postMessage({type:'synced',revision:data.revision,stats});
+      } else if(data.type==='view-adopt'){this.live.adoptView(data.document);
+      } else if(data.type==='view') {this.port.postMessage({type:'view',view:this.live.openView(data.id),refresh:data.refresh});
       } else if(data.type==='arrays'&&this.loaded) {
         this.live.readArrays((message,transfer)=>this.port.postMessage(message,transfer));
       } else if(data.type==='message') {
         if(!this.loaded)throw new Error('Load a patch before sending messages');
         const {receiver,selector,values=[]}=data;
-        if(selector==='bang')a.bang(receiver);
+        if(selector==='bang'){a.bang(receiver);this.live.changedCompanions(message=>this.port.postMessage(message));}
         else if(selector==='float')a.float(receiver,values[0]);
         else if(selector==='symbol')a.symbol(receiver,values[0]);
         else {a.start(values.length);for(const value of values){if(typeof value==='number')a.addFloat(value);else a.addSymbol(String(value));}
           if(selector==='list')a.list(receiver);else a.message(receiver,selector);}
+        this.live.api.gopValues();
       }
     } catch(error){this.port.postMessage({type:'error',operation:data.type,revision:data.revision,text:String(error.stack??error)});}
   }

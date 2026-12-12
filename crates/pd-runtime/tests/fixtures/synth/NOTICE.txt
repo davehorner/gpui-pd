@@ -1,0 +1,2 @@
+Unmodified Pure Data companions: preset.pd, numset.pd, and preset1.txt from doc/7.stuff/synth; output~.pd from extra/output~.pd. Pinned revision is in pd-engine-sys/pure-data-revision.txt. Copyright the Pure Data authors; BSD license in ../../../LICENSE-PD.txt.
+runtime-view.pd is an original gpui-pd regression fixture, covered by the repository MIT license.

@@ -10,6 +10,7 @@ pub const BLOCK_SIZE: usize = 64;
 unsafe extern "C" {
     pub fn libpd_init() -> c_int;
     pub fn bob_tilde_setup();
+    pub fn gpui_js_setup();
     pub fn lrshift_tilde_setup();
     pub fn libpd_set_printhook(hook:Option<unsafe extern "C" fn(*const c_char)>);
     pub fn libpd_init_audio(inputs: c_int, outputs: c_int, sample_rate: c_int) -> c_int;
@@ -29,6 +30,7 @@ unsafe extern "C" {
     pub fn libpd_this_instance()->*mut c_void;
     pub fn libpd_bind(receiver:*const c_char)->*mut c_void;
     pub fn libpd_unbind(binding:*mut c_void);
+    pub fn libpd_set_banghook(hook:Option<unsafe extern "C" fn(*const c_char)>);
     pub fn libpd_set_floathook(hook:Option<unsafe extern "C" fn(*const c_char,f32)>);
     pub fn libpd_symbol(receiver:*const c_char,value:*const c_char)->c_int;
     pub fn libpd_add_to_search_path(path:*const c_char);
@@ -37,6 +39,11 @@ unsafe extern "C" {
     pub fn gpui_pd_context_select(context:*mut c_void,root:*mut c_void);
     pub fn gpui_pd_context_free(context:*mut c_void);
     pub fn gpui_pd_editor_reset();
+    pub fn libpd_exists(receiver:*const std::ffi::c_char)->std::ffi::c_int;
+    pub fn gpui_pd_gop_reset();
+    pub fn gpui_pd_view_snapshot(id:u32)->*const std::ffi::c_char;
+    pub fn gpui_pd_gop_snapshot()->*const c_char;
+    pub fn gpui_pd_gop_values();
     pub fn gpui_pd_begin()->c_int;
     pub fn gpui_pd_end()->c_int;
     pub fn gpui_pd_register(id:u32,parent:u32,index:c_int)->c_int;
@@ -45,7 +52,9 @@ unsafe extern "C" {
     pub fn gpui_pd_create(id:u32,parent:u32,fragment:*const c_char)->c_int;
     pub fn gpui_pd_wire(from:u32,outlet:c_int,to:u32,inlet:c_int,connect:c_int)->c_int;
     pub fn gpui_pd_array_size(id:u32)->c_int;
+    pub fn gpui_pd_array_write(id:u32,data:*const f32,count:c_int)->c_int;
     pub fn gpui_pd_array_read(id:u32,output:*mut f32,count:c_int)->c_int;
+    pub fn gpui_pd_canvas_message(id:u32,selector:*const c_char,arguments:*const c_char)->c_int;
     pub fn gpui_pd_move(id:u32,x:c_int,y:c_int)->c_int;
     pub fn libpd_finish_list(receiver: *const c_char) -> c_int;
     pub fn libpd_finish_message(receiver: *const c_char, selector: *const c_char) -> c_int;

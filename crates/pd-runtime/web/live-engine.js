@@ -10,7 +10,7 @@ function signature(node){
 const isIO=node=>node.kind==='obj'&&/^(inlet|outlet)~?$/.test(node.text);
 export class LiveEngine {
   constructor(engine){
-    this.engine=engine;this.document=null;this.bindings=new Map();this.peakBindings=new Map();this.arrays=new Map();this.failed=false;
+    this.engine=engine;this.document=null;this.views=new Map();this.bindings=new Map();this.peakBindings=new Map();this.arrays=new Map();this.failed=false;this.runtimeArrays=new Set();
     const wrap=(name,args)=>engine.cwrap(name,'number',args);
     this.api={open:wrap('gpui_pd_open',[]),openAt:wrap('gpui_pd_open_at',['string']),begin:wrap('gpui_pd_begin',[]),end:wrap('gpui_pd_end',[]),
       register:wrap('gpui_pd_register',['number','number','number']),create:wrap('gpui_pd_create',['number','number','string']),
@@ -20,30 +20,55 @@ export class LiveEngine {
       arrayConfig:wrap('gpui_pd_array_config',['number','string','number','number']),arraySize:wrap('gpui_pd_array_size',['number']),
       arrayRead:wrap('gpui_pd_array_read',['number','number','number']),arrayWrite:wrap('gpui_pd_array_write',['number','number','number']),
       bind:wrap('libpd_bind',['string']),
+      viewSnapshot:engine.cwrap('gpui_pd_view_snapshot','string',['number']),gopReset:wrap('gpui_pd_gop_reset',[]),gopSnapshot:engine.cwrap('gpui_pd_gop_snapshot','string',[]),gopValues:wrap('gpui_pd_gop_values',[]),
     };
   }
   mount(files){
-    for(const file of files){if(!file.path.startsWith('/pd/')||file.path.split('/').includes('..'))throw new Error('Invalid library asset path');const parent=file.path.slice(0,file.path.lastIndexOf('/'));this.engine.FS.mkdirTree(parent);this.engine.FS.writeFile(file.path,file.bytes);}
+    this.companionFiles??=new Map();
+    for(const file of files){if(!file.path.startsWith('/pd/')||file.path.split('/').includes('..'))throw new Error('Invalid library asset path');const parent=file.path.slice(0,file.path.lastIndexOf('/'));this.engine.FS.mkdirTree(parent);this.engine.FS.writeFile(file.path,file.bytes);if(file.path.endsWith('.txt')&&file.sha256&&file.bytes.length<=131072)this.companionFiles.set(file.path,{sha256:file.sha256,last:new Uint8Array(file.bytes)});}
     const search=this.engine.cwrap('libpd_add_to_search_path',null,['string']);
     for(const path of ['/pd/extra','/pd/doc/3.audio.examples','/pd/doc/7.stuff/synth'])search(path);
   }
   check(result,operation){if(result<0)throw new Error(`${operation} failed (${result})`);return result;}
   validate(doc){
     const ids=new Set();
-    for(const node of doc.nodes){if(!Number.isSafeInteger(node.id)||node.id<1||ids.has(node.id)||node.parent&&!ids.has(node.parent))throw new Error('Invalid stable node IDs or canvas order');ids.add(node.id);}
+    for(const node of doc.nodes){if(!Number.isSafeInteger(node.id)||node.id<1||ids.has(node.id)||node.parent&&node.parent!==doc.scope&&!ids.has(node.parent))throw new Error('Invalid stable node IDs or canvas order');ids.add(node.id);}
     for(const wire of doc.wires)if(!ids.has(wire.from)||!ids.has(wire.to))throw new Error('Wire references a missing stable ID');
   }
   unbind(id){const binding=this.bindings.get(id);if(binding){this.engine._libpd_unbind(binding);this.bindings.delete(id);}const peak=this.peakBindings.get(id);if(peak){this.engine._libpd_unbind(peak);this.peakBindings.delete(id);}const array=this.arrays.get(id);if(array?.pointer)this.engine._free(array.pointer);this.arrays.delete(id);}
   bridge(node){
+    if(node.flags&2)this.runtimeArrays.add(node.id);
     if(node.flags&5)this.bindings.set(node.id,this.api.bind(`__gpui_out_${node.id}`));
     if(node.flags&4)this.peakBindings.set(node.id,this.api.bind(`__gpui_out_${node.id}_peak`));
     this.check(this.api.bridge(node.id,node.flags),`Bridge ${node.id}`);
   }
   wire(w,connect,errors){const result=this.api.wire(w.from,w.outlet,w.to,w.inlet,connect?1:0);if(result<0){errors.push(`Connection ${wireKey(w)} rejected by Pd (${result})`);return false;}return true;}
   refreshArrays(doc){
-    const ids=new Set(doc.nodes.filter(n=>n.kind==='array').map(n=>n.id));
+    const ids=new Set([...doc.nodes.filter(n=>n.kind==='array').map(n=>n.id),...this.runtimeArrays]);
     for(const[id,array]of this.arrays)if(!ids.has(id)){if(array.pointer)this.engine._free(array.pointer);this.arrays.delete(id);}
     for(const id of ids){const length=this.api.arraySize(id);const previous=this.arrays.get(id);if(previous?.length===length)continue;if(previous?.pointer)this.engine._free(previous.pointer);this.arrays.set(id,{length,pointer:length>0&&length<=1000000?this.engine._malloc(length*4):0});}
+  }
+  clearGops(){
+    for(const id of [...this.bindings.keys()])if(id>=0x80000000)this.unbind(id);
+    for(const id of [...this.arrays.keys()])if(id>=0x80000000)this.unbind(id);
+    this.runtimeArrays.clear();this.api.gopReset();this.gops=[];
+  }
+  refreshGops(){
+    this.gops=JSON.parse(this.api.gopSnapshot());
+    for(const view of this.gops)for(const control of view.controls)if(control.id){
+      if(control.flags&2)this.runtimeArrays.add(control.id);
+      if(control.flags&5&&!this.bindings.has(control.id))this.bindings.set(control.id,this.api.bind(`__gpui_out_${control.id}`));
+      if(control.flags&4&&!this.peakBindings.has(control.id))this.peakBindings.set(control.id,this.api.bind(`__gpui_out_${control.id}_peak`));
+    }
+    this.api.gopValues();
+  }
+  openView(id){
+    const view=JSON.parse(this.api.viewSnapshot(id));if(!Array.isArray(view.nodes))throw new Error('Canvas is no longer available');
+    for(const control of [...view.nodes,...view.gops.flatMap(v=>v.controls)]){
+      if(control.flags&2)this.runtimeArrays.add(control.id);
+      if(control.flags&5&&!this.bindings.has(control.id))this.bindings.set(control.id,this.api.bind(`__gpui_out_${control.id}`));
+      if(control.flags&4&&!this.peakBindings.has(control.id))this.peakBindings.set(control.id,this.api.bind(`__gpui_out_${control.id}_peak`));
+    }this.api.gopValues();return view;
   }
   load(doc){
     this.validate(doc);for(const id of [...this.bindings.keys()])this.unbind(id);for(const id of [...this.arrays.keys()])this.unbind(id);
@@ -51,19 +76,22 @@ export class LiveEngine {
     if(!directory.startsWith('/')||directory.split('/').includes('..'))throw new Error('Invalid patch directory');
     this.engine.FS.mkdirTree(directory);this.engine.FS.writeFile(`${directory}/main.pd`,doc.source);
     if(this.api.openAt(directory)!==64)throw new Error('Pd could not open the document');
-    this.failed=false;const errors=[];
+    this.views.clear();this.failed=false;const errors=[];
     this.check(this.api.begin(),'Begin initial registration');
     try{
       // Register all original indices before appending hidden feedback objects.
       for(const node of doc.nodes)this.check(this.api.register(node.id,node.parent,node.index),`Register ${node.id}`);
       for(const node of doc.nodes)this.bridge(node);
-      const wires=doc.wires.filter(w=>this.wire(w,true,errors));this.document={...doc,wires};this.refreshArrays(doc);
+      const wires=doc.wires.filter(w=>this.wire(w,true,errors));this.document={...doc,wires};this.refreshArrays(doc);this.refreshGops();
     }catch(error){this.failed=true;throw error;}finally{this.api.end();}
     return {created:doc.nodes.length,removed:0,replaced:0,errors,reloaded:true};
   }
+  adoptView(doc){this.validate(doc);if(!doc.scope)throw new Error('Missing abstraction owner');this.views.set(doc.scope,doc);}
+  syncView(doc){const old=this.views.get(doc.scope);if(!old)throw new Error('Open the abstraction before editing it');const root=this.document;this.document=old;try{const result=this.sync(doc);this.views.set(doc.scope,this.document);return result;}finally{this.document=root;}}
   sync(doc){
     this.validate(doc);if(doc.replace_document)return this.load(doc);
     if(!this.document||this.failed)throw new Error('The live editor needs a document loaded before syncing');
+    if(!doc.scope){this.clearGops();this.views.clear();}
     const old=this.document,oldMap=new Map(old.nodes.map(n=>[n.id,n])),next=new Map(doc.nodes.map(n=>[n.id,n]));
     const replaced=new Set();
     for(const n of doc.nodes){const previous=oldMap.get(n.id);if(!previous)continue;
@@ -106,9 +134,16 @@ export class LiveEngine {
       if(doc.restore_arrays)for(const n of doc.nodes)if(n.kind==='array'&&n.data&&!created.some(c=>c.id===n.id)){
         const pointer=this.engine._malloc(n.data.length*4);try{this.engine.HEAPF32.set(n.data,pointer>>2);this.check(this.api.arrayWrite(n.id,pointer,n.data.length),`Restore array ${n.id}`);}finally{this.engine._free(pointer);}
       }
-      this.document={...doc,wires:doc.wires.filter(w=>applied.has(wireKey(w)))};this.refreshArrays(doc);
+      this.document={...doc,wires:doc.wires.filter(w=>applied.has(wireKey(w)))};this.refreshArrays(doc);this.refreshGops();
     }catch(error){this.failed=true;throw error;}finally{if(structural)this.api.end();}
     return {created:created.length,removed:removed.size,replaced:replaced.size,errors,reloaded:false};
+  }
+  changedCompanions(post){
+    for(const [path,file] of this.companionFiles??[]){
+      let bytes;try{bytes=this.engine.FS.readFile(path);}catch{continue;}
+      if(bytes.length>131072||bytes.length===file.last.length&&bytes.every((v,i)=>v===file.last[i]))continue;
+      file.last=new Uint8Array(bytes);post({type:'companion-file',path,sha256:file.sha256,text:new TextDecoder().decode(bytes)});
+    }
   }
   readArrays(post){
     if(!this.document||this.failed)return;this.refreshArrays(this.document);

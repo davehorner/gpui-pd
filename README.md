@@ -8,7 +8,7 @@ clipboard operations, and Pd keyboard bindings. It can run standalone or mount
 inside an existing GPUI Kit application.
 
 Canonical source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-The current release is version `0.1.1` for all three crates. The tested
+The current release is version `0.1.2` for all three crates. The tested
 minimum toolchain is Rust 1.100; older compilers have not been verified.
 See [RELEASING.md](RELEASING.md) for package checks and release order, and the
 [upstream change review](docs/upstream-changes.md) for the outstanding engine,
@@ -30,9 +30,9 @@ companion objects and running in the Pd AudioWorklet:
 
 | Crate | Responsibility |
 | --- | --- |
-| [`gpui-pd 0.1.1`](https://crates.io/crates/gpui-pd/0.1.1) | GPUI Kit editor, workspace, host adapter, and 17 upstream examples |
-| [`pd-runtime 0.1.1`](https://crates.io/crates/pd-runtime/0.1.1) | UI-independent document model, live editing, and optional native/browser audio; [source guide](crates/pd-runtime/README.md) |
-| [`pd-engine-sys 0.1.1`](https://crates.io/crates/pd-engine-sys/0.1.1) | Pinned upstream C sources, compatibility code, and unsafe FFI; [source guide](crates/pd-engine-sys/README.md) |
+| [`gpui-pd 0.1.2`](https://crates.io/crates/gpui-pd/0.1.2) | GPUI Kit editor, workspace, host adapter, and 17 upstream examples |
+| [`pd-runtime 0.1.2`](https://crates.io/crates/pd-runtime/0.1.2) | UI-independent document model, live editing, and optional native/browser audio; [source guide](crates/pd-runtime/README.md) |
+| [`pd-engine-sys 0.1.2`](https://crates.io/crates/pd-engine-sys/0.1.2) | Pinned upstream C sources, compatibility code, and unsafe FFI; [source guide](crates/pd-engine-sys/README.md) |
 
 For `gpui-pd`, `ui` is enabled by default. `native-host` adds CPAL audio and
 native file actions; `shell` adds the native GPUI Shell JavaScript dock;
@@ -84,7 +84,7 @@ and engine, and deploys the static site to GitHub Pages. Pushes to `main` or
 `master` and manual **Run workflow** runs build the editor; only the repository's
 default branch deploys. Pull requests run the build and checks without deploying.
 
-In GitHub **Settings → Pages → Build and deployment**, select **GitHub Actions**.
+In GitHub **Settings â†’ Pages â†’ Build and deployment**, select **GitHub Actions**.
 After the workflow is pushed to the repository and runs successfully, its
 `github-pages` deployment links to the hosted editor. For the standard project
 site this is `https://davehorner.github.io/gpui-pd/`; custom domains also work.
@@ -114,7 +114,7 @@ audio/file/script actions. The editor never creates an application in this API.
 wraps the component in a GPUI Kit dock with Music and Pure Data tabs, supplying
 e_midi's embedded Pd song metadata and browser asset library. The standalone
 editor ships only upstream examples; song data remains owned by e_midi.
-View → Floating VU monitor enables a compact overlay across all app views.
+View â†’ Floating VU monitor enables a compact overlay across all app views.
 Drag its title to move it, or drag either stereo meter bar to adjust volume.
 Mute preserves playback; peaks hold for two seconds then fall automatically.
 The close button sits beside Mute.
@@ -187,7 +187,7 @@ devices retain the host pairing in memory and can show its QR again, labeled
 with the current connection; no QR file export or disk persistence is required.
 
 Android uses app-private patch storage and the native e_midi/CPAL audio path.
-Recoverable AAudio underruns do not stop its transport. On Android API 26–27,
+Recoverable AAudio underruns do not stop its transport. On Android API 26â€“27,
 Pd's `[file glob]` reports an error because Bionic has no glob API; the bundled
 songs do not use that object. API 28+ uses the platform implementation.
 
@@ -250,7 +250,7 @@ Bindings follow the pinned upstream `tcl/pd_bindings.tcl`. Use Ctrl on Windows/L
 | Ctrl+Shift+V / J | Vertical / horizontal slider |
 | Ctrl+Shift+D / I | Vertical / horizontal radio |
 | Ctrl+Shift+U / C / G / A | VU / canvas / graph / array |
-| Ctrl+K | Connect selection; insert/bypass/disconnect with 1–3 objects |
+| Ctrl+K | Connect selection; insert/bypass/disconnect with 1â€“3 objects |
 | Ctrl+T | Insert a trigger/pass-through on a cord; expand typed fanout, remove unused trigger outlets, or add a leftmost anything outlet |
 | Ctrl+Shift+R | Tidy selection (or all objects if none selected) |
 | Ctrl+F / G | Find / find next, including nested subpatches |
@@ -278,7 +278,13 @@ Selection APIs: `pd.select(indices)`, `pd.selection()`, `pd.selectAll()`, `pd.co
 
 Other APIs: `pd.source()`, `pd.load(source)`, `pd.connect(from, outlet, to, inlet)`, `pd.disconnect(index)`, `pd.redo()`, `pd.sendFloat(receiver, value)`, `pd.sendBang(receiver)` and `pd.sendMessage(receiver, selector, values)`. Browser scripts run with page permissions, not on the audio thread.
 
-The native build uses actual GPUI Shell 0.13.0 with its QuickJS/JIT runtime:
+**Tests > JavaScript onload / onbang** uses real `[js name]` objects connected by Pd wires. `[loadbang]` bangs `[js onload]`, whose embedded `[text define -k onload]` source creates a **js creation** button wired to `[js onbang]`. Clicking that button executes `[text define -k onbang]`, removes the generated controls and creates the working demo. JavaScript runs on the foreground host, outside the audio callback, on desktop, Android and WASM.
+
+Click either `[text define -k name]` in Run mode (or double-click in Edit mode) to open its named text editor. **Save text** or **Ctrl+S** updates that buffer; **Save .pd** persists the embedded source. The JavaScript console remains available for interactive commands. Native code runs with a one-second evaluation limit; scheduled Pd messages run asynchronously.
+
+The JavaScript console is available on desktop and Android with `native-host`, and in WASM with browser JavaScript. Open **Window > JavaScript Console**. **Inspect example** reports the current patch without changing it. **Demo example** is the default script; **Run JavaScript** loads the editor demo, changes frequency and triggers a waveform change each second for 15 seconds, then closes the gate to silence the voice. Replaying cancels the previous run. The patch’s **js demo** bang runs its embedded `[text define -k demo]` script via `[js demo]`; click either the `[js demo]` object or its text object to read or edit it. Another bang cancels the prior animation and restarts its timing. `pd.scheduleMessage(delayMs, receiver, selector, values)` schedules Pd messages without blocking the UI. **Stop** pauses it. Native evaluation uses QuickJS with a fresh context per Run, a one-second execution limit, and bounded memory; JavaScript errors appear below the source. The same `pd` editing API applies to the current abstraction view.
+
+The optional native GPUI Shell panel uses GPUI Shell 0.13.0 with its QuickJS/JIT runtime:
 
 ```powershell
 cargo run --features shell
@@ -295,6 +301,7 @@ cargo check --features shell
 node --test scripts/test-engine.mjs scripts/test-live-engine.mjs scripts/test-trigger-engine.mjs scripts/test-editor-host.mjs scripts/test-pd-runtime.mjs scripts/test-pd-output-meter.mjs
 python scripts/package-library.py
 node scripts/test-library-engine.mjs
+node scripts/test-console-example.mjs
 node scripts/test-rock-examples.mjs
 python scripts/verify-pd-packages.py
 .\scripts\build-web.ps1
@@ -303,6 +310,8 @@ python scripts/verify-pd-packages.py
 The Node commands require no npm packages; use the SDK's Node executable if Node is not on PATH. The engine smoke test instantiates our engine, checks a nested oscillator's audio samples and message feedback, and reads/writes a Pd array. The trigger regression runs the actual Rust transformations in the real Pd WASM engine, then compares float, bang, symbol, list and generic-message traces before/after/undo/redo. It also checks audio samples and verifies that invalid typed-inlet input reports a Pd error instead of trapping.
 
 The live engine regression compares sample-for-sample oscillator output against an untouched engine through structural edits, and checks stable object addresses, counter state, nested edits, widget routing, array resize/rename and sample restoration. The music library regression loads every real upstream patch with its dependencies, verifies finite non-silent audio, checks asset hashes, and confirms live edits preserve existing object identities.
+
+Comment display is compared against the actual upstream Pd binbuf for the music catalog. The focused music checks exercise `output~` volume/mute, Poly Synth Store/Recall, and populated sample arrays. Device audits can be limited with `scripts/test-native-upstream.py --examples shaker,poly-synth,shepard,sample-loop,smooth-loop,scratch-sampler,delay-loop` (add `--serial SERIAL` for Android, or `--directory PATH` for a desktop debug build launched with `VISIBLE_DAVE_PD_TEST_DIR=PATH`).
 
 Model tests cover nested serialization, deletion reindexing, malformed nesting, escaped semicolons, text widths, log slider mapping, runtime bridge isolation, selection clipboard isolation, fresh copy IDs, group movement, connection insertion/bypass, trigger order, tidy behavior, shortcut mappings, and original upstream GUI help patches.
 
@@ -327,3 +336,13 @@ Unsupported document records are rejected before replacing the document. The par
 
 The engine's OOURA FFT attribution is retained separately in
 `public/licenses/Ooura-FFT.txt` and the engine/runtime crate license files.
+
+The standalone editor offers **Window > Floating VU monitor** with stereo RMS/peak meters, peak hold, a draggable header, mute, and volume adjustment by dragging either meter bar. Custom native editor hosts can provide `EditorHost::output_levels`, `mute_output`, and `volume_output` to connect the monitor to their output.
+
+Open an example directly with `?example=1.poly.synth.pd` (or `?pd&example=1.poly.synth.pd` in Visible Dave). Examples start in run mode with DSP requested; browsers may require a first click to unlock audio. Runtime graph-on-parent controls operate the real abstraction instances, including preset Store/Recall and output controls. Browser preset text changes are retained in local storage. The console dock starts closed and can be opened from Window > Pd Window.
+
+**Tests > GOP controls & embedded arrays** loads the embedded silent regression patch and its companion abstraction. It exercises ordinary GOP controls, live abstraction navigation, local arrays, and mouse/touch array editing.
+
+Abstraction views edit the existing instance live: add, replace, move, delete, connect, copy/paste, and undo/redo without reloading the parent or restarting DSP. Each open instance has its own undo history. Nested subpatches and arrays retain their runtime IDs. Save from an abstraction view exports that abstraction; unsaved edits affect only the current instance, and reopening the example discards them.
+
+Comments wrap at the saved Pd character width (including `, f N` and `#X f N`) and display Pd punctuation and semicolon (`\;`) line breaks. Literal `\n` is not a line-break extension.

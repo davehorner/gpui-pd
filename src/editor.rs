@@ -11,9 +11,13 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
-actions!(pd_editor, [ShowConsole]);
+actions!(pd_editor, [ShowConsole,ShowJavaScript]);
+
+struct RuntimeFrame{owner:u32,name:String,patch:Patch,undo:Vec<History>,redo:Vec<History>}
 
 enum Drag {
+    RuntimeArray{id:u32,frame:(f32,f32,f32,f32),range:[f32;2],last:usize},
+    Gop {id:u32,node:Node,start:Point<Pixels>,value:f32},
     Marquee {
         start: (f32, f32),
         current: (f32, f32),
@@ -41,6 +45,8 @@ struct History {
     arrays: bool,
 }
 pub struct Editor {
+    pub(crate) cancel_scripts:bool,
+    pub(crate) script_requested:Option<String>,
     pub(crate) host_bridge: Rc<dyn crate::EditorHost>,
     pub patch: Patch,
     pub document_name: String,
@@ -72,20 +78,29 @@ pub struct Editor {
     object_input: Entity<InputState>,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     values: BTreeMap<String, f32>,
+    bang_flashes:BTreeMap<String,web_time::Instant>,
+    gops:BTreeMap<u32,crate::gop::View>,
+    #[cfg(target_os="android")]last_tap:Option<(std::time::Instant,(f32,f32))>,
+    runtime_frames:Vec<RuntimeFrame>,
+    runtime_arrays:BTreeMap<u32,Vec<f32>>,
+    runtime_nodes:BTreeMap<u32,crate::gop::Control>,
     pub logs: Vec<String>,
     pub audio: String,
 }
 impl Editor {
     pub fn menu_state(&self) -> (bool, bool, bool, bool, bool) {
         (
-            !self.undo.is_empty(),
-            !self.redo.is_empty(),
+            self.runtime_frames.last().map(|v|!v.undo.is_empty()).unwrap_or(!self.undo.is_empty()),
+            self.runtime_frames.last().map(|v|!v.redo.is_empty()).unwrap_or(!self.redo.is_empty()),
             !self.selection.is_empty(),
             self.edit_mode,
-            !self.path.is_empty(),
+            !self.path.is_empty()||!self.runtime_frames.is_empty(),
         )
     }
+    fn parent_view(&mut self){self.sync_live();if self.runtime_frames.pop().is_none(){self.path.pop();}if let Some(view)=self.runtime_frames.last(){let _=self.host_bridge.dispatch("view-refresh",&view.owner.to_string());}self.reset_selection();self.drag=None;}
     pub fn menu_action(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+
+
         if let Some(key) = command.strip_prefix("put:") {
             self.edit_mode = true;
             if key == "symbol" {
@@ -116,9 +131,10 @@ impl Editor {
                 }
                 "find-next" => self.find_next(window, cx),
                 "console" => window.dispatch_action(Box::new(ShowConsole), cx),
+                "javascript" => window.dispatch_action(Box::new(ShowJavaScript),cx),
                 "properties" => self.properties(window, cx),
                 "root" => {
-                    self.path.clear();
+                    self.runtime_frames.clear();self.path.clear();
                     self.reset_selection();
                 }
                 "manual" => cx.open_url("https://msp.ucsd.edu/Pd_documentation/index.htm"),
@@ -154,6 +170,7 @@ impl Editor {
             loop{
             cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
             if editor.update(cx,|editor,cx|{
+                let now=web_time::Instant::now();let expired=editor.bang_flashes.iter().filter(|(_,until)|now>=**until).map(|(id,_)|id.clone()).collect::<Vec<_>>();for id in expired{editor.bang_flashes.remove(&id);editor.values.insert(id,0.);cx.notify();}
                 for (command,argument) in editor.host_bridge.poll(){if let Err(error)=editor.command(&command,&argument,cx){editor.logs.push(error);}}
             }).is_err(){break;}
             }
@@ -162,6 +179,7 @@ impl Editor {
         let mut next_id = 1;
         patch.ensure_ids(&mut next_id);
         Self {
+            cancel_scripts:false,script_requested:None,
             host_bridge,
             patch,
             document_name: "editor-demo.pd".into(),
@@ -193,7 +211,9 @@ impl Editor {
             object_input: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Object text / numeric value")),
             bounds: Rc::new(Cell::new(Bounds::default())),
-            values: BTreeMap::new(),
+            values: BTreeMap::new(),bang_flashes:BTreeMap::new(),
+            #[cfg(target_os="android")]last_tap:None,
+            gops:BTreeMap::new(),runtime_frames:vec![],runtime_arrays:BTreeMap::new(),runtime_nodes:BTreeMap::new(),
             logs: vec![
                 "Pure Data — upstream engine".into(),
                 "Double-click a subpatch to enter. Ctrl+E switches between edit and run.".into(),
@@ -201,13 +221,20 @@ impl Editor {
             audio: "DSP off".into(),
         }
     }
+    fn edit_root(&self)->&Patch{self.runtime_frames.last().map(|v|&v.patch).unwrap_or(&self.patch)}
+    fn edit_path(&self)->Vec<usize>{if self.has_runtime_view(){vec![]}else{self.path.clone()}}
+    fn array_checkpoint(&mut self){if let Some(view)=self.runtime_frames.last_mut(){if let Some(entry)=view.undo.last_mut(){entry.arrays=true;}}else if let Some(entry)=self.undo.last_mut(){entry.arrays=true;}}
+    pub(crate) fn has_runtime_view(&self)->bool{!self.runtime_frames.is_empty()}
+    pub(crate) fn save_source(&self)->String{self.runtime_frames.last().map(|v|&v.patch).unwrap_or(&self.patch).source()}
+    pub(crate) fn save_name(&self)->String{self.runtime_frames.last().map(|v|v.name.rsplit('/').next().unwrap_or("abstraction.pd").to_owned()).unwrap_or_else(||self.document_name.clone())}
     fn current(&self) -> &Patch {
-        self.patch.at(&self.path)
+        self.runtime_frames.last().map(|view|&view.patch).unwrap_or_else(||self.patch.at(&self.path))
     }
     fn current_mut(&mut self) -> &mut Patch {
-        self.patch.at_mut(&self.path)
+        if let Some(view)=self.runtime_frames.last_mut(){&mut view.patch}else{self.patch.at_mut(&self.path)}
     }
     fn checkpoint(&mut self) {
+        if let Some(view)=self.runtime_frames.last_mut(){view.patch.ensure_ids(&mut self.next_id);view.undo.push(History{patch:view.patch.clone(),arrays:false});if view.undo.len()>100{view.undo.remove(0);}view.redo.clear();self.pending_structure=true;self.dirty=true;return;}
         self.patch.ensure_ids(&mut self.next_id);
         self.pending_structure = true;
         self.undo.push(History {
@@ -336,6 +363,7 @@ impl Editor {
         cx.notify();
     }
     fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+
         let k = &ev.keystroke;
         let key = k.key.to_lowercase();
         let modifier = k.modifiers.control || k.modifiers.platform;
@@ -447,6 +475,7 @@ impl Editor {
         }
     }
     pub fn add(&mut self, kind: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+
         self.checkpoint();
         let (put_x, put_y) = self.pointer;
         let index = self.current().nodes.len();
@@ -501,7 +530,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
         match command {
-            "title" => return Ok(self.document_name.clone()),
+            "title" => return Ok(self.save_name()),
             "document-name" => self.document_name = argument.into(),
             "sample-info" => {
                 let info: serde_json::Value =
@@ -514,6 +543,7 @@ impl Editor {
                 self.drag = None;
             }
             "live-document" => {
+                if let Some(view)=self.runtime_frames.last_mut(){view.patch.ensure_ids(&mut self.next_id);return serde_json::to_string(&crate::live::LiveDocument::scoped(&view.patch,view.owner,false)).map_err(|e|e.to_string());}
                 self.patch.ensure_ids(&mut self.next_id);
                 return serde_json::to_string(&crate::live::LiveDocument::new(
                     &self.patch,
@@ -621,11 +651,15 @@ impl Editor {
                 }
                 self.nudge(dx, dy);
             }
-            "source" => return Ok(self.patch.source()),
+            "run-patch-script" => {self.script_requested=Some(argument.into());},
+            "patch-script" => return crate::patch_script::read(&self.patch,&crate::patch_script::script_name(&self.patch).unwrap_or_default()).ok_or("This patch has no embedded script".into()),
+            "save-patch-script" => {self.checkpoint();{let name=crate::patch_script::script_name(&self.patch).unwrap_or_default();let value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let name=value["name"].as_str().unwrap_or(&name);let source=value["source"].as_str().ok_or("Missing script source")?;crate::patch_script::write(&mut self.patch,name,source)}?;self.patch.ensure_ids(&mut self.next_id);self.sync_live();},
+            "source" => return Ok(self.runtime_frames.last().map(|v|&v.patch).unwrap_or(&self.patch).source()),
             "runtime-source" => return Ok(self.patch.runtime_source()),
-            "snapshot" => return serde_json::to_string(&self.patch).map_err(|e| e.to_string()),
+            "snapshot" => return serde_json::to_string(self.edit_root()).map_err(|e| e.to_string()),
             "current" => return serde_json::to_string(self.current()).map_err(|e| e.to_string()),
             "load" => {
+                self.runtime_frames.clear();self.runtime_arrays.clear();self.runtime_nodes.clear();self.gops.clear();
                 let p = Patch::parse(argument)?;
                 self.checkpoint();
                 self.patch = p;
@@ -669,7 +703,7 @@ impl Editor {
                 self.reset_selection();
             }
             "parent" => {
-                self.path.pop();
+                self.parent_view();
                 self.reset_selection();
             }
             "event" => {
@@ -689,7 +723,7 @@ impl Editor {
                     serde_json::from_str(argument).map_err(|e| e.to_string())?;
                 for (key, value) in values {
                     if value.is_finite() {
-                        self.values.insert(key, value);
+                        self.feedback_value(key,value);
                     }
                 }
             }
@@ -712,13 +746,27 @@ impl Editor {
                 let (key, value): (String, f32) =
                     serde_json::from_str(argument).map_err(|e| e.to_string())?;
                 if value.is_finite() {
-                    self.values.insert(key, value);
+                    self.feedback_value(key,value);
                 }
+            }
+            "view-feedback" | "view-update" => {
+                let view=crate::gop::RuntimeView::parse(argument)?;
+                for control in &view.nodes{if control.flags&2!=0{let parsed=Patch::parse(&format!("#N canvas 0 0 100 100 12;{}",control.source))?;if let Some(data)=parsed.data.values().next(){self.runtime_arrays.insert(control.id,data.clone());}}}
+                self.runtime_nodes.extend(view.nodes.iter().cloned().map(|n|(n.id,n)));
+                let patch=view.patch();self.gops.extend(view.gops.iter().cloned().map(|v|(v.owner,v)));
+                let document=crate::live::LiveDocument::scoped(&patch,view.owner,false);self.host_bridge.dispatch("view-adopt",&serde_json::to_string(&document).unwrap())?;
+                if command=="view-update"{if let Some(frame)=self.runtime_frames.last_mut().filter(|f|f.owner==view.owner){frame.patch=patch;}self.gops.extend(view.gops.into_iter().map(|v|(v.owner,v)));cx.notify();return Ok(String::new());}
+                self.runtime_frames.push(RuntimeFrame{owner:view.owner,name:format!("{}/{}",view.directory,view.name),patch,undo:vec![],redo:vec![]});self.edit_mode=false;self.drag=None;self.reset_selection();
+            }
+            "gop-feedback" => {
+                self.gops=crate::gop::View::parse(argument)?.into_iter().map(|v|(v.owner,v)).collect();
             }
             "array-feedback" => {
                 let (key, data): (String, Vec<f32>) =
                     serde_json::from_str(argument).map_err(|e| e.to_string())?;
                 let id = key.parse::<u32>().map_err(|_| "Invalid array ID")?;
+                if data.len()<=1_000_000&&data.iter().all(|v|v.is_finite())&&!matches!(self.drag,Some(Drag::RuntimeArray{..})){self.runtime_arrays.insert(id,data.clone());}
+                if !self.pending_structure&&!matches!(self.drag,Some(Drag::RuntimeArray{..})){for view in &mut self.runtime_frames{if let Some((path,index))=view.patch.find_id(id){view.patch.at_mut(&path).data.insert(index,data.clone());}}}
                 let Some((path, index)) = self.patch.find_id(id) else {
                     return Ok(String::new());
                 };
@@ -735,6 +783,7 @@ impl Editor {
                 }
             }
             "undo" | "redo" => {
+                if let Some(view)=self.runtime_frames.last_mut(){let entry=if command=="undo"{view.undo.pop()}else{view.redo.pop()};if let Some(entry)=entry{let previous=History{patch:std::mem::replace(&mut view.patch,entry.patch),arrays:entry.arrays};if command=="undo"{view.redo.push(previous);}else{view.undo.push(previous);}self.pending_structure=true;self.restore_arrays=entry.arrays;self.dirty=true;self.reset_selection();}self.sync_live();cx.notify();return Ok(String::new());}
                 let next = if command == "undo" {
                     self.undo.pop()
                 } else {
@@ -808,6 +857,9 @@ impl Editor {
         Ok(String::new())
     }
     pub fn host(&mut self, command: &str, cx: &mut Context<Self>) {
+        if command=="stop"{self.cancel_scripts=true;cx.notify();}
+        self.sync_live();
+        if command=="start"&&!self.runtime_frames.is_empty(){if let Err(error)=self.host_bridge.dispatch("resume",""){self.logs.push(error);}cx.notify();return;}
         #[cfg(all(feature="native-host",not(any(target_family="wasm",target_os="android"))))]
         if self.host_bridge.native_files()&&matches!(command,"open"|"save"){
             self.native_file(command,cx);return;
@@ -817,7 +869,7 @@ impl Editor {
             serde_json::to_string(&crate::live::LiveDocument::new(&self.patch, false, false))
                 .unwrap()
         } else {
-            self.patch.source()
+            self.runtime_frames.last().map(|v|&v.patch).unwrap_or(&self.patch).source()
         };
         if let Err(e) = self.host_bridge.dispatch(command, &source) {
             self.logs.push(e);
@@ -829,6 +881,7 @@ impl Editor {
         cx.notify();
     }
     pub fn sync_live(&mut self) {
+        if let Some(view)=self.runtime_frames.last_mut(){view.patch.ensure_ids(&mut self.next_id);if self.engine_started&&self.pending_structure{let doc=crate::live::LiveDocument::scoped(&view.patch,view.owner,self.restore_arrays);match self.host_bridge.dispatch("sync",&serde_json::to_string(&doc).unwrap()){Ok(())=>{self.pending_structure=false;self.restore_arrays=false;},Err(error)=>self.logs.push(error)}}return;}
         self.patch.ensure_ids(&mut self.next_id);
         if !self.engine_started || !self.pending_structure {
             return;
@@ -850,6 +903,11 @@ impl Editor {
         if let Err(e) = self.host_bridge.dispatch("message", &data.to_string()) {
             self.logs.push(e);
         }
+    }
+    fn feedback_value(&mut self,key:String,value:f32){
+        let bang=self.current().ids.iter().position(|id|id.to_string()==key).and_then(|i|self.current().nodes[i].widget()).is_some_and(|w|w.name=="bng")||self.gop_controls().iter().any(|(id,n)|id.to_string()==key&&n.widget().is_some_and(|w|w.name=="bng"));
+        if bang&&value!=0.{self.bang_flashes.insert(key.clone(),web_time::Instant::now()+std::time::Duration::from_millis(120));}
+        self.values.insert(key,value);
     }
     fn value(&self, index: usize) -> f32 {
         self.values
@@ -897,8 +955,8 @@ impl Editor {
     }
     fn properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.selected else { return };
-        let (path, index) = self.graph(index).unwrap_or((self.path.clone(), index));
-        let node = self.patch.at(&path).nodes[index].clone();
+        let (path, index) = self.graph(index).unwrap_or((self.edit_path(), index));
+        let node = self.edit_root().at(&path).nodes[index].clone();
         let atoms = crate::model::atoms(&node.text);
         let name = atoms.first().map(String::as_str).unwrap_or("");
         let specs: Vec<(&str, usize, bool)> = if node.kind == "array" {
@@ -1051,14 +1109,12 @@ impl Editor {
                                     return;
                                 }
                                 editor.update(cx, |e, cx| {
-                                    if e.patch.valid_path(&path) {
+                                    if e.edit_root().valid_path(&path) {
                                         e.checkpoint();
                                         if is_array {
-                                            if let Some(entry) = e.undo.last_mut() {
-                                                entry.arrays = true;
-                                            }
+                                            e.array_checkpoint();
                                         }
-                                        let p = e.patch.at_mut(&path);
+                                        let p = if let Some(view)=e.runtime_frames.last_mut(){view.patch.at_mut(&path)}else{e.patch.at_mut(&path)};
                                         if index < p.nodes.len() {
                                             p.nodes[index].text = updated.join(" ");
                                             if is_array {
@@ -1074,7 +1130,7 @@ impl Editor {
                                             });
                                         }
                                         e.values.clear();
-                                        cx.notify();
+                                        e.sync_live();cx.notify();
                                     }
                                 });
                                 window.close_dialog(cx);
@@ -1089,12 +1145,12 @@ impl Editor {
     }
     fn graph(&self, index: usize) -> Option<(Vec<usize>, usize)> {
         if self.current().nodes[index].kind == "array" {
-            return Some((self.path.clone(), index));
+            return Some((self.edit_path(), index));
         }
         let child = self.current().children.get(&index)?;
         child.graph_size()?;
         let array = child.nodes.iter().position(|n| n.kind == "array")?;
-        let mut path = self.path.clone();
+        let mut path = self.edit_path();
         path.push(index);
         Some((path, array))
     }
@@ -1107,7 +1163,7 @@ impl Editor {
         y: f32,
         last: Option<usize>,
     ) -> usize {
-        let p = self.patch.at_mut(path);
+        let p = if let Some(view)=self.runtime_frames.last_mut(){view.patch.at_mut(path)}else{self.patch.at_mut(path)};
         let data = p.data.get_mut(&index).expect("Array has data");
         if data.is_empty() {
             return 0;
@@ -1133,18 +1189,104 @@ impl Editor {
         self.dirty = true;
         at
     }
+    fn gop_controls(&self)->Vec<(u32,Node)> {
+        let p=self.current();let mut result=Vec::new();
+        for (i,id) in p.ids.iter().enumerate(){if let Some(view)=self.gops.get(id).filter(|view|view.graph){
+            for control in &view.controls {if let Some(mut node)=control.node.clone(){node.x+=p.nodes[i].x;node.y+=p.nodes[i].y;result.push((control.id,node));}}
+        }}result
+    }
+    fn send_gop(&mut self,id:u32,selector:&str,values:serde_json::Value){
+        let argument=serde_json::json!({"receiver":format!("__gpui_in_{id}"),"selector":selector,"values":values});
+        if let Err(error)=self.host_bridge.dispatch("message",&argument.to_string()){self.logs.push(error);}
+    }
+    fn runtime_array_frames(&self)->Vec<(u32,(f32,f32,f32,f32),[f32;2])>{
+        let mut result=vec![];let patch=self.current();
+        for(i,id)in patch.ids.iter().enumerate(){if let Some(view)=self.gops.get(id).filter(|v|v.graph){for control in &view.controls{if control.flags&2!=0{result.push((control.id,(patch.nodes[i].x+control.x,patch.nodes[i].y+control.y,control.width.max(1.),control.height.max(1.)),control.range));}}}}
+        if !self.runtime_frames.is_empty(){for(i,node)in patch.nodes.iter().enumerate().filter(|(_,n)|n.kind=="array"){let control=self.runtime_nodes.get(&patch.ids[i]);result.push((patch.ids[i],(node.x,node.y,control.map(|c|c.width).filter(|v|*v>0.).unwrap_or(260.),control.map(|c|c.height).filter(|v|*v>0.).unwrap_or(140.)),control.map(|c|c.range).unwrap_or([1.,-1.])));}}
+        result
+    }
+    fn draw_runtime_array(&mut self,id:u32,frame:(f32,f32,f32,f32),range:[f32;2],x:f32,y:f32,last:Option<usize>)->usize{
+        if self.edit_root().find_id(id).is_some(){self.dirty=true;}
+        let Some(data)=self.runtime_arrays.get_mut(&id).filter(|d|!d.is_empty())else{return 0;};
+        let at=(((x-frame.0)/frame.2).clamp(0.,1.)*(data.len()-1)as f32).round()as usize;
+        let value=range[0]+(range[1]-range[0])*((y-frame.1)/frame.3).clamp(0.,1.);let from=last.unwrap_or(at).min(data.len()-1);let old=data[from];let distance=at.abs_diff(from);
+        for step in 0..=distance{let index=if at>=from{from+step}else{from-step};let value=if distance==0{value}else{old+(value-old)*step as f32/distance as f32};data[index]=value;let message=serde_json::json!({"receiver":format!("__gpui_array_{id}"),"selector":"list","values":[index,value]});let _=self.host_bridge.dispatch("message",&message.to_string());}at
+    }
+    fn gop_press(&mut self,x:f32,y:f32,position:Point<Pixels>)->bool {
+        for(id,frame,range)in self.runtime_array_frames().into_iter().rev(){if x>=frame.0&&y>=frame.1&&x<=frame.0+frame.2&&y<=frame.1+frame.3&&self.runtime_arrays.get(&id).is_some_and(|d|!d.is_empty()){
+            if self.edit_root().find_id(id).is_some(){let pending=self.pending_structure;self.checkpoint();self.array_checkpoint();self.pending_structure=pending;}
+            let last=self.draw_runtime_array(id,frame,range,x,y,None);self.drag=Some(Drag::RuntimeArray{id,frame,range,last});return true;
+        }}
+        for (id,node) in self.gop_controls().into_iter().rev(){
+            if id==0||x<node.x||y<node.y||x>node.x+node.width()||y>node.y+node.height(){continue;}
+            let widget=node.widget();let value=self.values.get(&id.to_string()).copied().unwrap_or_else(||widget.as_ref().map(|w|w.initial).unwrap_or(0.));
+            let next=if let Some(w)=&widget {match w.name.as_str(){
+                "bng"=>{let r=w.width/2.;if ((x-node.x-r).powi(2)+(y-node.y-r).powi(2))>r*r{continue;}self.values.insert(id.to_string(),1.);self.send_gop(id,"bang",serde_json::json!([]));return true;},
+                "tgl"=>if value==0.{if w.high==0.{1.}else{w.high}}else{0.},
+                "hsl"|"vsl"=>{self.drag=Some(Drag::Gop{id,node:node.clone(),start:position,value});w.slider_value(if w.name=="hsl"{(x-node.x)/w.width}else{1.-(y-node.y)/w.height})},
+                "hradio"|"vradio"=>{let t=if w.name=="hradio"{(x-node.x)/w.width}else{(y-node.y)/w.height};(t*w.count as f32).floor().clamp(0.,w.high)},
+                "nbx"=>{self.drag=Some(Drag::Gop{id,node:node.clone(),start:position,value});return true;},
+                _=>continue,
+            }}else if node.kind=="floatatom" {self.drag=Some(Drag::Gop{id,node:node.clone(),start:position,value});return true;}else{continue;};
+            self.values.insert(id.to_string(),next);self.send_gop(id,"float",serde_json::json!([next]));return true;
+        }false
+    }
+    fn open_text_buffer(&mut self,name:&str,window:&mut Window,cx:&mut Context<Self>){
+        let Some(source)=crate::patch_script::read(&self.patch,name) else {self.logs.push(format!("No embedded text buffer {name}"));cx.notify();return;};
+        let name=name.to_string();let owner=cx.entity();
+        let input=cx.new(|cx|gpui_kit::component::input::TextareaState::new(window,cx).rows(16).default_value(source));
+        let width=(f32::from(window.viewport_size().width)-32.).clamp(200.,900.);
+        let height=(f32::from(window.viewport_size().height)-210.).clamp(100.,500.);
+        window.open_dialog(cx,move|dialog,_,_|{
+            let editor=owner.clone();let field=input.clone();let buffer=name.clone();
+            let key_editor=owner.clone();let key_field=input.clone();let key_buffer=name.clone();
+            dialog.title(format!("text: {name}")).w(px(width))
+                .child(div().v_flex().gap_2().on_key_down(move|event:&KeyDownEvent,_,cx|{
+                    if event.keystroke.key=="s"&&(event.keystroke.modifiers.control||event.keystroke.modifiers.platform){
+                        let source=key_field.read(cx).value().to_string();let _=key_editor.update(cx,|editor,cx|editor.command("save-patch-script",&serde_json::json!({"name":key_buffer,"source":source}).to_string(),cx));cx.stop_propagation();
+                    }
+                }).child("Save text / Ctrl+S updates this buffer. Save .pd keeps it in the document.")
+                .child(gpui_kit::component::input::Textarea::new(&input).w_full().h(px(height))))
+                .footer(div().h_flex().gap_2()
+                    .child(Button::new("save-text-buffer").label("Save text").on_click(move|_,_,cx|{let source=field.read(cx).value().to_string();let _=editor.update(cx,|editor,cx|editor.command("save-patch-script",&serde_json::json!({"name":buffer,"source":source}).to_string(),cx));}))
+                    .child(Button::new("close-text-buffer").label("Close").on_click(|_,window,cx|window.close_dialog(cx))))
+        });
+    }
     fn mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
         let (x, y) = self.local(ev.position);
+        let click_count=ev.click_count;
+        #[cfg(target_os="android")]
+        let click_count={let now=std::time::Instant::now();let double=self.last_tap.is_some_and(|(time,p)|now.duration_since(time).as_millis()<400&&(x-p.0).hypot(y-p.1)<12./self.zoom);self.last_tap=if double{None}else{Some((now,(x,y)))};if double{2}else{click_count}};
         self.pointer = (x, y);
         self.selected_wire = None;
         let running = !self.edit_mode || ev.modifiers.control || ev.modifiers.platform;
-        let hit = self.current().hit_test(x, y, running);
+        if click_count==2{
+            if let Some(i)=self.current().nodes.iter().enumerate().rev().find_map(|(i,node)|{
+                let id=self.current().ids[i];let view=self.gops.get(&id);
+                let (w,h)=view.filter(|v|v.graph).map(|v|(v.width,v.height)).unwrap_or((node.width(),node.height()));
+                (x>=node.x&&y>=node.y&&x<=node.x+w&&y<=node.y+h&&(view.is_some_and(|v|v.abstraction)||!self.runtime_frames.is_empty()&&node.kind=="restore")).then_some(i)
+            }){let id=self.current().ids[i];if let Err(error)=self.host_bridge.dispatch("view",&id.to_string()){self.logs.push(error);}cx.notify();return;}
+        }
+        if running&&self.gop_press(x,y,ev.position){cx.stop_propagation();cx.notify();return;}
+        let graph_hit=self.current().ids.iter().enumerate().rev().find_map(|(i,id)|{
+            let view=self.gops.get(id).filter(|view|view.graph)?;let n=&self.current().nodes[i];
+            (x>=n.x&&x<=n.x+view.width&&y>=n.y&&y<=n.y+view.height).then_some(i)
+        });
+        let hit = self.current().hit_test(x, y, running).into_iter().chain(graph_hit).max();
         if let Some(i) = hit {
             let n = self.current().nodes[i].clone();
+            if running||click_count==2 {
+                let args=crate::model::atoms(&n.text);
+                if args.len()==4&&args[0]=="text"&&args[1]=="define"&&args[2]=="-k" {
+                    self.open_text_buffer(&args[3],window,cx);return;
+                }
+                if args.first().is_some_and(|name|name=="js") {if let Some(name)=args.get(1){self.open_text_buffer(name,window,cx);}return;}
+                if n.text=="loadbang" {self.send(i,"loadbang",serde_json::json!([0]));cx.notify();return;}
+            }
             let (w, h) = self.current().dimensions(i);
             let (ins, outs) = self.current().ports(i);
-            if ev.click_count == 2 && self.current().children.contains_key(&i) {
+            if click_count == 2 && self.current().children.contains_key(&i) {
                 self.path.push(i);
                 self.reset_selection();
                 cx.notify();
@@ -1204,7 +1346,7 @@ impl Editor {
                     start: ev.position,
                     moved: false,
                 });
-                if ev.click_count == 2 {
+                if click_count == 2 {
                     self.object_input
                         .read(cx)
                         .focus_handle(cx)
@@ -1213,9 +1355,7 @@ impl Editor {
             } else if let Some((path, array)) = self.graph(i) {
                 let pending = self.pending_structure;
                 self.checkpoint();
-                if let Some(entry) = self.undo.last_mut() {
-                    entry.arrays = true;
-                }
+                self.array_checkpoint();
                 self.pending_structure = pending;
                 let frame = (n.x, n.y, w, h);
                 let last = self.draw_sample(&path, array, frame, x, y, None);
@@ -1356,6 +1496,11 @@ impl Editor {
                     moved,
                 })
             }
+            Drag::RuntimeArray{id,frame,range,last}=>{let last=self.draw_runtime_array(id,frame,range,x,y,Some(last));Some(Drag::RuntimeArray{id,frame,range,last})}
+            Drag::Gop{id,node,start,value}=>{
+                let next=if let Some(w)=node.widget(){if w.name=="hsl"||w.name=="vsl"{w.slider_value(if w.name=="hsl"{(x-node.x)/w.width}else{1.-(y-node.y)/w.height})}else{(value-f32::from((ev.position-start).y)).clamp(w.low.min(w.high),w.low.max(w.high))}}else{value-f32::from((ev.position-start).y)};
+                self.values.insert(id.to_string(),next);self.send_gop(id,"float",serde_json::json!([next]));Some(Drag::Gop{id,node,start,value})
+            }
             Drag::Control {
                 index,
                 start,
@@ -1430,6 +1575,14 @@ impl Render for Editor {
         let p = self.current().clone();
         let paint_patch = p.clone();
         let paint_values = self.values.clone();
+        let mut capture_rects:Vec<(f32,f32,f32,f32)>=self.runtime_array_frames().into_iter().map(|(_,frame,_)|frame).collect();
+        if self.edit_mode{for(i,node)in self.current().nodes.iter().enumerate(){let(w,h)=self.current().dimensions(i);capture_rects.push((node.x-6.,node.y-6.,w+12.,h+12.));}}
+        for (_,node)in self.gop_controls().into_iter().chain(self.current().nodes.iter().cloned().map(|n|(0,n))){if node.kind=="floatatom"||node.widget().is_some_and(|w|matches!(w.name.as_str(),"hsl"|"vsl"|"nbx")){capture_rects.push((node.x,node.y,node.width(),node.height()));}}
+        let paint_runtime_nodes=self.runtime_nodes.clone();
+        let paint_arrays=self.runtime_arrays.clone();
+        let paint_gops=self.gops.clone();
+        let label_gops=self.gops.clone();
+        let gop_controls=self.gop_controls();
         let bounds = self.bounds.clone();
         let selected = self.selection.clone();
         let paint_selected = selected.clone();
@@ -1447,6 +1600,7 @@ impl Render for Editor {
             breadcrumb.push_str(&c.nodes[*i].text);
             c = &c.children[i];
         }
+        for frame in &self.runtime_frames{breadcrumb.push_str(" / ");breadcrumb.push_str(&frame.name);}
         let content_width = p
             .nodes
             .iter()
@@ -1461,7 +1615,7 @@ impl Render for Editor {
             .fold(650., f32::max);
         div().v_flex().size_full().min_w_0().min_h_0().overflow_hidden()
         .child(div().id("canvas-toolbar").h_flex().overflow_x_scroll().flex_shrink_0().items_center().gap_2().p_2().border_b_1().border_color(cx.theme().border)
-            .child(Button::new("parent").label("Parent").small().disabled(self.path.is_empty()).on_click(cx.listener(|e,_,_,cx|{e.path.pop();e.reset_selection();cx.notify();})))
+            .child(Button::new("parent").label("Parent").small().disabled(self.path.is_empty()&&self.runtime_frames.is_empty()).on_click(cx.listener(|e,_,_,cx|{e.parent_view();cx.notify();})))
             .child(Button::new("edit-mode").label(if edit{"Edit mode"}else{"Run mode"}).small().on_click(cx.listener(|e,_,_,cx|{e.edit_mode=!e.edit_mode;e.pending_wire=None;e.drag=None;cx.notify();})))
             .child(div().on_key_down(cx.listener(|e,ev:&KeyDownEvent,w,cx|{if ev.keystroke.key=="enter"{e.commit_text(cx);e.focus.focus(w,cx);cx.stop_propagation();}else if ev.keystroke.key=="escape"{e.focus.focus(w,cx);cx.stop_propagation();}})).child(Input::new(&self.object_input).w(px(230.))))
             .child(Button::new("set-text").label(if edit{"Set text"}else{"Set value"}).small().disabled(self.selection.len()!=1).on_click(cx.listener(|e,_,_,cx|e.commit_text(cx))))
@@ -1480,27 +1634,39 @@ impl Render for Editor {
             .child(Button::new("find-next").label("Find next | Ctrl+G").small().on_click(cx.listener(|e,_,w,cx|e.find_next(w,cx))))))
         .child(div().flex_shrink_0().px_2().py_1().text_xs().child(breadcrumb))
         .when_some(self.sample_info.clone(),|d,info|d.child(div().px_2().py_1().text_xs().child(info)))
-        .child(div().id(SharedString::from(format!("pd-scroll-{:?}",self.path))).flex_1().min_h_0().min_w_0().overflow_scroll().child(div().id("pd-canvas").relative().w(px(content_width*zoom)).h(px(content_height*zoom)).flex_shrink_0().bg(rgb(0xffffff)).text_color(rgb(0x000000))
+        .child(div().id(SharedString::from(format!("pd-scroll-{:?}",self.path))).flex_1().min_h_0().min_w_0().bg(rgb(0xffffff)).overflow_scroll().child(div().id("pd-canvas").relative().w(px(content_width*zoom)).h(px(content_height*zoom)).min_w_full().min_h_full().flex_shrink_0().overflow_hidden().bg(rgb(0xffffff)).text_color(rgb(0x000000))
             .track_focus(&self.focus).key_context("PdCanvas")
             .on_mouse_down(MouseButton::Left,cx.listener(Self::mouse_down))
             .on_mouse_move(cx.listener(|e,ev:&MouseMoveEvent,_,cx|e.mouse_move(ev,cx)))
-            .on_mouse_up(MouseButton::Left,cx.listener(|e,_,_,cx|{e.drag=None;let bangs=e.current().nodes.iter().enumerate().filter(|(_,n)|n.widget().is_some_and(|w|w.name=="bng")).map(|(i,_)|i).collect::<Vec<_>>();for i in bangs{e.values.insert(e.current().ids[i].to_string(),0.);}cx.notify();}))
+            .on_mouse_up(MouseButton::Left,cx.listener(|e,_,_,cx|{e.drag=None;let bangs=e.current().nodes.iter().enumerate().filter(|(_,n)|n.widget().is_some_and(|w|w.name=="bng")).map(|(i,_)|i).collect::<Vec<_>>();for i in bangs{e.values.insert(e.current().ids[i].to_string(),0.);}for(id,n)in e.gop_controls(){if n.widget().is_some_and(|w|w.name=="bng"){e.values.insert(id.to_string(),0.);}}cx.notify();}))
             .on_mouse_up_out(MouseButton::Left,cx.listener(|e,_,_,cx|{e.drag=None;cx.notify();}))
             .on_key_down(cx.listener(Self::key_down))
-            .child(canvas(move |b,_,_|{bounds.set(b);},move|b,_,window,_|{let origin=CanvasSpace{origin:b.origin,zoom};
+            .child(canvas(move |b,_,_|{bounds.set(b);*crate::CONTROL_REGIONS.lock().unwrap()=capture_rects.iter().map(|r|[f32::from(b.origin.x)+r.0*zoom,f32::from(b.origin.y)+r.1*zoom,r.2*zoom,r.3*zoom]).collect();},move|b,_,window,_|{let origin=CanvasSpace{origin:b.origin,zoom};
                 if let Some((a,c))=marquee {let(x,y)=(a.0.min(c.0),a.1.min(c.1));let(w,h)=((a.0-c.0).abs(),(a.1-c.1).abs());for(p,q)in [((x,y),(x+w,y)),((x+w,y),(x+w,y+h)),((x+w,y+h),(x,y+h)),((x,y+h),(x,y))]{line(window,origin,p,q,1.,0x0000ff);}}
                 for(i,w)in paint_patch.wires.iter().enumerate(){let(a,c)=wire_points(&paint_patch,w);let signal=paint_patch.signal_outlet(w.from,w.outlet);line(window,origin,a,c,if signal{2.}else{1.},if selected_wire==Some(i){0x0000ff}else{0});}
                 for(i,n)in paint_patch.nodes.iter().enumerate(){let(w,h)=paint_patch.dimensions(i);let value=paint_values.get(&paint_patch.ids[i].to_string()).copied().unwrap_or_else(||n.widget().map(|w|w.initial).unwrap_or(0.));
                     let color=if paint_selected.contains(&i){0x0000ff}else{0};
+                    if let Some(view)=paint_gops.get(&paint_patch.ids[i]).filter(|view|view.graph){
+                        rect(window,origin,n.x,n.y,view.width,view.height,0xffffff,color);
+                        for control in &view.controls {if let Some(mut child)=control.node.clone(){
+                            child.x+=n.x;child.y+=n.y;
+                            let value=paint_values.get(&control.id.to_string()).copied().unwrap_or_else(||child.widget().map(|w|w.initial).unwrap_or(0.));
+                            if control.flags&2!=0{paint_array(window,origin,paint_arrays.get(&control.id).map(Vec::as_slice).unwrap_or(&[]),(control.range[0],control.range[1]),child.x,child.y,control.width,control.height,color);}
+                            else if let Some(widget)=child.widget(){paint_widget(window,origin,&child,&widget,value,paint_values.get(&format!("{}_peak",control.id)).copied().unwrap_or(-100.),color);}
+                            else if child.kind=="floatatom"||child.kind=="symbolatom"{rect(window,origin,child.x,child.y,child.width(),child.height(),0xffffff,color);}
+                        }}continue;
+                    }
+
                     if let Some(child)=paint_patch.children.get(&i).filter(|p|p.graph_size().is_some()){paint_graph(window,origin,child,n.x,n.y,w,h,color);}
-                    else if n.kind=="array" {paint_array(window,origin,paint_patch.data.get(&i).map(Vec::as_slice).unwrap_or(&[]),array_range(&paint_patch.extra),n.x,n.y,w,h,color);}
+                    else if n.kind=="array" {let control=paint_runtime_nodes.get(&paint_patch.ids[i]);paint_array(window,origin,paint_arrays.get(&paint_patch.ids[i]).or_else(||paint_patch.data.get(&i)).map(Vec::as_slice).unwrap_or(&[]),control.map(|c|(c.range[0],c.range[1])).unwrap_or_else(||array_range(&paint_patch.extra)),n.x,n.y,control.map(|c|c.width).filter(|v|*v>0.).unwrap_or(w),control.map(|c|c.height).filter(|v|*v>0.).unwrap_or(h),color);}
                     else if let Some(widget)=n.widget(){paint_widget(window,origin,n,&widget,value,paint_values.get(&format!("{}_peak",paint_patch.ids[i])).copied().unwrap_or(-101.),color);}
                     else if n.kind!="text" {let points=if n.kind=="msg"{vec![(0.,0.),(w,0.),(w-5.,h/2.),(w,h),(0.,h),(0.,0.)]}else if n.kind=="floatatom"||n.kind=="symbolatom"{vec![(0.,0.),(w-5.,0.),(w,5.),(w,h),(0.,h),(0.,0.)]}else{vec![(0.,0.),(w,0.),(w,h),(0.,h),(0.,0.)]};for pair in points.windows(2){line(window,origin,(n.x+pair[0].0,n.y+pair[0].1),(n.x+pair[1].0,n.y+pair[1].1),1.,color);}}
                     let(ins,outs)=paint_patch.ports(i);if n.kind!="text"{for j in 0..ins{rect(window,origin,n.x+port_x(w,j,ins)-3.,n.y-1.,7.,3.,0xffffff,color);}for j in 0..outs{rect(window,origin,n.x+port_x(w,j,outs)-3.,n.y+h-2.,7.,3.,if paint_patch.signal_outlet(i,j){0}else{0xffffff},color);}}
                 }
             }).absolute().size_full())
             .children(p.nodes.iter().enumerate().filter(|(_,n)|n.kind!="declare").flat_map(|(i,n)|{
-                let mut labels:Vec<AnyElement>=vec![];let value=self.value(i);let widget=n.widget();
+                let mut labels:Vec<AnyElement>=vec![];if let Some(view)=label_gops.get(&p.ids[i]).filter(|view|view.graph){if !view.hide_text{labels.push(div().absolute().whitespace_nowrap().left(px(n.x*zoom)).top(px((n.y-16.)*zoom)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(0)).child(n.text.clone()).into_any_element());}return labels;}let value=self.value(i);let widget=n.widget();
+                if n.kind=="text"||matches!(n.kind.as_str(),"obj"|"msg")&&widget.is_none(){for (line,text) in p.comment_lines(i).into_iter().enumerate(){labels.push(div().absolute().whitespace_nowrap().left(px((n.x+if n.kind=="text"{2.}else{4.})*zoom)).top(px((n.y+if n.kind=="text"{0.}else{2.}+line as f32*15.)*zoom)).line_height(relative(1.)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(if selected.contains(&i){0x0000ff}else{0})).child(text).into_any_element());}return labels;}
                 let content=if let Some(w)=&widget{if w.name=="nbx"{format!("{value:.3}")}else{String::new()}}else if p.children.get(&i).and_then(Patch::graph_size).is_some(){p.children[&i].nodes.iter().find(|n|n.kind=="array").map(|n|n.text.split_whitespace().next().unwrap_or("").to_owned()).unwrap_or_default()}else if n.kind=="array"{n.text.split_whitespace().next().unwrap_or("").into()}else if n.kind=="floatatom"{format!("{value:.3}")}else if n.kind=="symbolatom"{"symbol".into()}else{n.text.clone()};
                 if !content.is_empty(){let graph=n.kind=="array"||p.children.get(&i).and_then(Patch::graph_size).is_some();labels.push(div().absolute().whitespace_nowrap().left(px((n.x+4.)*zoom)).top(px((n.y+if graph{-20.}else{2.})*zoom)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(if selected.contains(&i){0x0000ff}else{0})).child(content).into_any_element());}
                 if let Some(w)=&widget{if w.name=="vu" && w.draw_scale {
@@ -1509,12 +1675,20 @@ impl Render for Editor {
                     }
                 }}
                 if let Some(w)=widget{if !w.label.is_empty(){labels.push(div().absolute().whitespace_nowrap().left(px((n.x+w.label_x)*zoom)).top(px((n.y+w.label_y-w.font_size/2.)*zoom)).font_family(if w.font_style==0 { "JetBrains Mono" } else { "Inter" }).text_size(px(w.font_size*zoom)).text_color(rgb(w.label_color)).child(w.label).into_any_element());}}labels
+            }))
+            .children(gop_controls.into_iter().flat_map(|(id,node)|{
+                let mut labels:Vec<AnyElement>=vec![];let widget=node.widget();
+                let value=self.values.get(&id.to_string()).copied().unwrap_or_else(||widget.as_ref().map(|w|w.initial).unwrap_or(0.));
+                if node.kind=="text"{let control=self.gops.values().flat_map(|v|v.controls.iter()).find(|c|c.id==id).or_else(||self.runtime_nodes.get(&id));let text=control.and_then(|c|Patch::parse(&format!("#N canvas 0 0 100 100 12;{}",c.source)).ok()).map(|p|p.comment_lines(0)).unwrap_or_else(||vec![node.text.clone()]);for(line,text)in text.into_iter().enumerate(){labels.push(div().absolute().whitespace_nowrap().left(px((node.x+2.)*zoom)).top(px((node.y+line as f32*15.)*zoom)).line_height(relative(1.)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(0)).child(text).into_any_element());}return labels;}
+                let content=if node.kind=="floatatom"||widget.as_ref().is_some_and(|w|w.name=="nbx"){format!("{value:.3}")}else if node.kind=="text"{node.text.clone()}else{String::new()};
+                if !content.is_empty(){labels.push(div().absolute().whitespace_nowrap().left(px((node.x+3.)*zoom)).top(px((node.y+1.)*zoom)).line_height(relative(1.)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(0)).child(content).into_any_element());}
+                if let Some(w)=widget{if !w.label.is_empty(){labels.push(div().absolute().whitespace_nowrap().left(px((node.x+w.label_x)*zoom)).top(px((node.y+w.label_y-w.font_size/2.-1.)*zoom)).line_height(relative(1.)).font_family("JetBrains Mono").text_size(px(w.font_size*zoom)).text_color(rgb(w.label_color)).child(w.label).into_any_element());}}labels
             }))))
         .child(div().flex_shrink_0().h(px(24.)).px_2().text_xs().whitespace_nowrap().child(if self.pending_wire.is_some(){"Click a destination inlet · Escape cancels"}else if edit{"Ctrl+1 object · Ctrl+2 message · Ctrl+3 number · Ctrl+E run · double-click subpatch · Delete · Ctrl+Z"}else{"Run: click widgets / messages · drag sliders, numbers or array samples · double-click subpatch"}))
     }
 }
 fn port_x(width: f32, i: usize, count: usize) -> f32 {
-    3. + i as f32 * (width - 7.) / (count.max(2) - 1) as f32
+    3. + i.min(count.saturating_sub(1)) as f32 * (width - 7.) / (count.max(2) - 1) as f32
 }
 fn nearest_port(x: f32, w: f32, count: usize) -> usize {
     ((x - 3.) / (w - 7.).max(1.) * (count.saturating_sub(1)) as f32)
@@ -1667,7 +1841,7 @@ fn paint_widget(
     border: u32,
 ) {
     let (x, y, width, height) = (n.x, n.y, w.width, w.height);
-    rect(window, o, x, y, width, height, w.background, border);
+    rect(window, o, x, y, width, height, w.background, if w.name=="cnv" && border!=0x0000ff {w.background}else{border});
     match w.name.as_str() {
         "bng" => {
             let mut p = if value != 0. {
@@ -1789,5 +1963,19 @@ fn paint_widget(
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod canvas_tests {
+    #[test]
+    fn wire_ports_stay_inside_object_bounds() {
+        for count in [0,1,2,16] {
+            for index in 0..20 {
+                let x=super::port_x(120.,index,count);
+                assert!((0. ..=120.).contains(&x));
+            }
+        }
+        assert_eq!(super::port_x(120.,15,16),116.);
     }
 }

@@ -1,12 +1,16 @@
 #![cfg(feature="ui")]
 extern crate gpui_kit as gpui;
 mod editor;
+mod patch_script;
 pub mod library;
-pub use pd_runtime::{live, model, vu};
+pub use pd_runtime::{live, model, vu, gop};
 #[cfg(all(feature = "shell", not(target_family = "wasm")))]
 mod scripting;
 mod shortcuts;
 mod workspace;
+mod monitor;
+#[cfg(all(feature="native-host",not(target_family="wasm")))]
+mod native_js;
 #[cfg(all(feature="native-host",not(target_family="wasm")))]
 pub mod native_host;
 
@@ -23,10 +27,19 @@ pub trait EditorHost {
     fn dispatch(&self, command: &str, argument: &str) -> Result<(), String>;
     fn poll(&self)->Vec<(String,String)>{vec![]}
     fn native_files(&self)->bool{false}
+    fn output_levels(&self)->Option<[f32;7]>{None}
+    fn mute_output(&self,_muted:bool){}
+    fn volume_output(&self,_volume:f32){}
 }
 pub struct BrowserHost;
 impl EditorHost for BrowserHost {
     fn dispatch(&self, command: &str, argument: &str) -> Result<(), String> { dispatch(command, argument) }
+    #[cfg(target_family="wasm")]
+    fn output_levels(&self)->Option<[f32;7]>{monitor_levels().try_into().ok()}
+    #[cfg(target_family="wasm")]
+    fn mute_output(&self,muted:bool){monitor_mute(muted);}
+    #[cfg(target_family="wasm")]
+    fn volume_output(&self,volume:f32){monitor_volume(volume);}
 }
 
 /// Mount a complete dock/sidebar workspace in an existing GPUI application.
@@ -40,11 +53,13 @@ pub fn embedded_workspace_with_host(host: std::rc::Rc<dyn EditorHost>, window: &
 /// Supply application-specific examples without changing the core editor catalog.
 pub fn embedded_workspace_with_examples(host: std::rc::Rc<dyn EditorHost>, examples:Vec<library::Example>, window: &mut Window, cx: &mut App) -> Entity<Workspace> {
     register_fonts(cx);
+    INPUT_WINDOW.with(|current|*current.borrow_mut()=Some(window.window_handle()));
     let editor = cx.new(|cx| Editor::with_host(host, window, cx));
     EDITOR.with(|current| *current.borrow_mut() = Some(editor.clone()));
     cx.new(|cx| Workspace::with_examples(editor, examples, window, cx))
 }
 pub fn set_active(active: bool) {
+    CONTROL_ACTIVE.store(active,std::sync::atomic::Ordering::Relaxed);
     let changed=ACTIVE.with(|value|value.replace(active)!=active);
     #[cfg(target_family="wasm")]
     if changed {set_browser_active(active);}
@@ -95,6 +110,7 @@ gpui_kit::assets::icon_assets!(
 
 thread_local! {
     static APPLICATION: RefCell<Option<ApplicationHandle>> = const { RefCell::new(None) };
+    static INPUT_WINDOW: RefCell<Option<AnyWindowHandle>> = const { RefCell::new(None) };
     static EDITOR: RefCell<Option<Entity<Editor>>> = const { RefCell::new(None) };
     static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
@@ -147,6 +163,7 @@ fn launch(cx: &mut App) {
         },
         cx,
         |window, cx| {
+            INPUT_WINDOW.with(|current|*current.borrow_mut()=Some(window.window_handle()));
             let editor = cx.new(|cx| Editor::new(window, cx));
             EDITOR.with(|e| *e.borrow_mut() = Some(editor.clone()));
             cx.new(|cx| Workspace::new(editor, window, cx))
@@ -218,4 +235,36 @@ pub fn editor_canvas_focused() -> bool {
 #[cfg(not(any(target_os="android",target_os="ios")))]
 pub fn run_native() {
     gpui_kit::application().with_assets(AppAssets).run(launch);
+}
+
+#[cfg(target_family="wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen(module="/web/monitor-host.js")]
+extern "C" {
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=readEditorLevels)] fn monitor_levels()->Vec<f32>;
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=setEditorMute)] fn monitor_mute(muted:bool);
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=setEditorVolume)] fn monitor_volume(volume:f32);
+}
+
+static CONTROL_REGIONS:std::sync::Mutex<Vec<[f32;4]>>=std::sync::Mutex::new(Vec::new());
+static MONITOR_REGION:std::sync::Mutex<Option<[f32;4]>>=std::sync::Mutex::new(None);
+static CONTROL_ACTIVE:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(true);
+/// Hosts with a raw-touch bridge should retain pointer movement for these controls.
+pub fn control_hit(position:[f32;2])->bool{
+    if !CONTROL_ACTIVE.load(std::sync::atomic::Ordering::Relaxed){return false;}
+    let hit=|b:&[f32;4]|position[0]>=b[0]&&position[1]>=b[1]&&position[0]<b[0]+b[2]&&position[1]<b[1]+b[3];
+    MONITOR_REGION.lock().unwrap().as_ref().is_some_and(hit)||CONTROL_REGIONS.lock().unwrap().iter().any(hit)
+}
+#[cfg(target_family="wasm")]
+#[wasm_bindgen]
+pub fn editor_control_hit(x:f32,y:f32)->bool{control_hit([x,y])}
+#[cfg(target_family="wasm")]
+#[wasm_bindgen]
+pub fn editor_pointer(phase:u8,x:f32,y:f32,click_count:usize){
+    APPLICATION.with(|app|if let Some(app)=app.borrow().as_ref(){let _=app.update(|cx|INPUT_WINDOW.with(|handle|if let Some(handle)=*handle.borrow(){let _=cx.update_window(handle,|_,window,cx|{
+        let position=point(px(x),px(y));let event=match phase{
+            0=>PlatformInput::MouseDown(MouseDownEvent{position,button:MouseButton::Left,click_count,..Default::default()}),
+            1=>PlatformInput::MouseMove(MouseMoveEvent{position,pressed_button:Some(MouseButton::Left),..Default::default()}),
+            _=>PlatformInput::MouseUp(MouseUpEvent{position,button:MouseButton::Left,click_count,..Default::default()}),
+        };window.dispatch_event(event,cx);
+    });}));});
 }

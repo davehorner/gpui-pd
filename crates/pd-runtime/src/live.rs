@@ -4,6 +4,7 @@ use serde::{Serialize,Deserialize};
 
 #[derive(Clone,Serialize,Deserialize)]
 pub struct LiveDocument {
+    #[serde(default)] pub scope:u32,
     pub source: String,
     pub nodes: Vec<LiveNode>,
     pub wires: Vec<LiveWire>,
@@ -24,6 +25,10 @@ pub struct LiveNode {
     pub flags: u8,
     pub data: Option<Vec<f32>>,
 }
+impl LiveNode {
+    /// Saved GUI positions change during interaction without changing the object.
+    pub fn creation_signature(&self)->String{let mut atoms=crate::model::atoms(&self.text);let saved=match atoms.first().map(String::as_str){Some("tgl")=>Some(13),Some("hsl"|"vsl"|"nbx")=>Some(17),Some("hradio"|"vradio")=>Some(15),_=>None};if self.kind=="obj"{if let Some(index)=saved.filter(|i|*i<atoms.len()){atoms[index]="<runtime-value>".into();}}format!("{}:{}",self.kind,atoms.join(" "))}
+}
 #[derive(Clone,Serialize,Deserialize,PartialEq,Eq)]
 pub struct LiveWire {
     pub from: u32,
@@ -39,6 +44,7 @@ pub struct LiveCanvas {
 impl LiveDocument {
     pub fn new(patch: &Patch, restore_arrays: bool, replace_document: bool) -> Self {
         let mut doc = Self {
+            scope:0,
             source: patch.source(),
             nodes: vec![],
             wires: vec![],
@@ -49,6 +55,7 @@ impl LiveDocument {
         doc.visit(patch, 0);
         doc
     }
+    pub fn scoped(patch:&Patch,scope:u32,restore_arrays:bool)->Self{let mut doc=Self::new(patch,restore_arrays,false);doc.scope=scope;for node in &mut doc.nodes{if node.parent==0{node.parent=scope;}}if let Some(canvas)=doc.canvases.first_mut(){canvas.id=scope;}doc}
     fn visit(&mut self, patch: &Patch, parent: u32) {
         self.canvases.push(LiveCanvas {
             id: parent,

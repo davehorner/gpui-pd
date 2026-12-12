@@ -1,6 +1,6 @@
 [package]
 name = "gpui-pd"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.100"
 authors = ["David Horner"]
@@ -31,7 +31,7 @@ default = ["ui"]
 ui = ["dep:gpui-kit"]
 shell = ["ui", "dep:gpui-shell"]
 web-assets = ["pd-runtime/web-assets"]
-native-host = ["ui", "pd-runtime/native", "dep:cpal"]
+native-host = ["ui", "pd-runtime/native", "dep:cpal", "dep:rquickjs"]
 
 [[bin]]
 name = "gpui-pd"
@@ -52,7 +52,8 @@ path = "src/bin/assets.rs"
 required-features = ["web-assets"]
 
 [dependencies]
-pd-runtime = { path = "crates/pd-runtime", version = "0.1.1" }
+web-time = "1.1"
+pd-runtime = { path = "crates/pd-runtime", version = "0.1.2" }
 gpui-kit = { version = "=0.13.0", optional = true, default-features = false, features = ["gpui-pre", "component", "assets"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -60,7 +61,11 @@ futures-channel = "0.3"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 cpal = { version = "0.18.2", optional = true }
+rquickjs = { package = "quickjs-jit", version = "=0.14.1", optional = true }
 gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs", "components"], optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { package = "quickjs-jit", version = "=0.14.1", features = ["bindgen"], optional = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "0.2"

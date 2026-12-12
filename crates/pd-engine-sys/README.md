@@ -5,12 +5,12 @@ should use `pd-runtime`, which manages instance ownership and serializes calls.
 This crate provides no editor, audio device, transport, or song catalog.
 
 Source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-The current release is `0.1.1`. Rust 1.100 is the tested
+The current release is `0.1.2`. Rust 1.100 is the tested
 minimum toolchain; a platform C compiler is required with `native`.
 
 ```toml
 [dependencies]
-pd-engine-sys = { version = "0.1.1", features = ["native"] }
+pd-engine-sys = { version = "0.1.2", features = ["native"] }
 ```
 
 Use a local path dependency when developing the engine itself.
@@ -23,7 +23,7 @@ API; it does not depend on Plugdata or the third-party `libpd-wasm` package.
 
 Default features are empty. Enable `native` to compile the vendored C library on
 native targets. `build.rs` reads upstream's `libpd/Makefile` source lists and
-adds the live-editor bridge, native helpers, `bob~`, and `lrshift~`. No installed
+adds the live-editor bridge, native helpers, `bob~`, `lrshift~`, and the host-provided `[js name]` extension. A bang into `[js name]` requests foreground execution of the matching embedded `[text define -k name]` buffer by gpui-pd. This extension is not part of upstream Pd and does not execute JavaScript inside the audio callback. No installed
 system Pd library is required. A working platform C compiler is needed.
 
 For `wasm32-unknown-unknown`, this crate exposes constants but does not link the C
@@ -40,10 +40,9 @@ access, manage patches and bindings, and free their instances. Prefer
 
 Windows uses the included pthread compatibility layer and required Windows
 audio/network libraries. Linux uses pthreads, libm, and libdl. The working tree
-also selects `machine/endian.h` for macOS/iOS; this build fix is pending a new
-crate release and is included in published `0.1.1`. Android builds
+also selects `machine/endian.h` for macOS/iOS; this build fix is included in `0.1.2`. Android builds
 need the NDK and app-private writable patch storage in the host. The glob
-adapter resolves Bionic glob on API 28+ and reports an error on API 26–27.
+adapter resolves Bionic glob on API 28+ and reports an error on API 26â€“27.
 
 ## Validation
 

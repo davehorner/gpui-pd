@@ -5,13 +5,13 @@ browser playback. Hosts own audio devices, playback clocks, and song catalogs.
 This crate has no GPUI or e_midi dependency and embeds no application songs.
 
 Source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-The current release is `0.1.1`. Rust 1.100
+The current release is `0.1.2`. Rust 1.100
 is the tested minimum toolchain. Start with this crate for a custom audio host;
 use `gpui-pd` when you also need the editor.
 
 ```toml
 [dependencies]
-pd-runtime = { version = "0.1.1", features = ["native"] }
+pd-runtime = { version = "0.1.2", features = ["native"] }
 ```
 
 Use this workspace or a local path dependency when developing the runtime itself.
@@ -132,3 +132,5 @@ are included by the browser asset staging API. Native sources come from
 Publication is restricted to crates.io. Metadata and package validation are
 tracked in the repository's `RELEASING.md`.
 These instructions describe the local source integration.
+
+Live abstraction views expose the existing canvas through `editor_view`. `LiveDocument::scoped` applies structural edits to that canvas through `editor_sync`, preserving its parent connections, sibling instances, and unchanged object state. Runtime snapshots include nested inline subpatches and array data. Hosts must keep the scope owner and stable node IDs returned by the runtime.

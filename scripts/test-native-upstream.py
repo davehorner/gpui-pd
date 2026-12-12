@@ -4,7 +4,7 @@ Android: debug APK's existing test intent dispatches these diagnostics.
 """
 import argparse,json,subprocess,time,uuid
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--serial');p.add_argument('--directory',default='target/pd-audit');p.add_argument('--output',default='target/native-upstream-results.json');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--serial');p.add_argument('--directory',default='target/pd-audit');p.add_argument('--output',default='target/native-upstream-results.json');p.add_argument('--examples',help='Comma-separated catalog IDs');args=p.parse_args()
 root=Path(args.directory);root.mkdir(parents=True,exist_ok=True)
 examples=json.loads(Path('patches/library.json').read_text(encoding='utf-8'))
 def adb(*parts):return subprocess.check_output(['adb','-s',args.serial,*parts],text=True,encoding='utf-8',errors='replace',stderr=subprocess.STDOUT,timeout=30)
@@ -29,9 +29,12 @@ def action(number):
     raise TimeoutError(f'Editor diagnostic {number} did not respond')
 def sample(delay=.2):time.sleep(delay);return action(220)
 def audible(v):return v['running'] and not v['muted'] and all(x>-85 for x in v['rms']) and v['monitorPd'] and v['monitorVisible']
+selected=set(args.examples.split(',')) if args.examples else {e['id'] for e in examples}
+assert selected<={e['id'] for e in examples},selected
 results=[]
 try:
     for i,example in enumerate(examples):
+        if example['id'] not in selected:continue
         action(227);action(222);action(224);action(200+i)
         samples=[sample(.2) for _ in range(3)];before=next((v for v in samples if audible(v)),samples[-1]);assert audible(before),(example['id'],samples)
         assert before['id']==example['id'] and before['error'] is None,before
@@ -48,4 +51,4 @@ try:
 finally:
     try:action(225)
     finally:Path(args.output).write_text(json.dumps({'platform':'android' if args.serial else 'desktop','examples':results},indent=2)+'\n',encoding='utf-8')
-assert len(results)==len(examples)
+assert len(results)==len(selected)

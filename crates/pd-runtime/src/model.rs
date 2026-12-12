@@ -227,15 +227,15 @@ impl Node {
                 .next()
                 .and_then(|v| v.parse::<f32>().ok())
                 .unwrap_or(5.)
-                * 8.
-                + 12.;
+                * 7.
+                + 3.;
         }
         (self.text.chars().count() as f32 * 8. + 12.).max(44.)
     }
     pub fn height(&self) -> f32 {
         self.widget()
             .map(|w| w.height)
-            .unwrap_or(if self.kind == "array" { 140. } else { 22. })
+            .unwrap_or(if self.kind == "array" { 140. } else if self.kind == "floatatom" || self.kind == "symbolatom" { 17. } else { 22. })
     }
     pub fn ports(&self) -> (usize, usize) {
         if self.kind == "text" || self.kind == "array" || self.kind == "declare" {
@@ -243,6 +243,9 @@ impl Node {
         }
         let a = self.text.split_whitespace().next().unwrap_or("");
         match a {
+            "pack" => (match self.text.split_whitespace().count().saturating_sub(1) { 0 => 2, n => n }, 1),
+            "unpack" => (1, match self.text.split_whitespace().count().saturating_sub(1) { 0 => 2, n => n }),
+            "notein" => (0, 3),
             "t" | "trigger" => {
                 let count = self.text.split_whitespace().count() - 1;
                 (1, if count == 0 { 2 } else { count })
@@ -251,6 +254,7 @@ impl Node {
             "vu" => (2, 2),
             "dac~" => (2, 0),
             "adc~" => (0, 2),
+            "js" => (1,0),
             "inlet" | "inlet~" | "r" | "receive" | "r~" | "receive~" | "loadbang" => (0, 1),
             "outlet" | "outlet~" | "s" | "send" | "s~" | "send~" | "print" => (1, 0),
             "+" | "-" | "*" | "/" | "+~" | "-~" | "*~" | "/~" | "osc~" | "phasor~" => (2, 1),
@@ -258,7 +262,8 @@ impl Node {
         }
     }
     pub fn actionable(&self) -> bool {
-        self.kind == "msg"
+        (self.kind=="obj"&&(self.text=="loadbang"||self.text.starts_with("js ")||self.text.starts_with("text define ")))
+            || self.kind == "msg"
             || self.kind == "floatatom"
             || self.kind == "symbolatom"
             || self
@@ -419,12 +424,13 @@ impl Patch {
                     x,
                     y,
                     rest @ ..,
-                ] => p.nodes.push(Node {
-                    kind: kind.to_string(),
-                    x: coordinate(x)?,
-                    y: coordinate(y)?,
-                    text: rest.join(" "),
-                }),
+                ] => {
+                    let mut text=rest.join(" ");
+                    if let Some((body,width))=text.rsplit_once(", f ").filter(|(body,width)|body.chars().rev().take_while(|c|*c=='\\').count()%2==0&&width.parse::<usize>().is_ok()){
+                        p.trailing.entry(p.nodes.len()).or_default().push(format!("#X f {width}"));text=body.to_owned();
+                    }
+                    p.nodes.push(Node {kind:kind.to_string(),x:coordinate(x)?,y:coordinate(y)?,text});
+                },
                 ["#X", "array", name, size, rest @ ..] => {
                     let len: usize = size.parse().map_err(|_| "Invalid array size")?;
                     if len > 1_000_000 {
@@ -658,7 +664,24 @@ impl Patch {
             None
         }
     }
+    /// Pd file escaping is decoded before binbuf_restore and atom_string.
+    /// A standalone semicolon becomes ";\n"; backslash-n is never a newline.
+    pub fn display_text(&self,index:usize)->String{
+        fn unquote(text:&str)->String{let mut result=String::new();let mut chars=text.chars();while let Some(c)=chars.next(){if c=='\\'{if let Some(c)=chars.next(){result.push(c);}}else{result.push(c);}}result}
+        let mut result=String::new();
+        for raw in atoms(&self.nodes[index].text){let atom=unquote(&raw);if atom==";"||atom==","{if result.ends_with(' '){result.pop();}result.push_str(&atom);result.push(if atom==";"{'\n'}else{' '});}else{
+            let symbol=unquote(&atom);let chars:Vec<_>=symbol.chars().collect();for (i,c) in chars.iter().copied().enumerate(){if matches!(c,','|';'|'\\'|' '){result.push('\\');}if c=='$'&&chars.get(i+1).is_some_and(char::is_ascii_digit)&&atom.contains("\\$"){result.push('\\');}result.push(c);}result.push(' ');
+        }}if result.ends_with(' '){result.pop();}result
+    }
+    pub fn text_columns(&self,index:usize)->Option<usize>{self.trailing.get(&index).and_then(|records|records.iter().rev().find_map(|r|r.strip_prefix("#X f ")?.parse::<usize>().ok())).filter(|n|*n>0).map(|n|n.clamp(1,4096))}
+    /// Match rtext_formattext's word wrapping and explicit semicolon breaks.
+    pub fn comment_lines(&self,index:usize)->Vec<String>{
+        let columns=self.text_columns(index).unwrap_or(60);let text=self.display_text(index);let mut rest:Vec<char>=text.chars().collect();let mut lines=vec![];
+        while !rest.is_empty(){let limit=columns.min(rest.len());let newline=rest[..limit].iter().position(|c|*c=='\n');let (cut,eat)=if let Some(cut)=newline{(cut,1)}else if rest.len()>columns{rest[..=columns].iter().rposition(|c|*c==' ').map(|cut|(cut,1)).unwrap_or((columns,0))}else{(rest.len(),0)};lines.push(rest[..cut].iter().collect());rest.drain(..cut+eat);}
+        if lines.is_empty(){lines.push(String::new());}lines
+    }
     pub fn dimensions(&self, index: usize) -> (f32, f32) {
+        if self.nodes[index].kind=="text"||matches!(self.nodes[index].kind.as_str(),"obj"|"msg")&&self.nodes[index].widget().is_none(){let lines=self.comment_lines(index);let columns=self.text_columns(index).unwrap_or_else(||lines.iter().map(|l|l.chars().count()).max().unwrap_or(0));return ((columns as f32*8.+8.).max(8.),(lines.len()as f32*15.+if self.nodes[index].kind=="text"{0.}else{4.}).max(if self.nodes[index].kind=="text"{15.}else{22.}));}
         self.children
             .get(&index)
             .and_then(Self::graph_size)
@@ -806,6 +829,11 @@ mod tests {
         }
     }
     #[test]
+    fn comment_layout_respects_upstream_escaping_and_saved_width(){
+        let p=Patch::parse(r"#N canvas 0 0 800 600 12;#X text 20 20 hello world again \, yes, f 12;#X text 20 80 first \; second;#X text 20 140 one two three four;#X f 7;#X text 20 200 first\nsecond;#X text 20 230 literal \\\\n;#X obj 20 260 pack f f 200, f 13;#X text 20 290 literal \, f 12;").unwrap();
+        assert_eq!(p.comment_lines(0),["hello world","again, yes"]);assert_eq!(p.comment_lines(1),["first;","second"]);assert_eq!(p.comment_lines(2),["one two","three","four"]);assert_eq!(p.comment_lines(3),["firstnsecond"]);assert_eq!(p.comment_lines(4),[r"literal \\n"]);assert_eq!(p.nodes[5].text,"pack f f 200");assert_eq!(p.ports(5),(3,1));assert_eq!(p.text_columns(5),Some(13));assert_eq!(p.display_text(6),"literal, f 12");assert_eq!(p.text_columns(6),None);assert_eq!(p.dimensions(0).1,30.);assert_eq!(p,Patch::parse(&p.source()).unwrap());
+    }
+    #[test]
     fn text_width_stays_with_its_object() {
         let p = Patch::parse(
             "#N canvas 0 0 800 600 12;#X text 20 20 hello;#X f 12;#X obj 20 60 osc~ 220;",
@@ -907,4 +935,12 @@ fn canvas_label_uses_its_own_font_argument_positions() {
     assert_eq!(w.label, "Analog Synth Style Sequencer");
     assert_eq!((w.width, w.height, w.font_size), (400., 25., 16.));
     assert_eq!(w.background, 0xdfdfdf);
+}
+
+#[test]
+fn pack_and_unpack_ports_follow_creation_arguments() {
+    let patch=Patch::parse("#N canvas 0 0 100 100 12;#X obj 0 0 pack;#X obj 0 20 unpack;#X obj 0 40 pack f;#X obj 0 60 pack f f f f f f f f f f f f f f f f;#X obj 0 80 unpack f f f;#X obj 0 100 notein;").unwrap();
+    assert_eq!(patch.ports(0),(2,1));assert_eq!(patch.ports(1),(1,2));
+    assert_eq!(patch.ports(2),(1,1));assert_eq!(patch.ports(3),(16,1));
+    assert_eq!(patch.ports(4),(1,3));assert_eq!(patch.ports(5),(0,3));
 }

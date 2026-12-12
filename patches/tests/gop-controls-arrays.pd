@@ -1,0 +1,15 @@
+#N canvas 0 0 800 600 12;
+#N canvas 0 0 500 400 panel 0;
+#X obj 20 20 tgl 20 0 empty empty gate 25 10 0 12 #ffffff #000000 #000000 0 1;
+#X obj 20 60 s \$0-gate;
+#N canvas 0 0 200 100 (subpatch) 0;
+#X array \$0-wave 8 float 3;
+#A 0 -1 -0.5 0 0.5 1 0.5 0 -0.5;
+#X coords 0 1 7 -1 120 60 1 0 0;
+#X restore 20 110 graph;
+#X connect 0 0 1 0;
+#X coords 0 -1 1 1 180 190 1 0 0;
+#X restore 40 40 pd panel;
+#X obj 260 40 runtime-view;
+#X text 40 260 Left: GOP subpatch. Right: abstraction with its own local array.;
+#X text 40 290 Toggle gate and draw in either array. Double-click the abstraction to inspect it.;
