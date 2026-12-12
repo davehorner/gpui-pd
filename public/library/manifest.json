@@ -1,0 +1,1517 @@
+{
+  "repository": "https://github.com/pure-data/pure-data",
+  "revision": "35d40769d4d6130c017c6fddc93ed74c8dabf0f6",
+  "license": "BSD-3-Clause",
+  "examples": [
+    {
+      "id": "analog-sequencer",
+      "title": "Analog sequencer",
+      "category": "Generative & instruments",
+      "path": "doc/3.audio.examples/C08.analog.sequencer.pd",
+      "description": "Nine-step wavetable sequence with an editable pitch table and envelope.",
+      "startup": []
+    },
+    {
+      "id": "shepard",
+      "title": "Shepard tone",
+      "category": "Generative & instruments",
+      "path": "doc/3.audio.examples/D09.shepard.tone.pd",
+      "description": "A continuously rising or falling bank of twenty oscillators with reverb.",
+      "startup": []
+    },
+    {
+      "id": "classic-synth",
+      "title": "Classic subtractive synth",
+      "category": "Generative & instruments",
+      "path": "doc/3.audio.examples/J08.classicsynth.pd",
+      "description": "Random notes through an oversampled oscillator, Moog-style filter and ADSR envelopes.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "tgl",
+          "selector": "float",
+          "values": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "risset-bell",
+      "title": "Risset additive bell",
+      "category": "Generative & instruments",
+      "path": "doc/3.audio.examples/D07.additive.pd",
+      "description": "Eleven partials form a bell-like instrument. Play retriggers the bell.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "bng",
+          "selector": "bang",
+          "values": []
+        }
+      ]
+    },
+    {
+      "id": "phase-fm",
+      "title": "Phase modulation",
+      "category": "FM & timbre",
+      "path": "doc/3.audio.examples/E08.phase.mod.pd",
+      "description": "Control carrier, modulator frequency and modulation index.",
+      "startup": []
+    },
+    {
+      "id": "sweep-fm",
+      "title": "Sweepable FM",
+      "category": "FM & timbre",
+      "path": "doc/3.audio.examples/F10.sweepable.FM.pd",
+      "description": "Sweep a frequency-modulated spectrum while its fundamental stays stable.",
+      "startup": []
+    },
+    {
+      "id": "ring-mod",
+      "title": "Ring modulation",
+      "category": "FM & timbre",
+      "path": "doc/3.audio.examples/E02.ring.modulation.pd",
+      "description": "Two oscillators create sum and difference tones.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "tgl",
+          "selector": "float",
+          "values": [
+            1
+          ],
+          "all": true
+        }
+      ]
+    },
+    {
+      "id": "shaker",
+      "title": "Shaker texture",
+      "category": "Rhythm & sampling",
+      "path": "doc/3.audio.examples/G07.shaker.pd",
+      "description": "Random moving comb-filter gains create a changing rhythmic texture.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "tgl",
+          "selector": "float",
+          "values": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-loop",
+      "title": "Granular sample loop",
+      "category": "Rhythm & sampling",
+      "path": "doc/3.audio.examples/B08.sampler.loop.pd",
+      "description": "Loops the original upstream voice sample with variable rate and grain size.",
+      "startup": []
+    },
+    {
+      "id": "delay-loop",
+      "title": "Delay feedback instrument",
+      "category": "Rhythm & sampling",
+      "path": "doc/3.audio.examples/G02.delay.loop.pd",
+      "description": "An enveloped pitched oscillator excites a feedback delay. Play retriggers it.",
+      "startup": [
+        {
+          "kind": "floatatom",
+          "text": "7 0 130",
+          "selector": "float",
+          "values": [
+            60
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pitch-shift",
+      "title": "Pitch shifter",
+      "category": "FM & timbre",
+      "path": "doc/3.audio.examples/G09.pitchshift.pd",
+      "description": "Two moving delay heads transpose the bundled bell sample.",
+      "startup": [
+        {
+          "kind": "floatatom",
+          "text": "6 0 0 0 - transpose",
+          "selector": "float",
+          "values": [
+            400
+          ]
+        }
+      ]
+    },
+    {
+      "id": "phaser",
+      "title": "Phaser",
+      "category": "FM & timbre",
+      "path": "doc/3.audio.examples/H15.phaser.pd",
+      "description": "A sweeping all-pass phaser colors an internally generated chord.",
+      "startup": []
+    },
+    {
+      "id": "smooth-loop",
+      "title": "Smooth sample loop",
+      "category": "Rhythm & sampling",
+      "path": "doc/3.audio.examples/B09.sampler.loop.smooth.pd",
+      "description": "A cosine envelope smooths the looping upstream voice sample.",
+      "startup": []
+    },
+    {
+      "id": "scratch-sampler",
+      "title": "Scratch sampler",
+      "category": "Rhythm & sampling",
+      "path": "doc/3.audio.examples/B07.sampler.scratch.pd",
+      "description": "Play sweeps through the voice sample; drag the read point to scratch.",
+      "startup": [
+        {
+          "kind": "msg",
+          "text": "0 \\, 48000 1000",
+          "selector": "bang",
+          "values": []
+        }
+      ]
+    },
+    {
+      "id": "phase-vocoder",
+      "title": "Phase vocoder",
+      "category": "Spectral processing",
+      "path": "doc/3.audio.examples/I07.phase.vocoder.pd",
+      "description": "Time-stretch the upstream voice sample to 20% speed with FFT resynthesis.",
+      "startup": [
+        {
+          "kind": "msg",
+          "text": "20",
+          "selector": "bang",
+          "values": []
+        }
+      ]
+    },
+    {
+      "id": "timbre-stamp",
+      "title": "Timbre stamping",
+      "category": "Spectral processing",
+      "path": "doc/3.audio.examples/I06.timbre.stamp.pd",
+      "description": "Stamp a looped voice spectral envelope onto a looped bell sample.",
+      "startup": []
+    },
+    {
+      "id": "poly-synth",
+      "title": "Polyphonic preset synth",
+      "category": "Generative & instruments",
+      "path": "doc/7.stuff/synth/1.poly.synth.pd",
+      "description": "Sixteen subtractive voices, saved parameters, four presets and a random-note tester.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "tgl",
+          "selector": "float",
+          "values": [
+            1
+          ]
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "/pd/doc/3.audio.examples/A00.intro.pd",
+      "url": "files/doc/3.audio.examples/A00.intro.pd",
+      "origin": "pure-data",
+      "sha256": "13d524aa573555652063cea97c3f8f90f8c1406abee07f23900628a855a3486c",
+      "offset": 0,
+      "length": 1204
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A01.sinewave.pd",
+      "url": "files/doc/3.audio.examples/A01.sinewave.pd",
+      "origin": "pure-data",
+      "sha256": "377da12634b295c3c00e9de7c39af69cf8c23631a300ae8b29569057ad32cb59",
+      "offset": 1204,
+      "length": 2142
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A02.amplitude.pd",
+      "url": "files/doc/3.audio.examples/A02.amplitude.pd",
+      "origin": "pure-data",
+      "sha256": "3f2ea6e9433a43ccda4b4ea3442d0ca0181521087e4fec4b2d7298d6d2e251d1",
+      "offset": 3346,
+      "length": 1844
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A03.line.pd",
+      "url": "files/doc/3.audio.examples/A03.line.pd",
+      "origin": "pure-data",
+      "sha256": "fcd8edad3fe5d3ceaefca1ca029f9b2740a9a767b15ba96936a6805b353ba95b",
+      "offset": 5190,
+      "length": 3100
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A04.line2.pd",
+      "url": "files/doc/3.audio.examples/A04.line2.pd",
+      "origin": "pure-data",
+      "sha256": "eb3d6ccad4fbf5acfc290f4c85d81ee99cfbde5f580a4541079c169168abf219",
+      "offset": 8290,
+      "length": 2653
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A05.output.subpatch.pd",
+      "url": "files/doc/3.audio.examples/A05.output.subpatch.pd",
+      "origin": "pure-data",
+      "sha256": "96860d765cc47e1fc4f67da3a299c9c8a2590601d82e9e0e4cb83a1502e7531b",
+      "offset": 10943,
+      "length": 1979
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A06.frequency.pd",
+      "url": "files/doc/3.audio.examples/A06.frequency.pd",
+      "origin": "pure-data",
+      "sha256": "0fd875891b3271c735726f46da0282c9ce6bfd6d6ee23c41c6654fa5fc55a42b",
+      "offset": 12922,
+      "length": 2492
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A07.fusion.pd",
+      "url": "files/doc/3.audio.examples/A07.fusion.pd",
+      "origin": "pure-data",
+      "sha256": "089b57802e0f3a4f62b4160ae7c0544ce9b26cb61b2f4dc36952c2423315e6d8",
+      "offset": 15414,
+      "length": 2948
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A08.beating.pd",
+      "url": "files/doc/3.audio.examples/A08.beating.pd",
+      "origin": "pure-data",
+      "sha256": "15d025a859b8b2def9e912c77aa394b900f7790cced68b86957fd37649cad434",
+      "offset": 18362,
+      "length": 1557
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A09.frequency.mod.pd",
+      "url": "files/doc/3.audio.examples/A09.frequency.mod.pd",
+      "origin": "pure-data",
+      "sha256": "9f14321cce1b5b32e0f175ecff3bc5437f350b6049c0f51ffefa14d10deb264c",
+      "offset": 19919,
+      "length": 2296
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/A10.review.pd",
+      "url": "files/doc/3.audio.examples/A10.review.pd",
+      "origin": "pure-data",
+      "sha256": "0ae2bd924e958a6414d736f57e82ec45c0e04ff7ec702c9ab7df29e91fcbc8e5",
+      "offset": 22215,
+      "length": 1844
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/adsr.pd",
+      "url": "files/doc/3.audio.examples/adsr.pd",
+      "origin": "pure-data",
+      "sha256": "3b230c466cbc80df02846d1b33f0c63207354ba26e6ec998cfb8b0f5b9d92dd7",
+      "offset": 24059,
+      "length": 2958
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B01.wavetables.pd",
+      "url": "files/doc/3.audio.examples/B01.wavetables.pd",
+      "origin": "pure-data",
+      "sha256": "0cc4867a678697c8d02b5baa4ef9cacb8b889fbba467d2181ecba423c1c04d8e",
+      "offset": 27017,
+      "length": 2815
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B02.two-wavetables.pd",
+      "url": "files/doc/3.audio.examples/B02.two-wavetables.pd",
+      "origin": "pure-data",
+      "sha256": "bbb33e2c3515926dce32bbae38ae6dd83758c30baaa0cc67de2c2ad43e684435",
+      "offset": 29832,
+      "length": 5624
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B03.tabread4~.pd",
+      "url": "files/doc/3.audio.examples/B03.tabread4~.pd",
+      "origin": "pure-data",
+      "sha256": "18766ebd818a46a77f6934d1607421da304ad783f00c0a8f03ead9ed5646b9b8",
+      "offset": 35456,
+      "length": 4923
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B04.tabread4.interpolation.pd",
+      "url": "files/doc/3.audio.examples/B04.tabread4.interpolation.pd",
+      "origin": "pure-data",
+      "sha256": "a26591023b2cfd88392d2024b9fd26eef70601f2fcd6323ee836a749df7484bf",
+      "offset": 40379,
+      "length": 2164
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B05.tabread.FM.pd",
+      "url": "files/doc/3.audio.examples/B05.tabread.FM.pd",
+      "origin": "pure-data",
+      "sha256": "fd4d5971d7a83e2b00ffc5add4335da865ccd6c52aadcd2c0ad5f3dfb9aa3d0c",
+      "offset": 42543,
+      "length": 2680
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B06.table.switching.pd",
+      "url": "files/doc/3.audio.examples/B06.table.switching.pd",
+      "origin": "pure-data",
+      "sha256": "135534031164eae62bfb8c3d7f0746fec107a2a471679d5bd091bab55e55c6de",
+      "offset": 45223,
+      "length": 5440
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B07.sampler.scratch.pd",
+      "url": "files/doc/3.audio.examples/B07.sampler.scratch.pd",
+      "origin": "pure-data",
+      "sha256": "f9833a0db2c2052be07999d84daf976daac390e90d0d1de9d20c424a7fcd52f2",
+      "offset": 50663,
+      "length": 2805
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B08.sampler.loop.pd",
+      "url": "files/doc/3.audio.examples/B08.sampler.loop.pd",
+      "origin": "pure-data",
+      "sha256": "74628b2809501b913b79f792532edc5813d8019ca2fee73206a4b21f7367102f",
+      "offset": 53468,
+      "length": 3575
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B09.sampler.loop.smooth.pd",
+      "url": "files/doc/3.audio.examples/B09.sampler.loop.smooth.pd",
+      "origin": "pure-data",
+      "sha256": "e87d1f96a8fb0e9712fafa960ad858050121b81de3e9fce3fcc2af18a06a2b9a",
+      "offset": 57043,
+      "length": 3507
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B10.sampler.sliding.loop.pd",
+      "url": "files/doc/3.audio.examples/B10.sampler.sliding.loop.pd",
+      "origin": "pure-data",
+      "sha256": "cd0d008b18ea4e5b0515e6ca654951ff77bcd2ca3e4cbd7c8bb10c036574352e",
+      "offset": 60550,
+      "length": 3661
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B11.sampler.nodoppler.pd",
+      "url": "files/doc/3.audio.examples/B11.sampler.nodoppler.pd",
+      "origin": "pure-data",
+      "sha256": "9a05aab83103c5e58a1c31ee6cff584662781564e12b41398f734a449a70cd9e",
+      "offset": 64211,
+      "length": 2624
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B12.sampler.transpose.pd",
+      "url": "files/doc/3.audio.examples/B12.sampler.transpose.pd",
+      "origin": "pure-data",
+      "sha256": "5d75c6b382664ce491a9268a40208cadc3d9862d6e6082e14da3faf18fd8bbaf",
+      "offset": 66835,
+      "length": 3725
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B13.sampler.overlap.pd",
+      "url": "files/doc/3.audio.examples/B13.sampler.overlap.pd",
+      "origin": "pure-data",
+      "sha256": "5e8c5be46bc8b1f5b9a6648c1eba9421b711aba53ecf6cb414a82d2492afb6d7",
+      "offset": 70560,
+      "length": 4667
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B14.sampler.rockafella.pd",
+      "url": "files/doc/3.audio.examples/B14.sampler.rockafella.pd",
+      "origin": "pure-data",
+      "sha256": "2e6fa32b369c087cee1daa208c3be02dec0bd7cf8ff790b617f22186dcd266d8",
+      "offset": 75227,
+      "length": 6959
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B15.tabread4~-onset.pd",
+      "url": "files/doc/3.audio.examples/B15.tabread4~-onset.pd",
+      "origin": "pure-data",
+      "sha256": "7a962266f0b0616cc4dec18b717de38eb247e500673530024ae867c3fd5528b0",
+      "offset": 82186,
+      "length": 2711
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/B16.long-varispeed.pd",
+      "url": "files/doc/3.audio.examples/B16.long-varispeed.pd",
+      "origin": "pure-data",
+      "sha256": "90e45669928d5c155ea69836ac66f60b7184edee43cf6f334ff88d1d777195de",
+      "offset": 84897,
+      "length": 5042
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/buttercoef3.pd",
+      "url": "files/doc/3.audio.examples/buttercoef3.pd",
+      "origin": "pure-data",
+      "sha256": "0a5010a6b0ff32777b3ec9803dc4201ef82acf95cb565f4c859377bf729e45a9",
+      "offset": 89939,
+      "length": 2196
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/butterworth3~.pd",
+      "url": "files/doc/3.audio.examples/butterworth3~.pd",
+      "origin": "pure-data",
+      "sha256": "ab37bbd029d2cc460303b5b5391a6ae94114569f84752efda1cfc2c919298af1",
+      "offset": 92135,
+      "length": 2615
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C01.nyquist.pd",
+      "url": "files/doc/3.audio.examples/C01.nyquist.pd",
+      "origin": "pure-data",
+      "sha256": "89b018fdf59319cf2052f0ae35327b86761ec1a88285a8f605528eec3747a1ac",
+      "offset": 94750,
+      "length": 2595
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C02.sawtooth-foldover.pd",
+      "url": "files/doc/3.audio.examples/C02.sawtooth-foldover.pd",
+      "origin": "pure-data",
+      "sha256": "2bafe9b6e59e8e93d49b84bed2c80d0b130ecb06b65f1107d212ac81b5ef9be2",
+      "offset": 97345,
+      "length": 1666
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C03.zipper.noise.pd",
+      "url": "files/doc/3.audio.examples/C03.zipper.noise.pd",
+      "origin": "pure-data",
+      "sha256": "097c380dbbb1c677ef7b01d445a9133851fd3e45b0cbd730435cb80100b11d59",
+      "offset": 99011,
+      "length": 1732
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C04.control.to.signal.pd",
+      "url": "files/doc/3.audio.examples/C04.control.to.signal.pd",
+      "origin": "pure-data",
+      "sha256": "afe519521ec0b8594fddfaea0d9e84c45cb3e22a13ec7e0d78ba11858683a07c",
+      "offset": 100743,
+      "length": 2996
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C05.sampler.oneshot.pd",
+      "url": "files/doc/3.audio.examples/C05.sampler.oneshot.pd",
+      "origin": "pure-data",
+      "sha256": "d4bff4bce6d8769871dc1ed07489df9ce39784e1d0d3ae37d3342aa6a70f57d9",
+      "offset": 103739,
+      "length": 4182
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C06.signal.to.control.pd",
+      "url": "files/doc/3.audio.examples/C06.signal.to.control.pd",
+      "origin": "pure-data",
+      "sha256": "14bb26b297ed911a8a4bbb9a2626cb049cb62162c91f1a90b528285728f84d29",
+      "offset": 107921,
+      "length": 970
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C07.envelope.follower.pd",
+      "url": "files/doc/3.audio.examples/C07.envelope.follower.pd",
+      "origin": "pure-data",
+      "sha256": "9ef44f5d028238f2d38b2ff7953094d057778559e06b58f75f03ed45911606a4",
+      "offset": 108891,
+      "length": 3704
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C08.analog.sequencer.pd",
+      "url": "files/doc/3.audio.examples/C08.analog.sequencer.pd",
+      "origin": "pure-data",
+      "sha256": "d3d0646d1a294577503104be0fc19166479ea952f638f3201f2d46c7386130ac",
+      "offset": 112595,
+      "length": 4651
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C09.sample.hold.pd",
+      "url": "files/doc/3.audio.examples/C09.sample.hold.pd",
+      "origin": "pure-data",
+      "sha256": "a9adfb5bd51465beebcb0e39aa66c698b82c1b01c9f1e647ec6c0811379a521d",
+      "offset": 117246,
+      "length": 2242
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/C10.monophonic.synth.pd",
+      "url": "files/doc/3.audio.examples/C10.monophonic.synth.pd",
+      "origin": "pure-data",
+      "sha256": "e882523deae6f73e1c0bda42ec913b1ecaef136058de6ff4ba2be89c33929417",
+      "offset": 119488,
+      "length": 2423
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D01.envelope.gen.pd",
+      "url": "files/doc/3.audio.examples/D01.envelope.gen.pd",
+      "origin": "pure-data",
+      "sha256": "9de75b1ee43b2263108ad21a30c57355e012ebad9ccd84725b6ede50700cfeab",
+      "offset": 121911,
+      "length": 2506
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D02.adsr.pd",
+      "url": "files/doc/3.audio.examples/D02.adsr.pd",
+      "origin": "pure-data",
+      "sha256": "21389cf16f681f265d5367c476253cac86814beba778b304b1e12349ecc140c0",
+      "offset": 124417,
+      "length": 1711
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D03.envelope.dB.pd",
+      "url": "files/doc/3.audio.examples/D03.envelope.dB.pd",
+      "origin": "pure-data",
+      "sha256": "8c1446865df3a7b42ad819588e575da2e84bc89b66e4b541a82bf095ea670fc2",
+      "offset": 126128,
+      "length": 4436
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D04.envelope.quartic.pd",
+      "url": "files/doc/3.audio.examples/D04.envelope.quartic.pd",
+      "origin": "pure-data",
+      "sha256": "b85f9659fb36066c0bf437cfb70290c441c2d804b9c9e8afc0e01d8e85d448c8",
+      "offset": 130564,
+      "length": 2627
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D05.envelope.pitch.pd",
+      "url": "files/doc/3.audio.examples/D05.envelope.pitch.pd",
+      "origin": "pure-data",
+      "sha256": "4800e8b275c1ea6beed6bf56506cd505694ce072a07798a015f53a28d8919d00",
+      "offset": 133191,
+      "length": 4257
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D06.envelope.portamento.pd",
+      "url": "files/doc/3.audio.examples/D06.envelope.portamento.pd",
+      "origin": "pure-data",
+      "sha256": "135155da6ec3cc264de3766766a7e086848ad1704bd296db45085376548528c6",
+      "offset": 137448,
+      "length": 1123
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D07.additive.pd",
+      "url": "files/doc/3.audio.examples/D07.additive.pd",
+      "origin": "pure-data",
+      "sha256": "89d4854d2fd501fdada9555b6873faa57a8445f2c23615832d67074ef3f2524c",
+      "offset": 138571,
+      "length": 1926
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D08.table.spectrum.pd",
+      "url": "files/doc/3.audio.examples/D08.table.spectrum.pd",
+      "origin": "pure-data",
+      "sha256": "41d6407d2988538ba2b2d60f7e8faff3b6f78d4a4e554dfceef08fb7da440c6f",
+      "offset": 140497,
+      "length": 2576
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D09.shepard.tone.pd",
+      "url": "files/doc/3.audio.examples/D09.shepard.tone.pd",
+      "origin": "pure-data",
+      "sha256": "7c014a1670ceadfcf65a3f593a4d25b70276b5837248a4239a6d9a89f03ae86b",
+      "offset": 143073,
+      "length": 2576
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D10.sampler.notes.pd",
+      "url": "files/doc/3.audio.examples/D10.sampler.notes.pd",
+      "origin": "pure-data",
+      "sha256": "110df1ff30df07eb4e1a0f74b685b40262107182d1a375cbea7920b062bb4a42",
+      "offset": 145649,
+      "length": 8098
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D11.sampler.poly.pd",
+      "url": "files/doc/3.audio.examples/D11.sampler.poly.pd",
+      "origin": "pure-data",
+      "sha256": "f9d83b68199c99f9904543e3563076233bb87c46ab7d70d534188036bed592db",
+      "offset": 153747,
+      "length": 8311
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D12.sampler.bis.pd",
+      "url": "files/doc/3.audio.examples/D12.sampler.bis.pd",
+      "origin": "pure-data",
+      "sha256": "a438908477dc2f7fafe0a9589e40273ca6211921b2926414b6086d5537526fc8",
+      "offset": 162058,
+      "length": 5961
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D13.additive.qlist.pd",
+      "url": "files/doc/3.audio.examples/D13.additive.qlist.pd",
+      "origin": "pure-data",
+      "sha256": "be70d3ef708985ce077c671242ee825abc1b87f192ab524c2694e3e45b16c217",
+      "offset": 168019,
+      "length": 2855
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/D14.vibrato.pd",
+      "url": "files/doc/3.audio.examples/D14.vibrato.pd",
+      "origin": "pure-data",
+      "sha256": "bf2bf0733b9af947d4022e575b034598454232d1b506e26c36eb8019ef367c3d",
+      "offset": 170874,
+      "length": 3862
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E01.spectrum.pd",
+      "url": "files/doc/3.audio.examples/E01.spectrum.pd",
+      "origin": "pure-data",
+      "sha256": "721031a43ce63f886102faa455cbbd28074e545b5ba2bfb73ec9049ea120a247",
+      "offset": 174736,
+      "length": 6221
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E02.ring.modulation.pd",
+      "url": "files/doc/3.audio.examples/E02.ring.modulation.pd",
+      "origin": "pure-data",
+      "sha256": "12f1cf5433ae79f8b16c191d63b09f50577ec5eece9ca5e7b9f76cfd05870176",
+      "offset": 180957,
+      "length": 6195
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E03.octave.divider.pd",
+      "url": "files/doc/3.audio.examples/E03.octave.divider.pd",
+      "origin": "pure-data",
+      "sha256": "8b93bdb9988180bc41cb6d455e439be50c8a900d2325921b3068799e25be9a13",
+      "offset": 187152,
+      "length": 4394
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E04.difference.tone.pd",
+      "url": "files/doc/3.audio.examples/E04.difference.tone.pd",
+      "origin": "pure-data",
+      "sha256": "b3a5372a7b30c8deadadc47037c36d1646dc8d0c2cbf1bfa53b565486768e1cb",
+      "offset": 191546,
+      "length": 1768
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E05.chebyshev.pd",
+      "url": "files/doc/3.audio.examples/E05.chebyshev.pd",
+      "origin": "pure-data",
+      "sha256": "36a98f75a9263f018659623488316ba490b688ed1e5e211c7512ed8d13e006a4",
+      "offset": 193314,
+      "length": 10200
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E06.exponential.pd",
+      "url": "files/doc/3.audio.examples/E06.exponential.pd",
+      "origin": "pure-data",
+      "sha256": "6ed72e9f0494c75672a3209a4dffd6963975d4bb828848e15d5d2fc2e0761c5e",
+      "offset": 203514,
+      "length": 16445
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E07.evenodd.pd",
+      "url": "files/doc/3.audio.examples/E07.evenodd.pd",
+      "origin": "pure-data",
+      "sha256": "896b2f82000945fa4d023ccbacfdb2770cd8dd068389d5a970354924965c2fe7",
+      "offset": 219959,
+      "length": 3858
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E08.phase.mod.pd",
+      "url": "files/doc/3.audio.examples/E08.phase.mod.pd",
+      "origin": "pure-data",
+      "sha256": "a42f168d597da9d1d8b0c22ef645705088252d1b9d56026ca9733772748910ee",
+      "offset": 223817,
+      "length": 3582
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E09.FM.spectrum.pd",
+      "url": "files/doc/3.audio.examples/E09.FM.spectrum.pd",
+      "origin": "pure-data",
+      "sha256": "9dd89766e29e086c14f26bddd39763116569af21609e0c612e9ec30f1e7479d6",
+      "offset": 227399,
+      "length": 4178
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/E10.complex.FM.pd",
+      "url": "files/doc/3.audio.examples/E10.complex.FM.pd",
+      "origin": "pure-data",
+      "sha256": "ce1cdfc73083056a8c1b549d4891a4d65e9c01f1b1f27e1375b6c77067173562",
+      "offset": 231577,
+      "length": 4515
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F01.pulse.pd",
+      "url": "files/doc/3.audio.examples/F01.pulse.pd",
+      "origin": "pure-data",
+      "sha256": "38b02225155bbc2dcf2013abf7ed0744a61a2adda7c15510b4231946f65c2ec7",
+      "offset": 236092,
+      "length": 2790
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F02.just.say.pd",
+      "url": "files/doc/3.audio.examples/F02.just.say.pd",
+      "origin": "pure-data",
+      "sha256": "0f3d065a87f051c846c280620313e7618c94452fce41dada7380ae81c3d3b268",
+      "offset": 238882,
+      "length": 6141
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F03.pulse.spectrum.pd",
+      "url": "files/doc/3.audio.examples/F03.pulse.spectrum.pd",
+      "origin": "pure-data",
+      "sha256": "4aa6e1e25db2f001c24282bcdf0be9582cd25be3dec54159c2ec8822acd3bcb0",
+      "offset": 245023,
+      "length": 4028
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F04.waveshaping.pulse.pd",
+      "url": "files/doc/3.audio.examples/F04.waveshaping.pulse.pd",
+      "origin": "pure-data",
+      "sha256": "25d14ab54cab8bcf9a099950ec8f87031f05b1f88346ab94c831466ac5f446f7",
+      "offset": 249051,
+      "length": 4083
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F05.ring.modulation.pd",
+      "url": "files/doc/3.audio.examples/F05.ring.modulation.pd",
+      "origin": "pure-data",
+      "sha256": "f28056e281400f4582968c81c6d769fa28add4ac063f2713bc7971b162002b00",
+      "offset": 253134,
+      "length": 5111
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F06.packets.pd",
+      "url": "files/doc/3.audio.examples/F06.packets.pd",
+      "origin": "pure-data",
+      "sha256": "34064b008748451079dad89c6664739f07da41ea340097801ae5678cb0a1c4a8",
+      "offset": 258245,
+      "length": 3932
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F07.packet.spectrum.pd",
+      "url": "files/doc/3.audio.examples/F07.packet.spectrum.pd",
+      "origin": "pure-data",
+      "sha256": "af70527b517f7e5d234f18727e2ce30543181043ec627585c14bff1afc07e334",
+      "offset": 262177,
+      "length": 3114
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F08.two.cosines.pd",
+      "url": "files/doc/3.audio.examples/F08.two.cosines.pd",
+      "origin": "pure-data",
+      "sha256": "5669a8d695d2f9ca6140a776becf6384fd5aa82d3e1cdbaafd7cbebbf61b1561",
+      "offset": 265291,
+      "length": 2809
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F09.declickit.pd",
+      "url": "files/doc/3.audio.examples/F09.declickit.pd",
+      "origin": "pure-data",
+      "sha256": "ab4e2329586d4542b1b1a5d6b1e0a17a01af85faae142555b306a0ca41dc56f9",
+      "offset": 268100,
+      "length": 2083
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F10.sweepable.FM.pd",
+      "url": "files/doc/3.audio.examples/F10.sweepable.FM.pd",
+      "origin": "pure-data",
+      "sha256": "381ba2dacbfdaa777381f4e0bd878081f11ace593f5c419f2bb3245e7e1497c5",
+      "offset": 270183,
+      "length": 4588
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F11.anharmonic.FM.pd",
+      "url": "files/doc/3.audio.examples/F11.anharmonic.FM.pd",
+      "origin": "pure-data",
+      "sha256": "274fef043b5520aaab351d5033e44666f09ac91014d38138ce4132582c9af990",
+      "offset": 274771,
+      "length": 3884
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F12.paf.pd",
+      "url": "files/doc/3.audio.examples/F12.paf.pd",
+      "origin": "pure-data",
+      "sha256": "eb859bed3984cf44bbb3123fb766145eb2ab70a6edd7d8fdf299ff265f808534",
+      "offset": 278655,
+      "length": 6686
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F13.paf.control.pd",
+      "url": "files/doc/3.audio.examples/F13.paf.control.pd",
+      "origin": "pure-data",
+      "sha256": "9b852e9354f70a71ba4e102d3f37c553c40074ca1fa50ed417d68c383181d85b",
+      "offset": 285341,
+      "length": 4445
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/F14.wave.packet.pd",
+      "url": "files/doc/3.audio.examples/F14.wave.packet.pd",
+      "origin": "pure-data",
+      "sha256": "05c2212738b3b998ea5df9bd3369e0af6409e897280bd609a05d5c97292bb1fa",
+      "offset": 289786,
+      "length": 3393
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/filter-graph1.pd",
+      "url": "files/doc/3.audio.examples/filter-graph1.pd",
+      "origin": "pure-data",
+      "sha256": "d25d5557f3490af310218f9c1fb5091fe1953983ec984f12460e96f15858fdf2",
+      "offset": 293179,
+      "length": 2203
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/filter-graph2.pd",
+      "url": "files/doc/3.audio.examples/filter-graph2.pd",
+      "origin": "pure-data",
+      "sha256": "9f54b3c42999ebbb351f6c894cbce0c000696c06bfe28dab2887504275ae390e",
+      "offset": 295382,
+      "length": 3165
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G01.delay.pd",
+      "url": "files/doc/3.audio.examples/G01.delay.pd",
+      "origin": "pure-data",
+      "sha256": "fb31f0f03019116d827fc68bb65808e0023db83d00bd3a9962c9aa6a30c1efdd",
+      "offset": 298547,
+      "length": 1971
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G02.delay.loop.pd",
+      "url": "files/doc/3.audio.examples/G02.delay.loop.pd",
+      "origin": "pure-data",
+      "sha256": "92a4db39bb4b2f6a286a0ba924bca249b82a9a66ba01706aae62bcac8331d7e8",
+      "offset": 300518,
+      "length": 1706
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G03.delay.variable.pd",
+      "url": "files/doc/3.audio.examples/G03.delay.variable.pd",
+      "origin": "pure-data",
+      "sha256": "b69d68962fcb3e8e2812192534890655b7b0e30d6c39862f468e6b3c0d320e61",
+      "offset": 302224,
+      "length": 2760
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G04.control.blocksize.pd",
+      "url": "files/doc/3.audio.examples/G04.control.blocksize.pd",
+      "origin": "pure-data",
+      "sha256": "bf774b9a9186e61f76d1171d269d1b80d6163e85ac3eb53c6c03ef76653127fd",
+      "offset": 304984,
+      "length": 2875
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G05.execution.order.pd",
+      "url": "files/doc/3.audio.examples/G05.execution.order.pd",
+      "origin": "pure-data",
+      "sha256": "dd30c567f7512dd87dc6849fc91d0e9cfb82fe5d62fa3bc8ddb5dd71238ef005",
+      "offset": 307859,
+      "length": 3052
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G06.octave.doubler.pd",
+      "url": "files/doc/3.audio.examples/G06.octave.doubler.pd",
+      "origin": "pure-data",
+      "sha256": "23aa17bc8d349935e13eb3dea83e679bdabfae2844ae13e017fde2812ec37590",
+      "offset": 310911,
+      "length": 2323
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G07.shaker.pd",
+      "url": "files/doc/3.audio.examples/G07.shaker.pd",
+      "origin": "pure-data",
+      "sha256": "3db6f4cd35552c309c76574bf2578868c90057e147ed1a580a1712350dbd6262",
+      "offset": 313234,
+      "length": 2628
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G08.reverb.pd",
+      "url": "files/doc/3.audio.examples/G08.reverb.pd",
+      "origin": "pure-data",
+      "sha256": "347522f49ef74599ee68d7c4bc4e672cb7d53afeb95bd016027c409eaec45db4",
+      "offset": 315862,
+      "length": 4491
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/G09.pitchshift.pd",
+      "url": "files/doc/3.audio.examples/G09.pitchshift.pd",
+      "origin": "pure-data",
+      "sha256": "b0fc90195788cda383421400a9647b99912e85f5969931ece86490d990c839ee",
+      "offset": 320353,
+      "length": 5180
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H01.low-pass.pd",
+      "url": "files/doc/3.audio.examples/H01.low-pass.pd",
+      "origin": "pure-data",
+      "sha256": "00c71cba007219c1cf8b0b2f7684a70eb2150faf58b0a4875c667b4d485a5538",
+      "offset": 325533,
+      "length": 2280
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H02.high-pass.pd",
+      "url": "files/doc/3.audio.examples/H02.high-pass.pd",
+      "origin": "pure-data",
+      "sha256": "9e250b850803f2905bb76f35906ee1102724ea00b63c28bd4c6a1ac2a07e0634",
+      "offset": 327813,
+      "length": 2045
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H03.band-pass.pd",
+      "url": "files/doc/3.audio.examples/H03.band-pass.pd",
+      "origin": "pure-data",
+      "sha256": "21c566685b68979b4ff9f5893165387437cc48408b3bd0f6f6c27a94e181149d",
+      "offset": 329858,
+      "length": 2149
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H04.filter.sweep.pd",
+      "url": "files/doc/3.audio.examples/H04.filter.sweep.pd",
+      "origin": "pure-data",
+      "sha256": "72336529ee4a32841bae192df8562b8830588b639eae03bf4be83e84bdd30e66",
+      "offset": 332007,
+      "length": 2558
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H05.filter.floyd.pd",
+      "url": "files/doc/3.audio.examples/H05.filter.floyd.pd",
+      "origin": "pure-data",
+      "sha256": "c0c4df2ebd7f629351b7649580fb8b8d373ac99b75592be7b3fb7e76a2a67462",
+      "offset": 334565,
+      "length": 2755
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H06.envelope.follower.pd",
+      "url": "files/doc/3.audio.examples/H06.envelope.follower.pd",
+      "origin": "pure-data",
+      "sha256": "6241c4f6b7eafab66322ec1e1dd190acc93e4bb547c1eb395f24e8f0f9cc0c7a",
+      "offset": 337320,
+      "length": 3088
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H07.measure.spectrum.pd",
+      "url": "files/doc/3.audio.examples/H07.measure.spectrum.pd",
+      "origin": "pure-data",
+      "sha256": "09ee86d06d735526fbbff14949db9bf03ee518b1f99dc004924dba21dae1e233",
+      "offset": 340408,
+      "length": 3305
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H08.heterodyning.pd",
+      "url": "files/doc/3.audio.examples/H08.heterodyning.pd",
+      "origin": "pure-data",
+      "sha256": "cdf153ab995d5c4d54c1b52c1920c48510a1b1abb7e90707e87478c443646b8f",
+      "offset": 343713,
+      "length": 2791
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H09.ssb.modulation.pd",
+      "url": "files/doc/3.audio.examples/H09.ssb.modulation.pd",
+      "origin": "pure-data",
+      "sha256": "eb62f759a8db3eb4648c2d4f770675112b52540730f34eff25d554325695cd38",
+      "offset": 346504,
+      "length": 3613
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H10.measurement.pd",
+      "url": "files/doc/3.audio.examples/H10.measurement.pd",
+      "origin": "pure-data",
+      "sha256": "cb1c2a39e5b3b63eea38d4d3691fef24c8b998ea7bed7d6efbfce834dcee29a0",
+      "offset": 350117,
+      "length": 2252
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H11.shelving.pd",
+      "url": "files/doc/3.audio.examples/H11.shelving.pd",
+      "origin": "pure-data",
+      "sha256": "b750127e3326070e7f9fe51e2caa4c6807500ce294699172acdcc540cac2cc4a",
+      "offset": 352369,
+      "length": 2029
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H12.peaking.pd",
+      "url": "files/doc/3.audio.examples/H12.peaking.pd",
+      "origin": "pure-data",
+      "sha256": "21daa417540d0b14972103d6998bc913a7c3782f1c297c1511a6e3287c5cee12",
+      "offset": 354398,
+      "length": 3233
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H13.butterworth.pd",
+      "url": "files/doc/3.audio.examples/H13.butterworth.pd",
+      "origin": "pure-data",
+      "sha256": "82907ab877baa0f8d0c00f5c02636dc64170dd44bec731787adc431029d8d4cd",
+      "offset": 357631,
+      "length": 2216
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H14.all.pass.pd",
+      "url": "files/doc/3.audio.examples/H14.all.pass.pd",
+      "origin": "pure-data",
+      "sha256": "3ca2ce1d5bf3636a4082eb849ab208e99b8bdd85b6b9ca361566dd55ef47150b",
+      "offset": 359847,
+      "length": 1860
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H15.phaser.pd",
+      "url": "files/doc/3.audio.examples/H15.phaser.pd",
+      "origin": "pure-data",
+      "sha256": "4814bdbed10b259775dc0b409538cbfbb0ca46e4d792843571ad7e8396abc913",
+      "offset": 361707,
+      "length": 2927
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/H16.adsr.filter.text.pd",
+      "url": "files/doc/3.audio.examples/H16.adsr.filter.text.pd",
+      "origin": "pure-data",
+      "sha256": "686088160cb16e8585e774aa7049f9f1b49cafd45536fe81349b253a8ca4be0d",
+      "offset": 364634,
+      "length": 5337
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I01.Fourier.analysis.pd",
+      "url": "files/doc/3.audio.examples/I01.Fourier.analysis.pd",
+      "origin": "pure-data",
+      "sha256": "5133d82ee7b7ed16eca10596d6aed89367a8d680d837f1f1e3ad5e8dbf3101e2",
+      "offset": 369971,
+      "length": 2866
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I02.Hann.window.pd",
+      "url": "files/doc/3.audio.examples/I02.Hann.window.pd",
+      "origin": "pure-data",
+      "sha256": "e9450dd9fcbf2086d5c386843b95b88d7e3516ad7f7802c08af27ee9b911353d",
+      "offset": 372837,
+      "length": 8527
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I03.resynthesis.pd",
+      "url": "files/doc/3.audio.examples/I03.resynthesis.pd",
+      "origin": "pure-data",
+      "sha256": "dd73e3b5b71143404db5d99e9877dc33cc54a8bdf41a426cda29291c64c5d876",
+      "offset": 381364,
+      "length": 4440
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I04.noisegate.pd",
+      "url": "files/doc/3.audio.examples/I04.noisegate.pd",
+      "origin": "pure-data",
+      "sha256": "fcf62583634b38d7da3b914e8e89b2e7ef2b992308b3c5c6b75943895894955a",
+      "offset": 385804,
+      "length": 11252
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I05.compressor.pd",
+      "url": "files/doc/3.audio.examples/I05.compressor.pd",
+      "origin": "pure-data",
+      "sha256": "5d32bd89824b9590cb6d1ea5810bc8d14bce1ec2d7e46badb72d80e52b05da27",
+      "offset": 397056,
+      "length": 7208
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I06.timbre.stamp.pd",
+      "url": "files/doc/3.audio.examples/I06.timbre.stamp.pd",
+      "origin": "pure-data",
+      "sha256": "45936bff2dc382fd2222d69f457058ffc4638612f0668005803eb6015affdc06",
+      "offset": 404264,
+      "length": 10082
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I07.phase.vocoder.pd",
+      "url": "files/doc/3.audio.examples/I07.phase.vocoder.pd",
+      "origin": "pure-data",
+      "sha256": "7abc86bcc5e166e2acf912c557a296a62d2bf7efa3a79dcebafb47686a2c883f",
+      "offset": 414346,
+      "length": 15589
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I08.pvoc.reverb.pd",
+      "url": "files/doc/3.audio.examples/I08.pvoc.reverb.pd",
+      "origin": "pure-data",
+      "sha256": "75ef88f9143a43bf9604aa3a037147823eaa780c683ec18cc253800135be7226",
+      "offset": 429935,
+      "length": 10342
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I09.sheep.from.goats.pd",
+      "url": "files/doc/3.audio.examples/I09.sheep.from.goats.pd",
+      "origin": "pure-data",
+      "sha256": "5eee2e3c951c1ffd03dc7fd033e7b257783267ec5993fe159cba80e3f1d2ac1f",
+      "offset": 440277,
+      "length": 11545
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/I10.phase.bash.pd",
+      "url": "files/doc/3.audio.examples/I10.phase.bash.pd",
+      "origin": "pure-data",
+      "sha256": "77e3c5ab2124405747015aa15fe0376dca56a71537d3ad3d4fd4b7bb28270da9",
+      "offset": 451822,
+      "length": 14975
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J01.even.odd.pd",
+      "url": "files/doc/3.audio.examples/J01.even.odd.pd",
+      "origin": "pure-data",
+      "sha256": "5cfd583ff39f82677ebe368e4eeb359e061b7ae2d8f5ebef7a35fcf95d5dfdb7",
+      "offset": 466797,
+      "length": 2227
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J02.trapezoids.pd",
+      "url": "files/doc/3.audio.examples/J02.trapezoids.pd",
+      "origin": "pure-data",
+      "sha256": "de2ac0578425ab2f3543eaa712e9d3963d3dc8bc77d2f59bc7bf7151f38e47b7",
+      "offset": 469024,
+      "length": 2744
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J03.pulse.width.mod.pd",
+      "url": "files/doc/3.audio.examples/J03.pulse.width.mod.pd",
+      "origin": "pure-data",
+      "sha256": "81485520a4863a2de6c0d4d2f262797f75e7f63485123cb45ed490e618a8d7ed",
+      "offset": 471768,
+      "length": 1702
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J04.corners.pd",
+      "url": "files/doc/3.audio.examples/J04.corners.pd",
+      "origin": "pure-data",
+      "sha256": "648153a69d13a1478c134a66675357d3ee1be3155cf26857ae667e5c1058d428",
+      "offset": 473470,
+      "length": 3489
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J05.triangle.pd",
+      "url": "files/doc/3.audio.examples/J05.triangle.pd",
+      "origin": "pure-data",
+      "sha256": "aac8b09a7747d0bf4733f8e742dbc555b1df56895406e52173fdeba8df8d82c6",
+      "offset": 476959,
+      "length": 2200
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J06.enveloping.pd",
+      "url": "files/doc/3.audio.examples/J06.enveloping.pd",
+      "origin": "pure-data",
+      "sha256": "b1da18e371f4fabfd8632cbe265f089befce6252b588e4207a0facbc725a4343",
+      "offset": 479159,
+      "length": 4552
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J07.oversampling.pd",
+      "url": "files/doc/3.audio.examples/J07.oversampling.pd",
+      "origin": "pure-data",
+      "sha256": "6bf5b71d802419cb8bcc71c0730ad805eb5741ddc9ce04a1eba56e7e6f575b88",
+      "offset": 483711,
+      "length": 3471
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J08.classicsynth.pd",
+      "url": "files/doc/3.audio.examples/J08.classicsynth.pd",
+      "origin": "pure-data",
+      "sha256": "d23e5d20b26eab8de632859f42a3ea521f443e70207ca190c14eec3b6b3e4d5f",
+      "offset": 487182,
+      "length": 4215
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/J09.bandlimited.pd",
+      "url": "files/doc/3.audio.examples/J09.bandlimited.pd",
+      "origin": "pure-data",
+      "sha256": "028485c446c2f5c2cf93ae0debd53fcecd8503a0a7daa18f0b9ab2bd40de3b60",
+      "offset": 491397,
+      "length": 6462
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/osc-voice.pd",
+      "url": "files/doc/3.audio.examples/osc-voice.pd",
+      "origin": "pure-data",
+      "sha256": "906d69886ce503aaa1b2aa0497594f3a46abc55dfb01ee0de49950f2e1f438d0",
+      "offset": 497859,
+      "length": 2409
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/partial.pd",
+      "url": "files/doc/3.audio.examples/partial.pd",
+      "origin": "pure-data",
+      "sha256": "47936d769f56dc25572c72485c555619c111bb4e75ccfdae5c186c643e3b02d2",
+      "offset": 500268,
+      "length": 2383
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/qlist-sampler.txt",
+      "url": "files/doc/3.audio.examples/qlist-sampler.txt",
+      "origin": "pure-data",
+      "sha256": "893d91121456f2b015c34f388e2eddc96087259473755dc68159c6d5ef549922",
+      "offset": 502651,
+      "length": 2683
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/qlist.txt",
+      "url": "files/doc/3.audio.examples/qlist.txt",
+      "origin": "pure-data",
+      "sha256": "0601a96976ea2567d507a6a829102e6ab99e214ba6e755cb88af3d3ab74ec63e",
+      "offset": 505334,
+      "length": 1105
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/reverb-echo.pd",
+      "url": "files/doc/3.audio.examples/reverb-echo.pd",
+      "origin": "pure-data",
+      "sha256": "0463e7fbaae3e6e833f8d70ec1fbaa91226ae2585cdf4a8fac03be1d79990e63",
+      "offset": 506439,
+      "length": 867
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/sampvoice.pd",
+      "url": "files/doc/3.audio.examples/sampvoice.pd",
+      "origin": "pure-data",
+      "sha256": "a5a546e782aef6b7c68849cddcb03ad765c62d592cefff9fea18e64eb1dff8f8",
+      "offset": 507306,
+      "length": 2624
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/sampvoice2.pd",
+      "url": "files/doc/3.audio.examples/sampvoice2.pd",
+      "origin": "pure-data",
+      "sha256": "0f1e67f6de53b1acd1a368c8f99688945761118787aa2f28c667d0fb3bffe364",
+      "offset": 509930,
+      "length": 3027
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/shepvoice.pd",
+      "url": "files/doc/3.audio.examples/shepvoice.pd",
+      "origin": "pure-data",
+      "sha256": "b7035feaf479dc97e9945a97e6b479b231dae4aff9897f18c40746592f3bc359",
+      "offset": 512957,
+      "length": 1472
+    },
+    {
+      "path": "/pd/doc/3.audio.examples/spectrum-partial.pd",
+      "url": "files/doc/3.audio.examples/spectrum-partial.pd",
+      "origin": "pure-data",
+      "sha256": "e3faaf2e450ff6ba6bdc6f26919e19b6ea249c0c6282cf5728e78fb882c4824b",
+      "offset": 514429,
+      "length": 1858
+    },
+    {
+      "path": "/pd/doc/sound/bell.aiff",
+      "url": "files/doc/sound/bell.aiff",
+      "origin": "pure-data",
+      "sha256": "ecdbc1918b39f71838b331f117a1292f1fa94f12978911959093aada3f87060d",
+      "offset": 516287,
+      "length": 339524
+    },
+    {
+      "path": "/pd/doc/sound/stereo.wav",
+      "url": "files/doc/sound/stereo.wav",
+      "origin": "pure-data",
+      "sha256": "6eda710a82b5b73ddd267165f6f14d99516361c0a938bd515c2e91fd25518d54",
+      "offset": 855811,
+      "length": 351008
+    },
+    {
+      "path": "/pd/doc/sound/voice.wav",
+      "url": "files/doc/sound/voice.wav",
+      "origin": "pure-data",
+      "sha256": "f4ba2f6fd38bd99e1575ad29699698fd43d56ffd268759c506a5674aa49859af",
+      "offset": 1206819,
+      "length": 135216
+    },
+    {
+      "path": "/pd/doc/sound/voice2.wav",
+      "url": "files/doc/sound/voice2.wav",
+      "origin": "pure-data",
+      "sha256": "e161ae810a8985817608cf1db3657523f622ba850123db17ec223b5693d959ee",
+      "offset": 1342035,
+      "length": 85140
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/1.poly.synth.pd",
+      "url": "files/doc/7.stuff/synth/1.poly.synth.pd",
+      "origin": "pure-data",
+      "sha256": "126c1306f6ff73678cd83f18c8a6bcb151b2a43782e7f2fddf45d25d681be693",
+      "offset": 1427175,
+      "length": 3432
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/gadsr.pd",
+      "url": "files/doc/7.stuff/synth/gadsr.pd",
+      "origin": "pure-data",
+      "sha256": "568f0cddd16a450e9f04904b1db0d2acd14dcd333e9e78ef3731ff508ad87292",
+      "offset": 1430607,
+      "length": 3524
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/numset.pd",
+      "url": "files/doc/7.stuff/synth/numset.pd",
+      "origin": "pure-data",
+      "sha256": "40e5f3c3585f39a065b900908d648a075f02e12e83da553fc49ce8c73972d47d",
+      "offset": 1434131,
+      "length": 851
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/preset.pd",
+      "url": "files/doc/7.stuff/synth/preset.pd",
+      "origin": "pure-data",
+      "sha256": "491fc1903f3aa725a14427782da241c4641320db25f44a68c00f148211e34c41",
+      "offset": 1434982,
+      "length": 1233
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/preset1.txt",
+      "url": "files/doc/7.stuff/synth/preset1.txt",
+      "origin": "pure-data",
+      "sha256": "8d1360294f8a11376b55d261aa4237abf336420ec4544a1c6b4dd4206f6bd218",
+      "offset": 1436215,
+      "length": 189
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/preset2.txt",
+      "url": "files/doc/7.stuff/synth/preset2.txt",
+      "origin": "pure-data",
+      "sha256": "adfd975dcf192d3953b1a208e1eefe6e06ac5387c016495945e8aa9fdd3cac72",
+      "offset": 1436404,
+      "length": 191
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/preset3.txt",
+      "url": "files/doc/7.stuff/synth/preset3.txt",
+      "origin": "pure-data",
+      "sha256": "3f8c0dde45c91e18aeaf7f003a68697441897651d8d1c92503357783b0048ab2",
+      "offset": 1436595,
+      "length": 189
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/preset4.txt",
+      "url": "files/doc/7.stuff/synth/preset4.txt",
+      "origin": "pure-data",
+      "sha256": "c3b4b6d6f71ec2d62b403cd6e40119eb68b9a52b173b3ddc1a416a788a8c1397",
+      "offset": 1436784,
+      "length": 200
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/README.txt",
+      "url": "files/doc/7.stuff/synth/README.txt",
+      "origin": "pure-data",
+      "sha256": "01324cf67e616e641435437d758bbbffc24b88425b8017677df21622b87ae299",
+      "offset": 1436984,
+      "length": 321
+    },
+    {
+      "path": "/pd/doc/7.stuff/synth/synthvoice.pd",
+      "url": "files/doc/7.stuff/synth/synthvoice.pd",
+      "origin": "pure-data",
+      "sha256": "90ef6b3cd0392d03a1238a644a3e78c024b92d3cb05a5f46a8a0b9b3036f10e0",
+      "offset": 1437305,
+      "length": 1650
+    },
+    {
+      "path": "/pd/extra/complex-mod~-help.pd",
+      "url": "files/extra/complex-mod~-help.pd",
+      "origin": "pure-data",
+      "sha256": "b000b7e4f86acf2ddb4f171746008ade66e5f32c2e57a648638fb63766e7014e",
+      "offset": 1438955,
+      "length": 2695
+    },
+    {
+      "path": "/pd/extra/complex-mod~.pd",
+      "url": "files/extra/complex-mod~.pd",
+      "origin": "pure-data",
+      "sha256": "be216537fcd2451df8708ab14503467fbd3be6032f79a821cfe5d2e251b5bff8",
+      "offset": 1441650,
+      "length": 643
+    },
+    {
+      "path": "/pd/extra/hilbert~-help.pd",
+      "url": "files/extra/hilbert~-help.pd",
+      "origin": "pure-data",
+      "sha256": "afb144445dd64fed04f7949b99a99b1f9ea0159fd1fc05471c361b35e59d7c84",
+      "offset": 1442293,
+      "length": 2631
+    },
+    {
+      "path": "/pd/extra/hilbert~.pd",
+      "url": "files/extra/hilbert~.pd",
+      "origin": "pure-data",
+      "sha256": "d7fd694231e2921f79eef4bc18b21d83dabbb372eb3c0b3b949cea7f1f390920",
+      "offset": 1444924,
+      "length": 908
+    },
+    {
+      "path": "/pd/extra/output~-help.pd",
+      "url": "files/extra/output~-help.pd",
+      "origin": "pure-data",
+      "sha256": "738cef3bace90345e24a74dd6efce9969201556cd027cd000fbcd9445525b45b",
+      "offset": 1445832,
+      "length": 2657
+    },
+    {
+      "path": "/pd/extra/output~.pd",
+      "url": "files/extra/output~.pd",
+      "origin": "pure-data",
+      "sha256": "90030b6fc00228b681fe23c30257a4a9e5024ce85479cd262d9f8c34179fc730",
+      "offset": 1448489,
+      "length": 4677
+    },
+    {
+      "path": "/pd/extra/README.txt",
+      "url": "files/extra/README.txt",
+      "origin": "pure-data",
+      "sha256": "a81f6bfacdc67535d3d6536deef4903978cd573aa683b1de6e1a415445798390",
+      "offset": 1453166,
+      "length": 1275
+    },
+    {
+      "path": "/pd/extra/rev1-final.pd",
+      "url": "files/extra/rev1-final.pd",
+      "origin": "pure-data",
+      "sha256": "1312cf91a6bf4d95be381ced85373f7b72e4af03c020ce8daa7861fedaa896fc",
+      "offset": 1454441,
+      "length": 2514
+    },
+    {
+      "path": "/pd/extra/rev1-stage.pd",
+      "url": "files/extra/rev1-stage.pd",
+      "origin": "pure-data",
+      "sha256": "667aeb7ba04ac7496ab480db50f71f499348bca5a3bff05bfdcf5e6cea989101",
+      "offset": 1456955,
+      "length": 2277
+    },
+    {
+      "path": "/pd/extra/rev1~-help.pd",
+      "url": "files/extra/rev1~-help.pd",
+      "origin": "pure-data",
+      "sha256": "4b9a8913c9707acb5410c7ba0c2d167f2e4f2bce9294560fddb1034b32c68e9a",
+      "offset": 1459232,
+      "length": 4476
+    },
+    {
+      "path": "/pd/extra/rev1~.pd",
+      "url": "files/extra/rev1~.pd",
+      "origin": "pure-data",
+      "sha256": "48745790aa1039c72882799af4ba41d9e4f84f57fda23f93a54d62be07a4b253",
+      "offset": 1463708,
+      "length": 1647
+    },
+    {
+      "path": "/pd/extra/rev2~-help.pd",
+      "url": "files/extra/rev2~-help.pd",
+      "origin": "pure-data",
+      "sha256": "d1b23aca18cc450e5bdb48355a55cefb5fea155ff524fb22ac23d67f301f85c0",
+      "offset": 1465355,
+      "length": 5543
+    },
+    {
+      "path": "/pd/extra/rev2~.pd",
+      "url": "files/extra/rev2~.pd",
+      "origin": "pure-data",
+      "sha256": "47a382f18d93816ecc8e0d5d2b6a14aeb158b9f664674c87b67129b495b75304",
+      "offset": 1470898,
+      "length": 5744
+    },
+    {
+      "path": "/pd/extra/rev3~-help.pd",
+      "url": "files/extra/rev3~-help.pd",
+      "origin": "pure-data",
+      "sha256": "b19b97132f7cecda327fd721c4cc38cfd7e524a90d25d4220b391ba2d967bc0c",
+      "offset": 1476642,
+      "length": 5838
+    },
+    {
+      "path": "/pd/extra/rev3~.pd",
+      "url": "files/extra/rev3~.pd",
+      "origin": "pure-data",
+      "sha256": "0a01f1a89694ae253609c2d5f4864c48d2d09ba501f0e7403b111af27948884e",
+      "offset": 1482480,
+      "length": 12656
+    }
+  ]
+}
