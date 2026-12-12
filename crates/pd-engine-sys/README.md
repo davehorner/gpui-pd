@@ -5,12 +5,12 @@ should use `pd-runtime`, which manages instance ownership and serializes calls.
 This crate provides no editor, audio device, transport, or song catalog.
 
 Source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-The initial release is `0.1.0`. Rust 1.100 is the tested
+The current release is `0.1.1`. Rust 1.100 is the tested
 minimum toolchain; a platform C compiler is required with `native`.
 
 ```toml
 [dependencies]
-pd-engine-sys = { version = "0.1.0", features = ["native"] }
+pd-engine-sys = { version = "0.1.1", features = ["native"] }
 ```
 
 Use a local path dependency when developing the engine itself.
@@ -39,7 +39,9 @@ access, manage patches and bindings, and free their instances. Prefer
 `pd_runtime::native::Engine` unless implementing a low-level host.
 
 Windows uses the included pthread compatibility layer and required Windows
-audio/network libraries. Linux uses pthreads, libm, and libdl. Android builds
+audio/network libraries. Linux uses pthreads, libm, and libdl. The working tree
+also selects `machine/endian.h` for macOS/iOS; this build fix is pending a new
+crate release and is included in published `0.1.1`. Android builds
 need the NDK and app-private writable patch storage in the host. The glob
 adapter resolves Bionic glob on API 28+ and reports an error on API 26–27.
 

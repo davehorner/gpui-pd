@@ -1,6 +1,6 @@
 [package]
 name = "pd-runtime"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 authors = ["David Horner"]
@@ -25,7 +25,7 @@ web = []
 web-assets = []
 
 [dependencies]
-pd-engine-sys = { path = "../pd-engine-sys", version = "0.1.0" }
+pd-engine-sys = { path = "../pd-engine-sys", version = "0.1.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -28,6 +28,27 @@ impl Engine {
         PRINTS.get_or_init(Default::default).lock().unwrap().remove(&(self.instance.as_ptr() as usize));
     }
     pub fn editor_feedback(&mut self)->Vec<(String,f32)>{FEEDBACK.get_or_init(Default::default).lock().unwrap().remove(&(self.instance.as_ptr() as usize)).unwrap_or_default().into_iter().collect()}
+    /// Snapshot live Pd arrays for the host's editor plots.
+    pub fn editor_arrays(&mut self)->Vec<(String,Vec<f32>)> {
+        let Some(doc)=self.document.as_ref() else{return vec![]};
+        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        let mut arrays=Vec::new();
+        unsafe {
+            ffi::libpd_set_instance(self.instance.as_ptr());
+            ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
+            for node in doc.nodes.iter().filter(|n|n.kind=="array") {
+                let count=ffi::gpui_pd_array_size(node.id);
+                if (1..=1_000_000).contains(&count) {
+                    let mut data=vec![0.;count as usize];
+                    if ffi::gpui_pd_array_read(node.id,data.as_mut_ptr(),count)==0 {
+                        arrays.push((node.id.to_string(),data));
+                    }
+                }
+            }
+            ffi::libpd_set_instance(ffi::libpd_main_instance());
+        }
+        arrays
+    }
     /// Load an editor document and attach its stable-ID widget inputs.
     pub fn editor_load(&mut self,doc:LiveDocument,directory:&std::path::Path)->Result<(),String>{
         if !self.editor.is_null(){let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_editor_reset();ffi::libpd_set_instance(ffi::libpd_main_instance());}}
@@ -112,6 +133,35 @@ fn check(result:i32)->Result<(),String>{if result<0{Err(format!("Pd editor opera
 mod tests{
     use super::*;
     fn document(source:&str)->LiveDocument{let mut patch=crate::model::Patch::parse(source).unwrap();let mut id=1;patch.ensure_ids(&mut id);LiveDocument::new(&patch,false,false)}
+    #[test]
+    fn editor_demo_trigger_cycles_waveforms_and_gain_gate_control_audio() {
+        let mut engine = Engine::new(48000).unwrap();
+        engine.editor_load(document(include_str!("../../patches/editor-demo.pd")), &std::env::temp_dir()).unwrap();
+        let energy = |engine: &mut Engine| -> f32 {
+            (0..4096).map(|_| { let sample = engine.next_stereo(); assert_eq!(sample[0], sample[1]); sample[0] * sample[0] }).sum::<f32>() / 4096.
+        };
+        assert!(energy(&mut engine) > 0.);
+        engine.message("__gpui_in_4", "float", &[serde_json::json!(1)]).unwrap();
+        let sine = energy(&mut engine);
+        assert!(sine > 0.00005 && sine < 0.0002, "{sine}");
+        let initial=engine.editor_arrays();
+        assert_eq!(initial.len(),1);
+        assert_eq!(initial[0].1.len(),256);
+        for expected in [1., 2., 3., 4., 0.] {
+            engine.message("__gpui_in_3", "bang", &[]).unwrap();
+            assert!(energy(&mut engine) > 0.);
+            let arrays=engine.editor_arrays();
+            assert!(arrays[0].1.iter().all(|v|v.is_finite()));
+            assert!(arrays[0].1.iter().any(|v|v.abs()>0.5));
+            if expected==1. {assert_ne!(arrays[0].1,initial[0].1);}
+            assert!(engine.editor_feedback().iter().any(|(id, value)| id == "7" && *value == expected));
+        }
+        engine.message("__gpui_in_6", "float", &[serde_json::json!(0.25)]).unwrap();
+        let quiet = energy(&mut engine);
+        assert!((quiet / sine - 0.25).abs() < 0.02);
+        engine.message("__gpui_in_4", "float", &[serde_json::json!(0)]).unwrap();
+        assert_eq!(energy(&mut engine), 0.);
+    }
     #[test]
     fn native_editor_audio_widgets_live_replacement_and_isolation(){
         let source="#N canvas 0 0 400 300 12;\n#X obj 20 20 sig~ 0.25;\n#X obj 20 80 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";

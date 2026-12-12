@@ -3291,7 +3291,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "console_error_panic_hook",
  "cpal",
@@ -6109,14 +6109,14 @@ dependencies = [
 
 [[package]]
 name = "pd-engine-sys"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "pd-runtime"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pd-engine-sys",
  "serde",

@@ -8,9 +8,11 @@ clipboard operations, and Pd keyboard bindings. It can run standalone or mount
 inside an existing GPUI Kit application.
 
 Canonical source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-The first release is version `0.1.0` for all three crates. The tested
+The current release is version `0.1.1` for all three crates. The tested
 minimum toolchain is Rust 1.100; older compilers have not been verified.
-See [RELEASING.md](RELEASING.md) for package checks and release order.
+See [RELEASING.md](RELEASING.md) for package checks and release order, and the
+[upstream change review](docs/upstream-changes.md) for the outstanding engine,
+e_midi, Visible Dave, and Windows BLE changes.
 
 ## Screenshots
 
@@ -28,9 +30,9 @@ companion objects and running in the Pd AudioWorklet:
 
 | Crate | Responsibility |
 | --- | --- |
-| [`gpui-pd 0.1.0`](https://crates.io/crates/gpui-pd/0.1.0) | GPUI Kit editor, workspace, host adapter, and 17 upstream examples |
-| [`pd-runtime 0.1.0`](https://crates.io/crates/pd-runtime/0.1.0) | UI-independent document model, live editing, and optional native/browser audio; [source guide](crates/pd-runtime/README.md) |
-| [`pd-engine-sys 0.1.0`](https://crates.io/crates/pd-engine-sys/0.1.0) | Pinned upstream C sources, compatibility code, and unsafe FFI; [source guide](crates/pd-engine-sys/README.md) |
+| [`gpui-pd 0.1.1`](https://crates.io/crates/gpui-pd/0.1.1) | GPUI Kit editor, workspace, host adapter, and 17 upstream examples |
+| [`pd-runtime 0.1.1`](https://crates.io/crates/pd-runtime/0.1.1) | UI-independent document model, live editing, and optional native/browser audio; [source guide](crates/pd-runtime/README.md) |
+| [`pd-engine-sys 0.1.1`](https://crates.io/crates/pd-engine-sys/0.1.1) | Pinned upstream C sources, compatibility code, and unsafe FFI; [source guide](crates/pd-engine-sys/README.md) |
 
 For `gpui-pd`, `ui` is enabled by default. `native-host` adds CPAL audio and
 native file actions; `shell` adds the native GPUI Shell JavaScript dock;
@@ -208,7 +210,7 @@ meters and transport positions. It writes `target/android-pd-results.json`.
 The real Rust GPUI Kit interface has a sidebar, dockable patch panel, console and JavaScript dock. The canvas uses Pd-style boxes, message shapes, inlet/outlet markers, GUI widgets, patch cords and scrolling.
 
 - **Subpatches:** double-click a `pd` box to enter and use **Parent** to return. The breadcrumb identifies the active canvas. Editing and connections apply to that canvas; undo/redo includes the complete document tree. Parent/child canvases retain separate scroll state.
-- **Arrays:** graph-on-parent array previews, saved `#A` samples, and sample drawing in run mode. Edits are sent to the real Pd array. The worklet polls arrays to reflect DSP changes in the display. **Properties** edits array name and size.
+- **Arrays:** graph-on-parent array previews, saved `#A` samples, and sample drawing in run mode. Edits are sent to the real Pd array. Native hosts and the browser worklet poll arrays to reflect DSP changes in the display. **Properties** edits array name and size.
 - **GUI widgets:** bang, toggle, horizontal/vertical sliders, horizontal/vertical radio, number box, canvas and VU rendering. Interactive controls send messages into Pd; numeric output is reflected in the interface. Sliders support linear/logarithmic ranges. **Properties** edits dimensions, ranges, labels, colors and send/receive symbols where applicable.
 - **Selection:** Shift-click toggles objects; drag empty canvas space for a selection rectangle (Shift adds to it). Drag any selected object to move the whole group. Arrows move the selection by one pixel; Shift+arrows move ten. Movement preserves relative positions and stops the group at the canvas edge. Delete removes the group and its attached cords as one undoable edit.
 - **Clipboard:** Ctrl+C/X/V copy, cut and paste standard `.pd` text through the system clipboard; Ctrl+D duplicates. Internal cords, nested subpatches, arrays and attached records travel with the selection. Boundary cords stay behind. Pasted objects receive new runtime IDs; the originals keep running. Paste also accepts Pd fragments without a canvas header.

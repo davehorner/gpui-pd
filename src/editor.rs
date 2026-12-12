@@ -149,11 +149,14 @@ impl Editor {
         Self::with_host(Rc::new(crate::BrowserHost), window, cx)
     }
     pub fn with_host(host_bridge: Rc<dyn crate::EditorHost>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.spawn(async move |editor,cx|loop{
+        cx.spawn(async move |editor,cx|{
+            if editor.update(cx, |editor,cx| editor.host("start",cx)).is_err(){return;}
+            loop{
             cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
             if editor.update(cx,|editor,cx|{
                 for (command,argument) in editor.host_bridge.poll(){if let Err(error)=editor.command(&command,&argument,cx){editor.logs.push(error);}}
             }).is_err(){break;}
+            }
         }).detach();
         let mut patch = Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
         let mut next_id = 1;
@@ -178,7 +181,7 @@ impl Editor {
             selected_wire: None,
             pending_wire: None,
             drag: None,
-            edit_mode: true,
+            edit_mode: false,
             dirty: false,
             pending_structure: false,
             next_id,
@@ -506,6 +509,9 @@ impl Editor {
                 self.sample_id = info["id"].as_str().map(str::to_owned);
                 self.sample_info = info["description"].as_str().map(str::to_owned);
                 self.document_name = info["name"].as_str().unwrap_or("example.pd").into();
+                self.edit_mode = false;
+                self.reset_selection();
+                self.drag = None;
             }
             "live-document" => {
                 self.patch.ensure_ids(&mut self.next_id);

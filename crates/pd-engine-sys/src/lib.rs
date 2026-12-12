@@ -44,6 +44,8 @@ unsafe extern "C" {
     pub fn gpui_pd_remove(id:u32)->c_int;
     pub fn gpui_pd_create(id:u32,parent:u32,fragment:*const c_char)->c_int;
     pub fn gpui_pd_wire(from:u32,outlet:c_int,to:u32,inlet:c_int,connect:c_int)->c_int;
+    pub fn gpui_pd_array_size(id:u32)->c_int;
+    pub fn gpui_pd_array_read(id:u32,output:*mut f32,count:c_int)->c_int;
     pub fn gpui_pd_move(id:u32,x:c_int,y:c_int)->c_int;
     pub fn libpd_finish_list(receiver: *const c_char) -> c_int;
     pub fn libpd_finish_message(receiver: *const c_char, selector: *const c_char) -> c_int;

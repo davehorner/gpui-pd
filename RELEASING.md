@@ -3,16 +3,15 @@
 ## Release versions and publication
 
 Canonical repository: https://github.com/davehorner/gpui-pd.
-The release versions are `pd-engine-sys 0.1.0`, `pd-runtime 0.1.0`, and
-`gpui-pd 0.1.0`. All declare Rust 1.100, the toolchain used for validation.
+The release versions are `pd-engine-sys 0.1.1`, `pd-runtime 0.1.1`, and
+`gpui-pd 0.1.1`. All declare Rust 1.100, the toolchain used for validation.
 Windows desktop, Android ARM64, and browser WASM have device/runtime checks;
 Linux and macOS have not been verified in this release preparation.
 
-On 2026-12-11, crates.io returned 404 for all three Pd names. This is a point-in-time
-availability check, not a name reservation or ownership verification. Recheck
-immediately before publishing. `e_midi 0.2.0` is already published. The local Pd
-integration and Visible Dave consumer pins have been bumped to `0.3.0`.
-Do not try to replace `0.2.0`; publishing e_midi is a separate release step.
+Registry verification on 2026-12-11 confirms all three Pd crates at `0.1.0`
+and `e_midi 0.3.0` are published and not yanked. These versions are immutable.
+Subsequent source changes require new versions. Use e_midi's release-plz workflow
+for its next release; do not republish `0.3.0`.
 
 The three Pd manifests restrict publication to `crates-io`. Publishing is an
 explicit release action, separate from preflight and package checks. Confirm
@@ -24,8 +23,12 @@ does not establish that the credential is accepted for uploading.
 Canonical source is this workspace. Visible Dave and the local e_midi integration
 consume versioned Pd registry dependencies. The old `vendor/pd` snapshot remains
 as a development artifact and is no longer selected by their manifests or
-standard build scripts. e_midi `0.3.0` remains a local source override until its
-separate registry release. Development overrides belong to consuming workspaces.
+standard build scripts. BLE support was subsequently published as e_midi `0.3.1`
+through release-plz. Visible Dave now pins that registry version and the Windows
+bluest fix at `ba8cdbc0d18a1db56fd02839667089b517898519`; its local e_midi
+source override has been removed. Development overrides belong to consuming
+workspaces. See the
+[upstream change review](docs/upstream-changes.md) before preparing the next release.
 e_midi embeds and owns the songs. Core gpui-pd contains only upstream examples;
 Visible Dave injects e_midi's catalog into the component and supplies its browser
 asset library. The retained catalog has MIDI plus Stage II versions of the three

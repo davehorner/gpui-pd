@@ -1,6 +1,12 @@
 use gpui_pd::{library, live::LiveDocument, model::Patch};
 use serde_json::json;
 fn main() {
+    if std::env::args().any(|a|a=="--editor-demo") {
+        let mut patch=Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
+        patch.ensure_ids(&mut 1);
+        println!("{}",serde_json::to_string(&LiveDocument::new(&patch,false,false)).unwrap());
+        return;
+    }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("upstream/pure-data");
     let host=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/1-visible-dave/vendor/e-midi/e_midi/pd");
     let examples=if std::env::args().any(|a|a=="--host-songs"){

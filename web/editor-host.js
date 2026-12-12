@@ -15,9 +15,13 @@ export function readEditorLevels(){
   return new Float32Array([running?1:0,outputMuted?1:0,...levels.rms,...levels.peak,outputVolume]);
 }
 let outgoing=[];
-let editorActive=true;
+let editorActive=true, dspRequested=false;
+function resumeAudio(){
+  if(context&&editorActive&&dspRequested)void context.resume().then(()=>{if(context.state==='running'&&engineLoaded)log('DSP on');}).catch(error=>log(`Audio: ${error.message??error}`));
+}
 export function setEditorActive(active){
   editorActive=active;
+  if(!active)dspRequested=false;
   if(!active&&context)void context.suspend().then(()=>{wasm.editor_command('meters-reset','');log('DSP off');});
 }
 function post(message){if(message.type==='sync'){if(suppressSync)return;message.document={...message.document,directory:patchDirectory};}if(engineLoaded)node.port.postMessage(message);else outgoing.push(message);}
@@ -31,7 +35,7 @@ function waitFor(type){
 }
 async function initAudio(){
   if(context)return;
-  context=new AudioContext();await context.resume();
+  context=new AudioContext();resumeAudio();
   try {
     const url=new URL('./engine/pd-engine.wasm',import.meta.url);
     const response=await fetch(url);if(!response.ok)throw new Error(`Pd WASM: HTTP ${response.status}`);
@@ -87,6 +91,7 @@ function playExample(document){
 }
 async function openExample(id){
   if(busy){log('A patch is loading; please wait.');return;}busy=true;
+  dspRequested=true;
   try{
     log('Loading music example…');await initAudio();await context.suspend();
     const library=await musicLibrary();const example=library.manifest.examples.find(example=>example.id===id);if(!example)throw new Error('Unknown music example');
@@ -101,7 +106,7 @@ async function openExample(id){
       document=JSON.parse(wasm.editor_command('live-document',''));
       wasm.editor_command('engine-loaded','');
     }finally{suppressSync=false;}
-    await loadPatch(document);playExample(document);if(editorActive){await context.resume();log('DSP on');}
+    await loadPatch(document);playExample(document);resumeAudio();
     log(`${example.title} — ${example.description}`);
     log(example.source??(library.manifest.repository?`Source: ${library.manifest.repository}/blob/${library.manifest.revision}/${example.path}`:'Host-provided Pd example'));
   }catch(error){log(`Music example: ${error.message??error}`);}finally{busy=false;suppressSync=false;}
@@ -115,6 +120,7 @@ globalThis.pdHost={
     if(command==='example'){void openExample(argument);return;}
     if(command==='play-example'){
       if(!currentExample||!node||busy){log('Choose a music example first.');return;}
+      dspRequested=true;
       queueMicrotask(()=>{try{playExample(JSON.parse(wasm.editor_command('live-document','')));void context.resume().then(()=>log('DSP on')).catch(error=>log(`Playback: ${error.message??error}`));}catch(error){log(`Playback: ${error.message??error}`);}});return;
     }
     if(command==='sync'){post({type:'sync',document:JSON.parse(argument),revision:++revision});return;}
@@ -132,14 +138,16 @@ globalThis.pdHost={
     }
     if(busy){log('Pd is loading; please wait.');return;}busy=true;
     (async()=>{try{
-      if(command==='start'){const document=JSON.parse(argument);await initAudio();if(!engineLoaded)await loadPatch(document);else post({type:'sync',document,revision:++revision});if(editorActive){await context.resume();log('DSP on');}}
-      else if(command==='stop'){if(context)await context.suspend();wasm.editor_command('meters-reset','');log('DSP off');}
+      if(command==='start'){dspRequested=true;const document=JSON.parse(argument);await initAudio();if(!engineLoaded)await loadPatch(document);else post({type:'sync',document,revision:++revision});resumeAudio();}
+      else if(command==='stop'){dspRequested=false;if(context)await context.suspend();wasm.editor_command('meters-reset','');log('DSP off');}
       else throw new Error(`Unknown host command: ${command}`);
     }catch(e){log(`Audio error: ${e.message??e}`);}finally{busy=false;}})();
   }
 };
 export function attachEditor(api,{libraries=[],embedded=[]}={}) {
   wasm=api;
+  // Browsers may suspend automatic startup until the first user gesture.
+  for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});
   extraLibraries=libraries.map(base=>new URL(base,document.baseURI));
   embeddedLibraries=embedded;
   const command=(name,arg='')=>wasm.editor_command(name,arg);
@@ -171,3 +179,4 @@ export function attachEditor(api,{libraries=[],embedded=[]}={}) {
   });
   setInterval(()=>{if(node&&!busy&&context?.state==='running')node.port.postMessage({type:'arrays'});},250);
 }
+

@@ -96,7 +96,7 @@ impl EditorHost for NativeHost{
                 if let Some(error)=value["error"].as_str(){self.event("event",error);}
             },Err(error)=>self.event("event",format!("Document picker: {error}"))}
         }}
-        if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();let feedback=state.engine.editor_feedback();if !feedback.is_empty(){self.event("meter-feedback",serde_json::to_string(&feedback).unwrap());}let prints=state.engine.take_prints();for line in prints.lines(){self.event("event",line);}if let Some(error)=state.error.take(){self.event("event",format!("Audio output: {error}"));}}
+        if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();let feedback=state.engine.editor_feedback();if !feedback.is_empty(){self.event("meter-feedback",serde_json::to_string(&feedback).unwrap());}for array in state.engine.editor_arrays(){self.event("array-feedback",serde_json::to_string(&array).unwrap());}let prints=state.engine.take_prints();for line in prints.lines(){self.event("event",line);}if let Some(error)=state.error.take(){self.event("event",format!("Audio output: {error}"));}}
         self.events.take()
     }
 }

@@ -5,30 +5,34 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 test('embedded host leaves application ownership to its caller and stops hidden auditions',async()=>{
-    const events=[];let context,processor,gain;
+    const events=[],listeners=new Map();let context,processor,gain;
     const assets=process.env.PD_EDITOR_ASSETS_DIR?pathToFileURL(resolve(process.env.PD_EDITOR_ASSETS_DIR)+'/'):null;
-    globalThis.document={addEventListener(){}};
+    globalThis.document={addEventListener(type,fn){listeners.set(type,fn);}};
     globalThis.AudioContext=class{
         constructor(){context=this;this.state='suspended';this.destination={};this.audioWorklet={addModule:async()=>{}};}
         async resume(){this.state='running';}async suspend(){this.state='suspended';}async close(){this.state='closed';}
         createGain(){gain={gain:{value:1},connect(){}};return gain;}
     };
     globalThis.AudioWorkletNode=class{
-        constructor(){processor=this;this.port={postMessage:message=>{if(message.type==='load')queueMicrotask(()=>this.port.onmessage({data:{type:'loaded'}}));}};queueMicrotask(()=>this.port.onmessage({data:{type:'ready'}}));}
+        constructor(){processor=this;this.port={postMessage:message=>{if(['load','assets'].includes(message.type))queueMicrotask(()=>this.port.onmessage({data:{type:message.type==='load'?'loaded':'assets-ready'}}));}};queueMicrotask(()=>this.port.onmessage({data:{type:'ready'}}));}
         connect(){}
     };
-    globalThis.fetch=async url=>({ok:true,arrayBuffer:async()=>{
+    globalThis.fetch=async url=>({ok:true,json:async()=>({files:[],examples:[]}),arrayBuffer:async()=>{
+        if(url.pathname.endsWith('assets.bin'))return new ArrayBuffer(0);
         if(assets)assert.equal(url.href,new URL('pd-runtime/engine/pd-engine.wasm',assets).href,'editor fetches the same runtime as music playback');
         const data=await readFile(assets?url:new URL('../crates/pd-runtime/web/engine/pd-engine.wasm',import.meta.url));return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
     }});
     const host=await import(assets?new URL('pd-editor/web/editor-host.js',assets):new URL('../web/editor-host.js',import.meta.url));
     const interval=globalThis.setInterval;globalThis.setInterval=()=>0;
-    host.attachEditor({run(){throw new Error('Embedded host must not start another GPUI app');},editor_canvas_focused:()=>false,editor_command:(name,arg)=>{events.push([name,arg]);return '';}});
+    host.attachEditor({run(){throw new Error('Embedded host must not start another GPUI app');},editor_canvas_focused:()=>false,editor_command:(name,arg)=>{events.push([name,arg]);return name==='live-document'?'{}':'';}},{embedded:[{manifest:{examples:[{id:'demo',title:'Demo',path:'demo.pd',description:'test',startup:[]}],files:[{path:'/pd/demo.pd',offset:0,length:0}]},bytes:new Uint8Array()}]});
     globalThis.setInterval=interval;
     assert.equal(context,undefined,'audio remains lazy');
     const until=async(predicate)=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,5));}assert.fail('audio lifecycle did not settle');};
     pdHost.dispatch('start','{}');await until(()=>events.some(e=>e[1]==='DSP on'));
     assert.equal(context.state,'running');
+    processor.port.onmessage({data:{type:'array',key:'42',samples:new Float32Array([0,1,-1])}});
+    await until(()=>events.some(e=>e[0]==='array-feedback'));
+    assert.deepEqual(JSON.parse(events.find(e=>e[0]==='array-feedback')[1]),['42',[0,1,-1]]);
     processor.port.onmessage({data:{type:'output-levels',rms:[-6,-12],peak:[-3,-9]}});
     assert.deepEqual(Array.from(host.readEditorLevels()),[1,0,-6,-12,-3,-9,1]);
     host.setEditorMute(true);assert.equal(gain.gain.value,0);assert.equal(context.state,'running');
@@ -42,6 +46,13 @@ test('embedded host leaves application ownership to its caller and stops hidden 
     host.setEditorActive(false);await until(()=>events.some(e=>e[0]==='meters-reset'));
     assert.equal(context.state,'suspended');
     host.setEditorActive(true);assert.equal(context.state,'suspended','returning to Pd must not restart audio');
-    pdHost.dispatch('start','{}');await until(()=>context.state==='running');
+    const resume=context.resume.bind(context);context.resume=async()=>{};
+    pdHost.dispatch('start','{}');await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(context.state,'suspended');
+    context.resume=resume;listeners.get('pointerdown')();await until(()=>context.state==='running');
+    host.setEditorActive(false);await until(()=>context.state==='suspended');
+    host.setEditorActive(true);
+    await globalThis.pd.openExample('demo');await until(()=>context.state==='running');
+    assert.ok(events.some(e=>e[0]==='sample-info'));
     host.setEditorActive(false);await until(()=>context.state==='suspended');
 });

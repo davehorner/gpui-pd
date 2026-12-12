@@ -29,6 +29,9 @@ fn main() {
     } else {
         build.define("HAVE_UNISTD_H", None).define("HAVE_ALLOCA_H", None);
         let target_os=env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+        if matches!(target_os.as_str(),"macos"|"ios") {
+            build.define("HAVE_MACHINE_ENDIAN_H",None);
+        }
         if matches!(target_os.as_str(),"linux"|"android") {
             build.define("HAVE_ENDIAN_H", None);
             println!("cargo:rustc-link-lib=m");

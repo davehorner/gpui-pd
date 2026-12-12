@@ -55,6 +55,8 @@ jobs:
         run: |
           node scripts/test-engine.mjs
           if ($LASTEXITCODE) { throw 'Pd engine regression failed' }
+          node scripts/test-editor-demo-waveforms.mjs
+          if ($LASTEXITCODE) { throw 'Editor waveform regression failed' }
           node --test scripts/test-editor-host.mjs
           if ($LASTEXITCODE) { throw 'Editor host regression failed' }
       - name: Disable Jekyll processing
