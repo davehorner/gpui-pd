@@ -12,13 +12,22 @@ The pinned engine revision `35d40769d4d6130c017c6fddc93ed74c8dabf0f6` supplies a
 
 `scripts/package-library.py` verifies the checkout revision and rejects modified reference files before packaging. It generates `patches/pd-help.json`, the public manifest, and the embedded asset pack. Native hosts mount that pack; browsers send the same assets to the AudioWorklet. No runtime help download is required. Pure Data BSD notices remain in the distribution.
 
-IDs follow `pd-help-FILENAME`, for example `pd-help-osc~-help.pd`. Browser links follow the existing filename convention: `?example=osc~-help.pd`. Native/MCP clients select the catalog ID through the host `example` command.
+IDs follow `pd-help-FILENAME`, for example `pd-help-osc~-help.pd`. Browser help links use `?help=pd-help-osc~-help.pd`. A unique filename (`?help=osc~-help.pd`) or object name (`?help=osc~`) also works; use the catalog ID if libraries have the same name. Sidebar help selections produce help URLs, while application examples retain `?example=...`. Native/MCP clients select the catalog ID through the host `example` command.
 
 ## External libraries
 
 `ext-cyclone` adds 193 Cyclone help patches; `ext-else` adds 643 ELSE help patches. These remain native runtime features. Existing audit descriptions and upstream bytes are preserved. Listing help does not imply every documented object has been implemented.
 
 ## Verification and limits
+
+The full standalone WASM engine includes the reviewed ELSE/Cyclone selection
+and runtime abstractions, and initializes both vanilla `output~` and ELSE
+`out~` audition volume through their receivers. `node scripts/test-help-engine-audio.mjs`
+checks actual stereo samples from unchanged Vanilla, ELSE and Cyclone help;
+`node scripts/test-help-routes.mjs` checks live AudioWorklet meters and an
+advancing all-library sound-on-load queue. Some help patches intentionally
+require interaction or unsupported objects; catalog presence is not an audio
+pass. Native sound results also do not establish browser/device audibility.
 
 Catalog tests parse all 146 Pure Data references, verify embedded bytes and companion availability, check unique IDs, and assert the shared Help hierarchy. Native checks load oscillator, metro, text, array and slider help patches. Some references need audio input, MIDI hardware, file selection or interaction. The introductory object list also mentions optional externals that this runtime does not implement.
 
@@ -32,8 +41,19 @@ the native shell to check three consecutive bandstop starts and sustained meters
 
 ## Help catalog and metadata
 
-The sidebar **Help** hyperlink replaces the patch/dock area with a searchable,
-responsive help-card catalog. Library chips select Vanilla, ELSE or Cyclone.
+The sidebar **Catalog** hyperlink replaces the patch/dock area with a searchable,
+responsive patch catalog. Filter chips select **Examples**, Vanilla, ELSE or Cyclone.
+**Examples** contains the 17 bundled example patches and supports the same search,
+filters, audition capture and timed **Play results** queue as help patches.
+Example metadata starts untested rather than claiming sound or test results.
+Its URL is `?catalog`; opening or refreshing that URL returns to the catalog.
+**Play results** creates a shareable playlist link containing the filters,
+current help ID, and duration, for example
+`?catalog&help=pd-help-osc~-help.pd&play&duration=5&q=osc&library=Vanilla`.
+Reloading restores the filtered queue and selected patch. Pausing adds a
+`paused` flag so a shared or refreshed paused playlist stays paused.
+The duration control defaults to **5s** and offers 1, 2, 3, 4, 5, 15, 30, 60,
+120 and 300 seconds in both the catalog and playback toolbar.
 Filters select sound behavior and native test status. A card title opens its
 original help patch; **Back to Pd** restores the existing editor without loading
 a different document. Sidebar patch selection also returns to the editor. The
@@ -42,7 +62,7 @@ floating monitor remains available in either view.
 `patches/help-metadata.json` is the app-owned metadata file. It contains stable
 IDs, names, filenames, descriptions, library, source hash, sound behavior,
 evidence, native test scope/status, console message/error counts and diagnostics.
-The existing GPUI Kit grouped combobox remains beside the Help link. Catalog
+The existing GPUI Kit grouped combobox remains beside the Catalog link. Catalog
 search also uses the cached full help-text index; Enter opens the first match.
 
 Sound values are `on_load`, `after_interaction`, `silent` and `unknown`. Nonzero
@@ -173,13 +193,13 @@ not imply those extensions are available in WASM.
 
 Choose a duration in the catalog header and click **Play results** to audition
 the current filtered results in catalog order. Clicking a help card starts at
-that result. The search header becomes a patch toolbar with **Back to Help**,
+that result. The catalog header becomes a patch toolbar with **Back to Catalog**,
 **Previous**, **Next**, **Play/Pause**, duration, position, filename and remaining
 time. The filtered queue is captured when playback starts; unrelated examples
 are not inserted into it. Previous/Next preserve the paused/playing state.
 
-The default duration is 15 seconds per patch; the menu offers 5, 15, 30, 60, 120
-and 300 seconds. Changing duration restarts the current patch's timer. Time starts
+The default duration is 5 seconds per patch; the menu offers 1, 2, 3, 4, 5, 15,
+30, 60, 120 and 300 seconds. Changing duration restarts the current patch's timer. Time starts
 after the patch finishes loading. Pause stops DSP and freezes remaining time;
 Play resumes the loaded patch. At the end of the queue DSP stops, and Play starts
 the queue again from the first result. Load failures pause playback with an error.

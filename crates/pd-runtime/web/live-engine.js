@@ -27,7 +27,8 @@ export class LiveEngine {
     this.companionFiles??=new Map();
     for(const file of files){if(!file.path.startsWith('/pd/')||file.path.split('/').includes('..'))throw new Error('Invalid library asset path');const parent=file.path.slice(0,file.path.lastIndexOf('/'));this.engine.FS.mkdirTree(parent);this.engine.FS.writeFile(file.path,file.bytes);if(file.path.endsWith('.txt')&&file.sha256&&file.bytes.length<=131072)this.companionFiles.set(file.path,{sha256:file.sha256,last:new Uint8Array(file.bytes)});}
     const search=this.engine.cwrap('libpd_add_to_search_path',null,['string']);
-    for(const path of ['/pd/extra','/pd/doc/3.audio.examples','/pd/doc/7.stuff/synth'])search(path);
+    this.searchPaths??=new Set();
+    for(const path of ['/pd/extra','/pd/doc/3.audio.examples','/pd/doc/7.stuff/synth','/pd/runtime-extensions','/pd/runtime-extensions/else','/pd/runtime-extensions/cyclone','/pd/extensions/else/Documentation/Extra-files','/pd/extensions/else/Documentation/Extra-files/audio','/pd/extensions/cyclone/documentation/extra_files'])if(!this.searchPaths.has(path)){search(path);this.searchPaths.add(path);}
   }
   check(result,operation){if(result<0)throw new Error(`${operation} failed (${result})`);return result;}
   validate(doc){

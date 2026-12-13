@@ -7,9 +7,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--sdk', default=str(root / '.tools/emsdk'))
 parser.add_argument('--debug', action='store_true', help='Keep function names and runtime assertions for engine diagnostics')
 parser.add_argument('--else-keyboard', action='store_true', help='Include the reviewed ELSE keyboard GUI and note-state bridge')
+parser.add_argument('--extensions',choices=['none','all'],default='none',help='Include the same reviewed ELSE/Cyclone sources as the native engine')
 parser.add_argument('--output', type=Path, help='Build an isolated engine directory without replacing shared runtime assets')
 parser.add_argument('--disable-threaded-recording','--disable-threaded-streaming',dest='disable_threaded_streaming',action='store_true',help='Reject writesf recording safely in a threadless browser prototype')
 args = parser.parse_args()
+if args.extensions=='all' and args.else_keyboard:parser.error('--else-keyboard is the minimal keyboard build; use --extensions all without it')
 sdk = Path(args.sdk).resolve()
 source = root / 'crates/pd-engine-sys/vendor/pure-data'
 pin = (root / 'crates/pd-engine-sys/src/pure-data-revision.txt').read_text().strip()
@@ -106,6 +108,40 @@ files.append(compat/'stdout.c')
 
 output = args.output.resolve() if args.output else root / 'web/engine'
 output.mkdir(parents=True,exist_ok=True)
+extension_flags=[]
+if args.extensions=='all':
+    # A fresh destination makes Cargo rerun source generation even when CI
+    # restores a build-script cache without our ignored export manifest.
+    manifest_path=compat/f'extension-sources-{os.getpid()}.json'
+    export_env=os.environ.copy();export_env['GPUI_PD_EXPORT_SOURCES']=str(manifest_path)
+    subprocess.run(['cargo','check','--locked','-p','pd-engine-sys','--features','native,ext-else,ext-cyclone'],cwd=root,env=export_env,check=True)
+    exported=json.loads(manifest_path.read_text(encoding='utf-8'))
+    crate=root/'crates/pd-engine-sys';generated=Path(exported['c']['generated'])
+    for name in exported['c']['files']:
+        path=Path(name)
+        if 'else-source' in path.parts and 'Shared' not in path.parts and any('else-source' in f.parts and 'Shared' not in f.parts and f.name==path.name for f in files):continue
+        if any(part in ['else-source','cyclone-source'] for part in path.parts) or str(path).startswith(str(crate/'src/else')) or path==crate/'vendor/else/setup.c' or path==source/'extra/sigmund~/sigmund~.c':files.append(path)
+        elif str(path).startswith(str(crate/'src/cyclone')):files.append(path)
+    files += [Path(name) for name in exported.get('cpp',{}).get('files',[])]
+    includes=[crate/'src/else',crate/'src/cyclone',crate/'vendor/else/Source/Shared',crate/'vendor/cyclone/shared',generated/'plaits-source']
+    includes += [generated/'else-source/Source/Shared',generated/'cyclone-source']
+    extension_flags += ['-I'+str(path) for path in includes]
+    (compat/'plaits-mode.h').write_text('#ifdef __cplusplus\n#define TEST 1\n#endif\n')
+    extension_flags += ['-include',str(compat/'plaits-mode.h'),'-DGPUI_EXT_ELSE','-DGPUI_EXT_CYCLONE','-DCYCLONE_SINGLE_LIBRARY=0','-DSHARED_HIOFFSET=1','-DSHARED_LOWOFFSET=0','-D_USE_MATH_DEFINES','-Wno-incompatible-function-pointer-types']
+    assets=compat/'extension-assets'
+    for library,asset_source in [('else',generated/'else_assets.rs'),('cyclone',crate/'src/lib.rs')]:
+        destination=assets/library;destination.mkdir(parents=True,exist_ok=True)
+        for line in asset_source.read_text(encoding='utf-8').splitlines():
+            if 'include_bytes!' not in line or not line.lstrip().startswith('("'):continue
+            strings=re.findall(r'"(?:\\.|[^"\\])*"',line)
+            name=json.loads(strings[0])
+            if not name.endswith('.pd'):continue
+            if 'concat!' in line:source_path=crate/json.loads(strings[-1]).lstrip('/')
+            else:source_path=Path(json.loads(strings[-1]));source_path=source_path if source_path.is_absolute() else crate/'src'/source_path
+            shutil.copyfile(source_path,destination/name)
+    # The legacy external APIs register callbacks through Pd's erased method
+    # pointers. Preserve native calling semantics across WASM's strict table ABI.
+    extension_flags += ['--embed-file',str(assets)+'@/pd/runtime-extensions','-lc++','-lc++abi','-sEMULATE_FUNCTION_POINTER_CASTS=1','--profiling-funcs']
 if args.else_keyboard:
     import hashlib
     vendor=root/'crates/pd-engine-sys/vendor/else'
@@ -130,7 +166,7 @@ exports += ['gpui_pd_begin','gpui_pd_end','gpui_pd_register','gpui_pd_create','g
             'gpui_pd_array_read','gpui_pd_array_write','gpui_pd_array_config','gpui_pd_object_address']
 exports += ['gpui_pd_view_snapshot','gpui_pd_gop_reset','gpui_pd_gop_snapshot','gpui_pd_gop_values']
 exports += ['gpui_pd_open_at','gpui_pd_music_level','libpd_add_to_search_path']
-command = [sys.executable,str(sdk/'upstream/emscripten/emcc.py'),*[str(f) for f in files],str(root/'crates/pd-engine-sys/src/pd_bridge.c'),str(root/'crates/pd-engine-sys/src/pd_editor.c'),
+command = [sys.executable,str(sdk/'upstream/emscripten/emcc.py'),*[str(f) for f in files],str(root/'crates/pd-engine-sys/src/pd_bridge.c'),str(root/'crates/pd-engine-sys/src/pd_native_helpers.c'),str(root/'crates/pd-engine-sys/src/pd_editor.c'),
     '-I'+str(source/'src'),'-I'+str(source/'extra/stdout'),'-DPD','-DPD_INTERNAL','-DPDINSTANCE','-DUSEAPI_DUMMY','-DHAVE_UNISTD_H',
     '-DHAVE_ALLOCA_H','-DHAVE_ENDIAN_H','-DLIBPD_NO_NUMERIC','-O3','-flto','-Wno-int-conversion',
     '-sMODULARIZE=1','-sEXPORT_ES6=1','-sENVIRONMENT=web,worker','-sFILESYSTEM=1',
@@ -138,16 +174,25 @@ command = [sys.executable,str(sdk/'upstream/emscripten/emcc.py'),*[str(f) for f 
     '-sEXPORTED_FUNCTIONS='+json.dumps(['_'+e for e in exports]),
     '-sINCOMING_MODULE_JS_API='+json.dumps(['instantiateWasm','print','printErr']),
     '-sEXPORTED_RUNTIME_METHODS='+json.dumps(['cwrap','FS','UTF8ToString','HEAPF32','HEAPU8']),'-o',str(output/'pd-engine.js')]
+command += extension_flags
 if args.debug:
     command += ['--profiling-funcs','-sASSERTIONS=1','-sENVIRONMENT=web,worker,node']
 if args.else_keyboard:
     command += ['-DGPUI_EXT_ELSE_KEYBOARD','-I'+str(root/'crates/pd-engine-sys/src/else')]
-subprocess.run(command,env=env,check=True)
+response=output/'engine-build.rsp'
+response.write_text('\n'.join(json.dumps(str(arg)) for arg in command[2:]),encoding='utf-8')
+subprocess.run(command[:2]+['@'+str(response)],env=env,check=True)
 (output/'provenance.json').write_text(json.dumps({'repository':'https://github.com/pure-data/pure-data','revision':revision,'compiler':'Emscripten 7.0.4','optimization':'-O3 -flto','npm':False,'debug':args.debug,'compatibility':['m_obj.c: exact typed-inlet error adapter','g_template.c: void message adapter for saved struct declarations','g_traversal.c: one-argument element destructor','s_loader.c: own cached module names across instances','d_soundfile.c: guard failed streaming-thread startup and cleanup'],'limitations':['Streaming-file playback/recording requires a threaded engine']},indent=2))
 print(f'Built upstream Pd {revision}: {(output/"pd-engine.wasm").stat().st_size:,} bytes')
 if args.else_keyboard:
     info=json.loads((output/'provenance.json').read_text())
     info['extensions']=[{'name':'else/keyboard','source':entry['path'],'sha256':entry['sha256'],'license':entry['license']}]
+    (output/'provenance.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
+if args.extensions=='all':
+    import hashlib
+    info=json.loads((output/'provenance.json').read_text())
+    info['extensions']=[{'name':name,'manifest_sha256':hashlib.sha256((root/f'crates/pd-engine-sys/vendor/{name}/manifest.json').read_bytes()).hexdigest()} for name in ['else','cyclone']]
+    info['extension_sources']='Shared native source adapters; reviewed permissive manifests. No GStreamer.'
     (output/'provenance.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
 if args.disable_threaded_streaming:
     info=json.loads((output/'provenance.json').read_text())

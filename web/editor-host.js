@@ -1,4 +1,6 @@
 import {saveBrowserAudition} from './help-audition.js';
+import {fetchWithProgress} from './download-status.js';
+import {helpRouteUrl,parseHelpRoute} from './startup.js';
 // Browser host for the upstream Pd engine and Rust UI. No package manager,
 // bundler, runtime dependency or third-party Pd WASM bundle is used.
 import {connectMcpBridge,connectMcpFromLocation} from './mcp-bridge.js';
@@ -11,10 +13,33 @@ export class ScriptSchedule {
 }
 const scriptSchedule=new ScriptSchedule();
 let wasm, context, node, pending, busy=false, engineLoaded=false, revision=0;
+let queuedExample=null;
+function drainExample(){
+  if(!busy&&queuedExample){const request=queuedExample;queuedExample=null;void openExample(request.id).then(request.resolve,request.reject);}
+}
 let libraryPromise,libraryMounted=false,currentExample=null,patchDirectory='/patches',suppressSync=false;
 let extraLibraries=[];
 let embeddedLibraries=[];
 let helpLibrary=null;
+let helpReturnExample=null;
+let helpPlaylistRoute=null;
+function updateHelpRoute(visible){
+  if(!globalThis.location||!globalThis.history)return;
+  const url=new URL(location.href);
+  if(visible){
+    helpReturnExample=url.searchParams.get('example')??helpReturnExample;
+    helpPlaylistRoute=null;
+    const route=parseHelpRoute(url.href);
+    history.replaceState(history.state,'',helpRouteUrl(url.href,{catalog:true,filters:route.filters,duration:route.duration}));return;
+  }else{
+    if(!url.searchParams.has('help')&&!url.searchParams.has('catalog'))return;
+    for(const key of ['help','search','catalog','play','paused','duration'])url.searchParams.delete(key);
+    helpPlaylistRoute=null;
+    const example=currentExample?.path.split('/').at(-1)??helpReturnExample;
+    if(example)url.searchParams.set('example',example);
+  }
+  history.replaceState(history.state,'',new URL(url.href.replace(/([?&])help=(?=&|#|$)/,'$1help')));
+}
 let outputGain,outputMuted=false,outputVolume=1,outputLevels={rms:[-100,-100],peak:[-100,-100]};
 export function setEditorMute(muted){outputMuted=muted;if(outputGain)outputGain.gain.value=muted?0:outputVolume;}
 export function setEditorVolume(value){outputVolume=Math.max(0,Math.min(1,value));if(outputGain)outputGain.gain.value=outputMuted?0:outputVolume;}
@@ -53,10 +78,14 @@ async function initAudio(){
   if(context)return;
   context=new AudioContext();resumeAudio();
   try {
+    const info=await fetch(new URL('../build-info.json',import.meta.url),{cache:'no-cache'}).then(r=>r.json()).catch(()=>null);
+    const version=info?.assets?.find(a=>a.file==='web/engine/pd-engine.wasm')?.sha256;
     const url=new URL('./engine/pd-engine.wasm',import.meta.url);
-    const response=await fetch(url);if(!response.ok)throw new Error(`Pd WASM: HTTP ${response.status}`);
-    const wasmModule=await WebAssembly.compile(await response.arrayBuffer());
-    await context.audioWorklet.addModule(new URL('./pd-worklet.js',import.meta.url));
+    if(version)url.searchParams.set('v',version);
+    const response=await fetchWithProgress(url,{label:'Downloading audio engine'});
+    const wasmModule=response.headers?.get('Content-Type')?.split(';')[0]==='application/wasm'?await WebAssembly.compileStreaming(response):await WebAssembly.compile(await response.arrayBuffer());
+    const workletUrl=new URL('./pd-worklet.js',import.meta.url);if(version)workletUrl.searchParams.set('v',version);
+    await context.audioWorklet.addModule(workletUrl);
     const ready=waitFor('ready');
     libraryMounted=false;node=new AudioWorkletNode(context,'upstream-pure-data',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{wasmModule}});
     node.port.onmessage=({data})=>{
@@ -92,7 +121,7 @@ async function musicLibrary(){
   if(!libraryPromise)libraryPromise=(async()=>{
     const base=new URL('../library/',import.meta.url);
     const response=await fetch(new URL('manifest.json',base));if(!response.ok)throw new Error('Music library manifest is unavailable');
-    const manifest=await response.json();const assets=await fetch(new URL('assets.bin',base));if(!assets.ok)throw new Error('Music library assets are unavailable');
+    const manifest=await response.json();const totalBytes=manifest.files.reduce((end,file)=>Math.max(end,file.offset+file.length),0);const assets=await fetchWithProgress(new URL('assets.bin',base),{label:'Loading bundled examples',totalBytes});
     const bytes=new Uint8Array(await assets.arrayBuffer());
     const files=manifest.files.map(file=>({...file,bytes:bytes.subarray(file.offset,file.offset+file.length)}));
     for(const base of extraLibraries){
@@ -115,7 +144,10 @@ function playExample(document){
   for(const message of startupMessages(currentExample,document))post(message);
 }
 async function openExample(id){
-  if(busy){log('A patch is loading; please wait.');return;}busy=true;
+  // Startup/audio initialization can still be in flight when a deep link or
+  // selection arrives. Retain the latest selection instead of discarding it.
+  if(busy)return new Promise((resolve,reject)=>{queuedExample?.resolve();queuedExample={id,resolve,reject};});
+  busy=true;
   dspRequested=true;
   try{
     log('Loading Pd example…');await initAudio();await context.suspend();
@@ -139,12 +171,16 @@ async function openExample(id){
     }finally{suppressSync=false;}
     await loadPatch(document);playExample(document);resumeAudio();
     if(globalThis.location&&globalThis.history){
-      const url=new URL(location.href);url.searchParams.set('example',example.path.split('/').at(-1));
+      const isHelp=(example.category??'').startsWith('Help');
+      let url;
+      if(helpPlaylistRoute&&(helpPlaylistRoute.help===example.id||[example.id,example.path.split('/').at(-1)].includes(helpPlaylistRoute.example)))url=helpRouteUrl(location.href,helpPlaylistRoute);
+      else if(isHelp){helpPlaylistRoute=null;url=helpRouteUrl(location.href,{help:example.id});}
+      else{helpPlaylistRoute=null;url=helpRouteUrl(location.href,{});url.searchParams.set('example',example.path.split('/').at(-1));}
       history.replaceState(history.state,'',url);
     }
     log(`${example.title} — ${example.description}`);
     log(example.source??(library.manifest.repository?`Source: ${library.manifest.repository}/blob/${library.manifest.revision}/${example.path}`:'Host-provided Pd example'));
-  }catch(error){log(`Music example: ${error.message??error}`);}finally{busy=false;suppressSync=false;}
+  }catch(error){log(`Music example: ${error.message??error}`);}finally{busy=false;suppressSync=false;drainExample();}
 }
 // Embedded app startup can race the initial editor document's audio setup.
 // Explicit callers can await it rather than dropping their example request.
@@ -187,6 +223,11 @@ for(const [eventName,phase]of [['pointerdown',0],['pointermove',1],['pointerup',
 globalThis.pdHost={
   levels:readEditorLevels,mute:setEditorMute,volume:setEditorVolume,
   dispatch(command,argument){
+    if(command==='help-catalog-view'){updateHelpRoute(argument==='true');return;}
+    if(command==='help-playlist-route'){
+      helpPlaylistRoute={...JSON.parse(argument),catalog:true,play:true};
+      if(globalThis.location&&globalThis.history)history.replaceState(history.state,'',helpRouteUrl(location.href,helpPlaylistRoute));return;
+    }
     if(command==='help-audition-begin'){const value=JSON.parse(argument);post({type:'help-capture-begin',seconds:value.seconds});return;}
     if(command==='help-audition-save'){const report=JSON.parse(argument);if(node&&engineLoaded)post({type:'help-capture-finish',report});else void saveBrowserAudition(report,null);return;}
     if(command==='test-assets'){const bundle=JSON.parse(argument);embeddedLibraries=embeddedLibraries.filter(library=>!library.manifest.examples.some(example=>example.id==='test-gop-arrays'));embeddedLibraries.push({manifest:bundle.manifest,bytes:Uint8Array.from(bundle.bytes)});libraryPromise=null;libraryMounted=false;return;}
@@ -199,7 +240,11 @@ globalThis.pdHost={
     }
     if(command==='view-adopt'){post({type:'view-adopt',document:JSON.parse(argument)});return;}
     if(command==='sync'){post({type:'sync',document:JSON.parse(argument),revision:++revision});return;}
-    if(command==='stop')scriptSchedule.cancel();
+    if(command==='stop'){
+      scriptSchedule.cancel();dspRequested=false;
+      if(context)void context.suspend().then(()=>{wasm?.editor_command('meters-reset','');log('DSP off');});
+      return;
+    }
     if(command==='script'){
       const run=scriptSchedule.cancel();
       const guarded=`if (!globalThis.pd.scriptRunActive(${run})) throw new Error("Script cancelled");\n${argument}`;
@@ -220,16 +265,15 @@ globalThis.pdHost={
     (async()=>{try{
       if(command==='resume'){dspRequested=true;await initAudio();resumeAudio();}
       else if(command==='start'){dspRequested=true;const document=JSON.parse(argument);await initAudio();if(!engineLoaded)await loadPatch(document);else post({type:'sync',document,revision:++revision});resumeAudio();}
-      else if(command==='stop'){dspRequested=false;if(context)await context.suspend();wasm.editor_command('meters-reset','');log('DSP off');}
       else throw new Error(`Unknown host command: ${command}`);
-    }catch(e){log(`Audio error: ${e.message??e}`);}finally{busy=false;}})();
+    }catch(e){log(`Audio error: ${e.message??e}`);}finally{busy=false;drainExample();}})();
   }
 };
 export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=true}={}) {
   wasm=api;
   mcpAllowed=mcpEnabled;
   mcpBridge?.disconnect();mcpBridge=mcpAllowed?connectMcpFromLocation(mcpCommand):null;
-  initialExample=globalThis.location?new URL(location.href).searchParams.get('example'):null;
+  initialExample=globalThis.location&&!['help','catalog'].some(key=>new URL(location.href).searchParams.has(key))?new URL(location.href).searchParams.get('example'):null;
   // Browsers may suspend automatic startup until the first user gesture.
   for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});
   extraLibraries=libraries.map(base=>new URL(base,document.baseURI));

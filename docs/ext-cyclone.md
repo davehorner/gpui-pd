@@ -4,6 +4,12 @@
 `gpui-pd`, `pd-runtime`, and `pd-engine-sys`. It can be enabled together with
 `ext-else`; default builds remain vanilla Pd.
 
+The standalone browser build uses `scripts/build-engine.py --extensions all`,
+sharing the reviewed native source adapters and companion abstractions. Browser
+audition tests render Vanilla oscillator, ELSE sine and Cyclone cycle help and
+check real AudioWorklet meter signal. This does not imply that every documented
+class, bare alias or interactive example is supported.
+
 ```powershell
 cargo build --features shell-bindings,ext-else,ext-cyclone --bin gpui-pd-shell
 cargo test -p pd-runtime --features native,ext-else,ext-cyclone --test cyclone --test ext_else

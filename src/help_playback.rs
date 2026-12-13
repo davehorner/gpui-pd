@@ -9,7 +9,7 @@ pub(crate) struct Playback {
     pub elapsed:Duration, clock:Option<Instant>, pub error:Option<String>,
 }
 impl Default for Playback {
-    fn default()->Self{Self{items:vec![],index:0,seconds:15,active:false,playing:false,loading:false,completed:false,elapsed:Duration::ZERO,clock:None,error:None}}
+    fn default()->Self{Self{items:vec![],index:0,seconds:5,active:false,playing:false,loading:false,completed:false,elapsed:Duration::ZERO,clock:None,error:None}}
 }
 impl Playback {
     pub fn open(&mut self,items:Vec<Item>,id:&str)->Result<(),String>{

@@ -14,5 +14,16 @@
   ],
   "limitations": [
     "Streaming-file playback/recording requires a threaded engine"
-  ]
+  ],
+  "extensions": [
+    {
+      "name": "else",
+      "manifest_sha256": "12a25274cb631541b6d690727e6123412e64460d907efc99a09393d905cdc3e7"
+    },
+    {
+      "name": "cyclone",
+      "manifest_sha256": "578ec0d99bb2a8ac5ed0be76942aa8d13ca21812ebfa2586266db0824764be68"
+    }
+  ],
+  "extension_sources": "Shared native source adapters; reviewed permissive manifests. No GStreamer."
 }

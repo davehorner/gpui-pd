@@ -1,9 +1,13 @@
 """Precompress static files and record exact deployed WASM provenance."""
 from pathlib import Path
-import gzip, hashlib, json
+import gzip, hashlib, json, re
 
 root=Path(__file__).resolve().parent.parent
 dist=root/'dist'
+engine_script=dist/'web/engine/pd-engine.js'
+worklet=dist/'web/pd-worklet.js'
+version=hashlib.sha256(engine_script.read_bytes()).hexdigest()[:16]
+worklet.write_text(re.sub(r"from './engine/pd-engine\.js(?:\?[^']*)?'",f"from './engine/pd-engine.js?v={version}'",worklet.read_text(encoding='utf-8')),encoding='utf-8')
 assets=[]
 for path in sorted([*(dist/'web').rglob('*'),dist/'library/assets.bin',dist/'library/manifest.json']):
     if path.suffix not in ('.js','.wasm','.bin','.json'):

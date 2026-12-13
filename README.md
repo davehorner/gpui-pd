@@ -401,7 +401,7 @@ Unsupported document records are rejected before replacing the document. The par
 
 ## Upstream and notices
 
-`engine/pure-data-revision.txt` pins `pure-data/pure-data` to `35d40769d4d6130c017c6fddc93ed74c8dabf0f6`. `scripts/build-engine.py` reads its own `libpd/Makefile` source lists and builds the embedding API already included in upstream. It does not use Plugdata's fork, a separate libpd source tree, or another project's WASM binary. The upstream checkout is unchanged. At build time, a generated copy of `m_obj.c` registers upstream's existing `_inlet_wrong` adapter for three typed-inlet error handlers; this fixes their function signatures for WebAssembly without adding global function-pointer emulation. The adapter and debug/release mode are recorded in engine provenance. `build-engine.py --debug` retains function names and runtime assertions for diagnostics; normal builds remain optimized.
+`engine/pure-data-revision.txt` pins `pure-data/pure-data` to `35d40769d4d6130c017c6fddc93ed74c8dabf0f6`. `scripts/build-engine.py` reads its own `libpd/Makefile` source lists and builds the embedding API already included in upstream. It does not use Plugdata's fork, a separate libpd source tree, or another project's WASM binary. The upstream checkout is unchanged. At build time, a generated copy of `m_obj.c` registers upstream's existing `_inlet_wrong` adapter for three typed-inlet error handlers; this fixes their function signatures for WebAssembly without requiring callback emulation for the vanilla engine. The full external engine enables callback-cast compatibility for legacy ELSE/Cyclone registrations, preserving native calling semantics under WASM's strict function-table signatures. The adapter and debug/release mode are recorded in engine provenance. `build-engine.py --debug` retains function names and runtime assertions for diagnostics; normal builds remain optimized.
 
 `Cargo.lock` pins Rust dependencies. BSD, Apache and font notices ship in `public/licenses/`. The upstream help-patch fixtures retain their BSD attribution in `tests/fixtures/NOTICE.txt`. Review the complete dependency inventory before public distribution.
 
@@ -411,6 +411,8 @@ The engine's OOURA FFT attribution is retained separately in
 The standalone editor offers **Window > Floating VU monitor** with stereo RMS/peak meters, peak hold, a draggable header, mute, and volume adjustment by dragging either meter bar. Custom native editor hosts can provide `EditorHost::output_levels`, `mute_output`, and `volume_output` to connect the monitor to their output.
 
 Open an example directly with `?example=1.poly.synth.pd` (or `?pd&example=1.poly.synth.pd` in Visible Dave). Examples start in run mode with DSP requested; browsers may require a first click to unlock audio. Runtime graph-on-parent controls operate the real abstraction instances, including preset Store/Recall and output controls. Browser preset text changes are retained in local storage. The console dock starts closed and can be opened from Window > Pd Window.
+
+Open the Help catalog with `?catalog`, or a help patch with `?help=pd-help-osc~-help.pd` (unique help filenames and object names also work). **Play results** shares the filtered playlist and duration in the URL. Auditions default to **5s**, with 1–4 second options alongside the longer durations. See the [Help catalog guide](docs/help-library.md).
 
 **Tests > GOP controls & embedded arrays** loads the embedded silent regression patch and its companion abstraction. It exercises ordinary GOP controls, live abstraction navigation, local arrays, and mouse/touch array editing.
 
@@ -426,7 +428,10 @@ Native tutorial hosts can opt into [permissive ELSE extension support](docs/ext-
 `ext-cyclone` enables the 50-class Cyclone selection and upstream DSP-toggle abstraction. Both are opt-in
 and may be combined; neither changes default vanilla builds. Use explicit
 `cyclone/` names to avoid collisions. The current external-library integration
-is native; the separate WASM engine is not yet extended.
+is shared by native and the full browser engine. The standalone browser build
+uses `scripts/build-engine.py --extensions all`, including the same reviewed
+ELSE/Cyclone source adapters and runtime abstractions. The minimal engine build
+without that option remains vanilla. GStreamer is not included in WASM.
 
 The sidebar groups reference patches under **Help > Pure Data, Cyclone, ELSE**.
 Pure Data includes 146 pinned reference patches and seven companion text files

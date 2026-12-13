@@ -296,6 +296,8 @@ fn pd_menus(state: (bool, bool, bool, bool, bool)) -> Vec<OwnedMenu> {
 }
 
 pub struct Workspace {
+    focus:FocusHandle,
+    rendered_help_catalog_open:bool,
     monitor:Entity<crate::monitor::VuMonitor>,
     monitor_visible:bool,
     menu_visible:bool,
@@ -374,6 +376,18 @@ impl Workspace {
         self.finish_help_audition("back",cx);
         if self.help_playback.active||self.help_pending.is_some(){self.editor.update(cx,|e,cx|e.host("stop",cx));}
         self.help_playback.back(web_time::Instant::now());self.help_catalog_open=true;cx.notify();
+        #[cfg(target_family="wasm")]
+        let _=self.editor.read(cx).host_bridge.dispatch("help-catalog-view","true");
+    }
+    fn publish_help_playlist(&self,cx:&App){
+        #[cfg(target_family="wasm")]
+        if self.help_playback.active{
+            let item=self.help_playback.current();
+            let example=item.and_then(|item|self.examples.iter().find(|e|e.id==item.id)).filter(|e|!e.id.starts_with("pd-help-")&&!e.id.starts_with("else-help-")&&!e.id.starts_with("cyclone-help-"));
+            let _=self.editor.read(cx).host_bridge.dispatch("help-playlist-route",&serde_json::json!({"help":if example.is_none(){item.map(|i|&i.id)}else{None},"example":example.map(|e|e.path.rsplit('/').next().unwrap_or(&e.path)),"duration":self.help_playback.seconds,"paused":!self.help_playback.playing,"filters":self.help_catalog.read(cx).route_filters()}).to_string());
+        }
+        #[cfg(not(target_family="wasm"))]
+        let _=cx;
     }
     fn collect_help_results(&mut self,cx:&mut Context<Self>){
         for result in self.editor.read(cx).host_bridge.take_help_results(){self.help_catalog.update(cx,|catalog,cx|catalog.apply_result(&result,cx));self.last_help_result=Some(crate::help_audition::summary(&result));}
@@ -398,6 +412,7 @@ impl Workspace {
         if let Err(error)=self.editor.read(cx).host_bridge.dispatch("help-audition-begin",&serde_json::json!({"id":id,"seconds":self.help_playback.seconds}).to_string()){if let Some(report)=self.help_audition.as_mut(){report["capture_error"]=serde_json::json!(error);}}
         let generation=self.editor.read(cx).console_generation;
         self.help_pending=Some((id.clone(),generation,web_time::Instant::now(),false));
+        self.publish_help_playlist(cx);
         if let Err(error)=self.editor.read(cx).host_bridge.dispatch("example",&id){self.help_pending=None;self.help_playback.pause(web_time::Instant::now());self.help_playback.loading=false;self.help_playback.error=Some(error.clone());self.finish_help_audition("load_error",cx);return Err(error);}
         self.help_catalog_open=false;cx.notify();Ok(())
     }
@@ -410,13 +425,13 @@ impl Workspace {
         self.finish_help_audition("skipped",cx);
         if !self.help_playback.step(delta){return Err("End of filtered results".into());}self.help_load(cx)
     }
-    fn help_duration(&mut self,seconds:u64,cx:&mut Context<Self>)->Result<(),String>{self.help_playback.duration(seconds,web_time::Instant::now())?;self.help_catalog.update(cx,|catalog,cx|catalog.set_duration(seconds,cx));cx.notify();Ok(())}
+    fn help_duration(&mut self,seconds:u64,cx:&mut Context<Self>)->Result<(),String>{self.help_playback.duration(seconds,web_time::Instant::now())?;self.help_catalog.update(cx,|catalog,cx|catalog.set_duration(seconds,cx));self.publish_help_playlist(cx);cx.notify();Ok(())}
     fn help_toggle(&mut self,cx:&mut Context<Self>)->Result<(),String>{
         let now=web_time::Instant::now();
         if self.help_playback.playing{self.help_playback.pause(now);self.editor.update(cx,|e,cx|e.host("stop",cx));}
         else if self.help_playback.completed{self.help_playback.index=0;self.help_playback.play(now);self.help_playback.begin_load();self.help_load(cx)?;}
         else {self.help_playback.play(now);if !self.help_playback.loading{self.editor.update(cx,|e,cx|e.host("start",cx));}}
-        cx.notify();Ok(())
+        self.publish_help_playlist(cx);cx.notify();Ok(())
     }
     fn help_tick(&mut self,cx:&mut Context<Self>){
         self.collect_help_results(cx);
@@ -449,7 +464,7 @@ impl Workspace {
             "random"=>{let items=self.help_catalog.read(cx).filtered_items();if items.is_empty(){return Err("No filtered results".into());}let value=web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap_or_default().as_nanos() as usize;let id=items[value%items.len()].id.clone();self.help_open(&id,cx)?;},
             "open"=>self.help_open(value["id"].as_str().ok_or("Expected help id")?,cx)?,
             "next"=>self.help_step(1,cx)?,"previous"=>self.help_step(-1,cx)?,
-            "play"=>{if !self.help_playback.active{let first=self.help_catalog.read(cx).filtered_items().first().cloned().ok_or("No filtered results")?;self.help_open(&first.id,cx)?;}else if !self.help_playback.playing{self.help_toggle(cx)?;}},
+            "play"=>{if !self.help_playback.active{let first=self.help_catalog.read(cx).filtered_items().first().cloned().ok_or("No filtered results")?;self.help_open(value["id"].as_str().unwrap_or(&first.id),cx)?;}else if !self.help_playback.playing{self.help_toggle(cx)?;}},
             "pause"=>{if self.help_playback.playing{self.help_toggle(cx)?;}},
             "duration"=>self.help_duration(value["seconds"].as_u64().ok_or("Expected duration in seconds")?,cx)?,
             "scroll"=>self.help_catalog.update(cx,|catalog,cx|catalog.scroll_to(value["y"].as_f64().ok_or("Expected scroll position")? as f32,cx))?,
@@ -465,12 +480,12 @@ impl Workspace {
         let remaining=p.seconds.saturating_sub(p.elapsed.as_secs());
         div().v_flex().flex_shrink_0().gap_1().p_2().border_b_1().border_color(cx.theme().border)
             .child(div().h_flex().flex_wrap().items_center().gap_2()
-                .child(Button::new("help-player-back").label("Back to Help").small().on_click(cx.listener(|w,_,_,cx|w.help_back(cx))))
+                .child(Button::new("help-player-back").label("Back to Catalog").small().on_click(cx.listener(|w,_,_,cx|w.help_back(cx))))
                 .child(Button::new("help-player-prev").label("Previous").small().disabled(p.index==0).on_click(cx.listener(|w,_,_,cx|{let _=w.help_step(-1,cx);})))
                 .child(Button::new("help-player-next").label("Next").small().disabled(p.index+1>=p.items.len()).on_click(cx.listener(|w,_,_,cx|{let _=w.help_step(1,cx);})))
                 .child(Button::new("help-player-play").label(if p.playing{"Pause"}else{"Play"}).small().on_click(cx.listener(|w,_,_,cx|{let _=w.help_toggle(cx);})))
-                .child(Button::new("help-player-duration").label(format!("Duration: {seconds}s ▾")).small().dropdown_menu(move|mut menu,_,_|{
-                    for value in [5u64,15,30,60,120,300]{let target=target.clone();menu=menu.item(PopupMenuItem::new(format!("{value} seconds")).checked(seconds==value).on_click(move|_,_,cx|{let _=target.update(cx,|w,cx|{let _=w.help_duration(value,cx);});}));}menu
+                .child(Button::new("help-player-duration").label(format!("{seconds}s ▾")).small().dropdown_menu(move|mut menu,_,_|{
+                    for value in [1u64,2,3,4,5,15,30,60,120,300]{let target=target.clone();menu=menu.item(PopupMenuItem::new(format!("{value} seconds")).checked(seconds==value).on_click(move|_,_,cx|{let _=target.update(cx,|w,cx|{let _=w.help_duration(value,cx);});}));}menu
                 }))
                 .child(div().text_xs().child(if p.loading{"Loading…".into()}else if p.completed{"Finished".into()}else{format!("{}:{:02} remaining",remaining/60,remaining%60)})))
             .child(div().text_sm().child(format!("{} / {} · {}",p.index+1,p.items.len(),title)))
@@ -488,13 +503,16 @@ impl Workspace {
         examples.extend(crate::library::help_examples().into_iter().filter(|example|ids.insert(example.id.clone())));
         crate::control::register(&editor,&examples,cx.entity().downgrade());
         let help_groups=crate::help_search::groups(&examples);
-        let help_catalog=cx.new(|cx|crate::help_catalog::HelpCatalog::new(&help_groups,window,cx));
+        let help_catalog=cx.new(|cx|crate::help_catalog::HelpCatalog::new(&help_groups,&examples,window,cx));
         cx.subscribe(&help_catalog,|workspace,_,event,cx|{
             let result=match event{
                 crate::help_catalog::Event::Open(id)=>workspace.help_open(id,cx),
                 crate::help_catalog::Event::Duration(seconds)=>workspace.help_duration(*seconds,cx),
                 crate::help_catalog::Event::Play=>workspace.help_command("{\"action\":\"play\"}",cx).map(|_|()),
-                crate::help_catalog::Event::Back=>{workspace.help_catalog_open=false;Ok(())},
+                crate::help_catalog::Event::Back=>{workspace.help_catalog_open=false;
+                    #[cfg(target_family="wasm")]
+                    let _=workspace.editor.read(cx).host_bridge.dispatch("help-catalog-view","false");
+                    Ok(())},
             };
             if let Err(error)=result{workspace.editor.update(cx,|editor,cx|{editor.logs.push(error);cx.notify();});}cx.notify();
         }).detach();
@@ -579,6 +597,7 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
             }
         });
         Self {
+            focus:cx.focus_handle(),rendered_help_catalog_open:false,
             monitor,monitor_visible:false,
             menu_visible:true,menu_extensions:Vec::new(),
             editor,
@@ -596,6 +615,12 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
 }
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Menus dispatch through the previously focused view. Switching Help
+        // removes that view, so keep their action context in the workspace.
+        if self.rendered_help_catalog_open!=self.help_catalog_open{
+            self.focus.focus(window,cx);
+            self.rendered_help_catalog_open=self.help_catalog_open;
+        }
         let editor = self.editor.clone();
         let workspace=cx.entity().downgrade();
         let sections=crate::library::catalog_tree(&self.examples);
@@ -604,6 +629,7 @@ impl Render for Workspace {
         let (position,width)=self.monitor.read(cx).geometry(window.viewport_size());
         *crate::MONITOR_REGION.lock().unwrap()=self.monitor_visible.then_some([position[0],position[1],width,112.]);
         div()
+            .track_focus(&self.focus)
             .relative()
             .on_mouse_move(cx.listener(|this,event:&MouseMoveEvent,window,cx|{if this.monitor.read(cx).dragging(){this.monitor.update(cx,|monitor,cx|monitor.drag_to(event.position,window.viewport_size(),cx));}}))
             .on_mouse_up(MouseButton::Left,cx.listener(|this,event:&MouseUpEvent,window,cx|{this.monitor.update(cx,|monitor,cx|{if monitor.dragging(){monitor.drag_to(event.position,window.viewport_size(),cx);}monitor.end_drag();});cx.notify();}))
@@ -635,14 +661,14 @@ impl Render for Workspace {
                                 .w(px(220.))
                                 .header(
                                     SidebarHeader::new()
-                                        .child(div().h_flex().w_full().justify_between().gap_2().child(div().text_size(px(12.)).font_bold().child(sidebar_title.clone())).child(Button::new("toggle-sidebar").label("Sidebar").small().on_click(cx.listener(|this,_,_,cx|{this.collapsed=!this.collapsed;cx.notify();})))),
+                                        .child(div().h_flex().w_full().justify_between().gap_2().child(div().text_size(px(12.)).font_bold().child(sidebar_title.clone())).child(Button::new("toggle-sidebar").label("Sidebar").small().on_click(cx.listener(|this,_,window,cx|{this.focus.focus(window,cx);this.collapsed=!this.collapsed;cx.notify();})))),
                                 )
                                 .children(sections.into_iter().map(|section|{
                                     let is_help=section.name=="Help";
                                     let mut group=SidebarGroup::new(if is_help||section.name==sidebar_title{String::new()}else{section.name}).child(SidebarMenu::new().children(
                                         catalog_items(&section.entries,&self.examples,&editor,self.editor.read(cx).sample_id.as_deref(),&workspace)
                                     ));
-                                    if is_help{let search=self.help_search.clone();let workspace=workspace.clone();group=group.suffix(move|window,_|{let workspace=workspace.clone();div().h_flex().w_full().justify_between().gap_2().child(link::Link::new("help-catalog-link").child("Help").on_click(move|_,_,cx|{let _=workspace.update(cx,|workspace,cx|{workspace.help_back(cx);});})).child(combobox::Combobox::new(&search).small().w(px(138.)).placeholder("Search help...").search_placeholder("Search all help...").highlight_matches(true).menu_width(px((f32::from(window.viewport_size().width)-24.).min(420.))))});}
+                                    if is_help{let search=self.help_search.clone();let workspace=workspace.clone();group=group.suffix(move|window,_|{let workspace=workspace.clone();div().h_flex().w_full().justify_between().gap_2().child(link::Link::new("help-catalog-link").child("Catalog").on_click(move|_,_,cx|{let _=workspace.update(cx,|workspace,cx|{workspace.help_back(cx);});})).child(combobox::Combobox::new(&search).small().w(px(138.)).placeholder("Search catalog...").search_placeholder("Search catalog...").highlight_matches(true).menu_width(px((f32::from(window.viewport_size().width)-24.).min(420.))))});}
                                     group
                                 }))
                                 .child(SidebarGroup::new("").child(

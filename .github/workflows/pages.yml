@@ -65,6 +65,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Full-help native editor regression failed' }
       - name: Test the real Pd WASM engine and embedded editor host
         run: |
+          node --test scripts/test-startup.mjs scripts/test-download-status.mjs
+          if ($LASTEXITCODE) { throw 'Workspace readiness regression failed' }
           node scripts/test-help-library.mjs
           if ($LASTEXITCODE) { throw 'Runtime help loader regression failed' }
           node scripts/test-engine.mjs
@@ -73,6 +75,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Editor waveform regression failed' }
           node scripts/test-gop-engine.mjs
           if ($LASTEXITCODE) { throw 'GOP controls, abstraction views, and arrays regression failed' }
+          node scripts/test-cyclone-header.mjs
+          if ($LASTEXITCODE) { throw 'Cyclone companion-header regression failed' }
+          node scripts/test-help-engine-audio.mjs
+          if ($LASTEXITCODE) { throw 'Vanilla/ELSE/Cyclone help audio regression failed' }
           node scripts/test-script-schedule.mjs
           if ($LASTEXITCODE) { throw 'JavaScript cancellation regression failed' }
           node scripts/test-console-example.mjs

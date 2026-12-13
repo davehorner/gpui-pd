@@ -5,7 +5,7 @@ try {
     python scripts/package-library.py
     if ($LASTEXITCODE -ne 0) { throw 'Music library packaging failed' }
     if (!$SkipEngine) {
-        python scripts/build-engine.py
+        python scripts/build-engine.py --extensions all
         if ($LASTEXITCODE -ne 0) { throw 'Upstream Pd engine build failed' }
     }
     $mode = 'release'
@@ -36,7 +36,7 @@ try {
     New-Item -ItemType Directory -Force dist/web,dist/licenses | Out-Null
     Copy-Item -LiteralPath index.html -Destination dist/index.html
     (Get-Item -LiteralPath dist/index.html).LastWriteTime = Get-Date
-    Copy-Item -LiteralPath web/main.js,web/editor-host.js,web/canvas-pan.js,web/help-library.js,web/mcp-bridge.js,web/help-audition.js,web/pd-worklet.js,web/music-library.js -Destination dist/web
+    Copy-Item -LiteralPath web/main.js,web/startup.js,web/download-status.js,web/editor-host.js,web/canvas-pan.js,web/help-library.js,web/mcp-bridge.js,web/help-audition.js,web/pd-worklet.js,web/music-library.js -Destination dist/web
     Copy-Item -LiteralPath crates/pd-runtime/web/live-engine.js -Destination dist/web/live-engine.js
     Copy-Item -LiteralPath web/wasm,web/engine -Destination dist/web -Recurse
     Copy-Item -LiteralPath public/licenses -Destination dist -Recurse -Force

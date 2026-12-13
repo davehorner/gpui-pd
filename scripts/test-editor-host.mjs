@@ -43,6 +43,14 @@ test('embedded host leaves application ownership to its caller and stops hidden 
 
     assert.equal(new TextDecoder().decode(processor.assetFiles.find(f=>f.path==='/pd/preset1.txt').bytes),'amp-in 19;');
     const linked=new URL(location.href);assert.equal(linked.searchParams.get('example'),'1.poly.synth.pd');assert.equal(linked.searchParams.get('keep'),'1');assert.equal(linked.hash,'#pairing-fragment');
+    pdHost.dispatch('help-catalog-view','true');
+    const helpUrl=new URL(location.href);
+    assert(helpUrl.searchParams.has('catalog'));assert(!helpUrl.searchParams.has('example'));
+    assert(!location.href.includes('catalog='),'Use the shareable ?catalog flag');
+    assert.equal(helpUrl.searchParams.get('keep'),'1');assert.equal(helpUrl.hash,'#pairing-fragment');
+    pdHost.dispatch('help-catalog-view','false');
+    assert.equal(new URL(location.href).searchParams.get('example'),'1.poly.synth.pd');
+    assert(!new URL(location.href).searchParams.has('help'));
     assert.ok(events.some(e=>e[0]==='sample-info'));
     processor.port.onmessage({data:{type:'gop',views:[]}});
     await until(()=>events.some(e=>e[0]==='gop-feedback'));
@@ -79,6 +87,10 @@ test('embedded host leaves application ownership to its caller and stops hidden 
     assert.ok(processor.assetFiles.some(f=>f.path==='/pd/doc/cached-help.pd'));
     assert.ok(processor.assetFiles.some(f=>f.path==='/pd/preset1.txt'),'Host companions survive mounting a help pack');
     globalThis.fetch=onlineFetch;
+    await Promise.all([host.openEditorExample('1.poly.synth.pd'),host.openEditorExample('cached-help')]);
+    assert.equal(JSON.parse(events.filter(e=>e[0]==='sample-info').at(-1)[1]).id,'cached-help','A selection arriving while loading must load afterward');
+    const loading=host.openEditorExample('1.poly.synth.pd');pdHost.dispatch('stop','');await loading;
+    assert.equal(context.state,'suspended','Stop while loading must not be discarded or resume audio afterward');
     host.setEditorActive(false);await until(()=>context.state==='suspended');
     globalThis.setInterval=()=>0;
     host.attachEditor({editor_command:()=>''},{mcpEnabled:false});

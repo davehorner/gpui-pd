@@ -49,6 +49,17 @@ pub(crate) fn set_host_metadata(source:&str)->Result<(),String>{
 }
 pub(crate) fn host_search()->BTreeMap<String,String>{HOST_METADATA.with(|slot|slot.borrow().as_ref().map(|file|file.search.clone()).unwrap_or_default())}
 struct Record { metadata:Metadata, search:crate::help_search::HelpItem }
+fn example_metadata(example:&crate::library::Example)->Metadata{
+    let interaction=serde_json::json!({"status":"not_tested","controls_exercised":0,"steps_executed":0});
+    serde_json::from_value(serde_json::json!({
+        "id":example.id,"name":example.title,"filename":example.path.rsplit('/').next().unwrap_or(&example.path),
+        "library":"Examples","description":example.description,"source_sha256":null,
+        "sound_behavior":"unknown","sound_evidence":"Not auditioned in this catalog yet.",
+        "native_test":{"status":"not_tested","scope":"No catalog audition recorded.","console_message_count":null,"console_error_count":null,"diagnostics":[]},
+        "file_dependencies":null,"inventory":null,
+        "interaction_tests":{"native":interaction,"android":interaction,"wasm":interaction}
+    })).expect("Valid example catalog metadata")
+}
 pub(crate) enum Event { Open(String), Play, Duration(u64), Back }
 pub(crate) struct HelpCatalog {
     results_scroll:ScrollHandle, duration:u64, sync_query:bool, records:Vec<Record>, input:Entity<InputState>, query:String,
@@ -58,13 +69,16 @@ impl EventEmitter<Event> for HelpCatalog {}
 fn sound_label(value:&str)->&str {match value {"on_load"=>"Sound on load","after_interaction"=>"Sound after interaction","silent"=>"Silent / control","no_sound_observed"=>"No sound observed","unknown"=>"Sound unknown",_=>value}}
 fn status_label(value:&str)->&str {match value {"pass"=>"Pass","ok"=>"OK — load checked","fail"=>"Fail","not_tested"=>"Not tested",_=>value}}
 impl HelpCatalog {
-    pub(crate) fn new(groups:&[SearchableGroup<crate::help_search::HelpItem>],window:&mut Window,cx:&mut Context<Self>)->Self {
+    pub(crate) fn new(groups:&[SearchableGroup<crate::help_search::HelpItem>],examples:&[crate::library::Example],window:&mut Window,cx:&mut Context<Self>)->Self {
         let file:File=HOST_METADATA.with(|slot|slot.borrow().clone()).unwrap_or_else(||File{schema_version:1,entries:vec![],search:BTreeMap::new()});
         assert_eq!(file.schema_version,1);
         let mut metadata:BTreeMap<_,_>=file.entries.into_iter().map(|entry|(entry.id.clone(),entry)).collect();
+        for example in examples.iter().filter(|e|!e.id.starts_with("pd-help-")&&!e.id.starts_with("else-help-")&&!e.id.starts_with("cyclone-help-")){
+            metadata.entry(example.id.clone()).or_insert_with(||example_metadata(example));
+        }
         let mut records=groups.iter().flat_map(|group|&group.items).filter_map(|item|metadata.remove(item.value()).map(|metadata|Record{metadata,search:item.clone()})).collect::<Vec<_>>();
         records.sort_by(|a,b|a.metadata.name.to_lowercase().cmp(&b.metadata.name.to_lowercase()).then_with(||a.metadata.library.cmp(&b.metadata.library)));
-        let input=cx.new(|cx|InputState::new(window,cx).placeholder("Search objects — try osc, filter, reverb…"));
+        let input=cx.new(|cx|InputState::new(window,cx).placeholder("Search patches — try osc, filter, reverb…"));
         cx.subscribe(&input,|page,input,event,cx|{
             match event {
                 InputEvent::Change=>{page.query=input.read(cx).value().to_string();cx.notify();}
@@ -72,7 +86,7 @@ impl HelpCatalog {
                 _=>{}
             }
         }).detach();
-        Self{results_scroll:ScrollHandle::new(),duration:15,sync_query:false,records,input,query:String::new(),library:"All".into(),sound:"all".into(),status:"all".into(),controls:"all".into(),console:"all".into(),interaction:"all".into(),platform:"native".into(),files:"all".into(),audition:"all".into(),filters_open:false,expanded:None}
+        Self{results_scroll:ScrollHandle::new(),duration:5,sync_query:false,records,input,query:String::new(),library:"All".into(),sound:"all".into(),status:"all".into(),controls:"all".into(),console:"all".into(),interaction:"all".into(),platform:"native".into(),files:"all".into(),audition:"all".into(),filters_open:false,expanded:None}
     }
     pub(crate) fn scroll_offset(&self)->[f32;2]{let p=self.results_scroll.offset();[f32::from(p.x),f32::from(p.y)]}
     pub(crate) fn scroll_to(&mut self,y:f32,cx:&mut Context<Self>)->Result<(),String>{if !y.is_finite()||y<0.{return Err("Expected nonnegative scroll position".into());}self.results_scroll.set_offset(point(px(0.),px(-y)));cx.notify();Ok(())}
@@ -98,9 +112,10 @@ impl HelpCatalog {
         cx.notify();
     }
     pub(crate) fn set_duration(&mut self,seconds:u64,cx:&mut Context<Self>){self.duration=seconds;cx.notify();}
+    pub(crate) fn route_filters(&self)->serde_json::Value{serde_json::json!({"query":self.query,"library":self.library,"sound":self.sound,"status":self.status,"controls":self.controls,"console":self.console,"interaction":self.interaction,"audition":self.audition,"platform":self.platform,"files":self.files})}
     pub(crate) fn filtered_items(&self)->Vec<crate::help_playback::Item>{self.records.iter().filter(|r|self.matches(r)).map(|r|crate::help_playback::Item{id:r.metadata.id.clone(),title:r.metadata.filename.clone()}).collect()}
     pub(crate) fn filter(&mut self,value:&serde_json::Value,cx:&mut Context<Self>)->Result<(),String>{
-        for (key,allowed) in [("library",vec!["All","ELSE","Cyclone","Vanilla"]),("sound",vec!["all","on_load","after_interaction","silent","no_sound_observed","unknown"]),("status",vec!["all","pass","ok","fail","not_tested"]),("controls",vec!["all","with","without"]),("console",vec!["all","errors","clean","unknown"]),("interaction",vec!["all","pass","fail","recorded","not_tested"]),("audition",vec!["all","pass","fail","incomplete","not_tested"]),("platform",vec!["native","android","wasm"]),("files",vec!["all","with","without","missing","unbundled","runtime"])]{if let Some(v)=value.get(key){if !v.as_str().is_some_and(|v|allowed.contains(&v)){return Err(format!("Invalid {key} filter"));}}}
+        for (key,allowed) in [("library",vec!["All","Examples","ELSE","Cyclone","Vanilla"]),("sound",vec!["all","on_load","after_interaction","silent","no_sound_observed","unknown"]),("status",vec!["all","pass","ok","fail","not_tested"]),("controls",vec!["all","with","without"]),("console",vec!["all","errors","clean","unknown"]),("interaction",vec!["all","pass","fail","recorded","not_tested"]),("audition",vec!["all","pass","fail","incomplete","not_tested"]),("platform",vec!["native","android","wasm"]),("files",vec!["all","with","without","missing","unbundled","runtime"])]{if let Some(v)=value.get(key){if !v.as_str().is_some_and(|v|allowed.contains(&v)){return Err(format!("Invalid {key} filter"));}}}
         if let Some(v)=value.get("query"){let query=v.as_str().ok_or("Query must be text")?;self.query=query.into();self.sync_query=true;}
         for (key,target) in [("library",&mut self.library),("sound",&mut self.sound),("status",&mut self.status),("controls",&mut self.controls),("console",&mut self.console),("interaction",&mut self.interaction),("audition",&mut self.audition),("platform",&mut self.platform),("files",&mut self.files)]{if let Some(v)=value[key].as_str(){*target=v.into();}}
         cx.notify();Ok(())
@@ -151,8 +166,8 @@ impl Render for HelpCatalog {
         }).collect::<Vec<_>>();
         div().v_flex().size_full().min_h_0().bg(rgb(0xfafafa)).text_color(rgb(0x0f172a))
             .child(div().id("help-catalog-filters").v_flex().gap_3().p_5().flex_shrink_0().max_h(px((f32::from(window.viewport_size().height)*0.6).max(160.))).overflow_y_scroll()
-                .child(div().h_flex().gap_3().items_center().child(Input::new(&self.input).flex_1().rounded_full().bg(rgb(0xffffff)).text_color(rgb(0x0f172a))).child(Button::new("help-duration").label(format!("{duration}s ▾")).small().dropdown_menu(move|mut menu,_,_|{for seconds in [5u64,15,30,60,120,300]{let target=target.clone();menu=menu.item(PopupMenuItem::new(format!("{seconds} seconds")).checked(seconds==duration).on_click(move|_,_,cx|{let _=target.update(cx,|_,cx|cx.emit(Event::Duration(seconds)));}));}menu})).child(Button::new("help-play-results").label("Play results").small().disabled(matched==0).on_click(cx.listener(|_,_,_,cx|cx.emit(Event::Play)))).child(Button::new("help-back").label("Back to Pd").small().on_click(cx.listener(|_,_,_,cx|cx.emit(Event::Back)))))
-                .child(div().h_flex().flex_wrap().gap_2().children(["All","ELSE","Cyclone","Vanilla"].into_iter().map(|library|{
+                .child(div().h_flex().gap_3().items_center().child(Input::new(&self.input).flex_1().rounded_full().bg(rgb(0xffffff)).text_color(rgb(0x0f172a))).child(Button::new("help-duration").label(format!("{duration}s ▾")).small().dropdown_menu(move|mut menu,_,_|{for seconds in [1u64,2,3,4,5,15,30,60,120,300]{let target=target.clone();menu=menu.item(PopupMenuItem::new(format!("{seconds} seconds")).checked(seconds==duration).on_click(move|_,_,cx|{let _=target.update(cx,|_,cx|cx.emit(Event::Duration(seconds)));}));}menu})).child(Button::new("help-play-results").label("Play results").small().disabled(matched==0).on_click(cx.listener(|_,_,_,cx|cx.emit(Event::Play)))).child(Button::new("help-back").label("Back to Pd").small().on_click(cx.listener(|_,_,_,cx|cx.emit(Event::Back)))))
+                .child(div().h_flex().flex_wrap().gap_2().children(["All","Examples","ELSE","Cyclone","Vanilla"].into_iter().map(|library|{
                     let count=self.records.iter().filter(|r|library=="All"||r.metadata.library==library).count();
                     Button::new(SharedString::from(format!("help-library-{library}"))).label(format!("{library}  {count}")).small().rounded_full().bg(rgb(if self.library==library{0xe2e8f0}else{0xffffff})).text_color(rgb(0x0f172a)).on_click(cx.listener(move|page,_,_,cx|{page.library=library.into();cx.notify();}))
                 })).child(Button::new("help-filters").label("Filters").small().on_click(cx.listener(|page,_,_,cx|{page.filters_open=!page.filters_open;cx.notify();}))))
@@ -166,8 +181,8 @@ impl Render for HelpCatalog {
                     .child(div().h_flex().flex_wrap().gap_2().child("Audition test").children([("all","All auditions"),("pass","Pass"),("fail","Fail"),("incomplete","Incomplete"),("not_tested","Not tested")].into_iter().map(|(value,label)|Button::new(SharedString::from(format!("audition-{value}"))).label(label).small().selected(self.audition==value).on_click(cx.listener(move|page,_,_,cx|{page.audition=value.into();cx.notify();})))))
                     .child(div().h_flex().flex_wrap().gap_2().child("Test platform").children(["native","android","wasm"].into_iter().map(|value|Button::new(SharedString::from(format!("platform-{value}"))).label(value).small().selected(self.platform==value).on_click(cx.listener(move|page,_,_,cx|{page.platform=value.into();cx.notify();})))))
                     .child(div().h_flex().flex_wrap().gap_2().child("Interaction test").children([("all","All interactions"),("recorded","Recorded"),("pass","Pass"),("fail","Fail"),("not_tested","Not tested")].into_iter().map(|(value,label)|Button::new(SharedString::from(format!("interaction-{value}"))).label(label).small().selected(self.interaction==value).on_click(cx.listener(move|page,_,_,cx|{page.interaction=value.into();cx.notify();}))))))
-                .child(div().text_size(px(13.)).text_color(rgb(0x64748b)).child(format!("{matched} / {} help patches · Sound and console counts describe captured tests, not complete interactive coverage.",self.records.len()))))
-            .child(div().id("help-catalog-results").track_scroll(&self.results_scroll).flex_1().min_h_0().overflow_y_scroll().px_5().children(rows).when(matched==0,|view|view.child(div().p_6().child("No help patches match these filters."))))
+                .child(div().text_size(px(13.)).text_color(rgb(0x64748b)).child(format!("{matched} / {} patches · Sound and console counts describe captured tests, not complete interactive coverage.",self.records.len()))))
+            .child(div().id("help-catalog-results").track_scroll(&self.results_scroll).flex_1().min_h_0().overflow_y_scroll().px_5().children(rows).when(matched==0,|view|view.child(div().p_6().child("No patches match these filters."))))
     }
 }
 #[cfg(test)]

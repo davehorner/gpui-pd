@@ -21,6 +21,8 @@ for name in ['web/wasm/gpui_pd.js','web/wasm/gpui_pd_bg.wasm','web/engine/pd-eng
     assert (root/name).is_file(),f'Missing site asset: {name}'
 for name in ['web/wasm/gpui_pd_bg.wasm','web/engine/pd-engine.wasm']:
     assert (root/name).read_bytes()[:4]==b'\0asm',f'Invalid WASM: {name}'
+assert (root/'web/startup.js').is_file(),'Missing workspace readiness helper'
+assert (root/'web/download-status.js').is_file(),'Missing download status helper'
 info=json.loads((root/'build-info.json').read_text())
 for asset in info['assets']:
     data=(root/asset['file']).read_bytes()

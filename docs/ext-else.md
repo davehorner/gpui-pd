@@ -7,9 +7,10 @@ cargo build --features shell-bindings,ext-else --bin gpui-pd-shell
 target/debug/gpui-pd-shell dev -d ../Live-Electronics-Tutorial/app
 ```
 
-`ext-else` is opt-in. The default engine remains vanilla Pd. This integration
-currently targets the native shell; the browser AudioWorklet engine does not
-yet include this selection.
+`ext-else` is opt-in for native hosts. The full standalone browser build uses
+`scripts/build-engine.py --extensions all` to compile the same reviewed source
+adapters and runtime abstractions into its AudioWorklet engine. The minimal
+engine build remains vanilla; GStreamer is not part of the WASM build.
 
 ## Source and licensing boundary
 
@@ -324,7 +325,7 @@ implementation, supporting the arpeggiator's multiplier flags and external clock
 No help patch is edited. Native regressions cover both names, held-note output,
 note-offs, stopping, internal clocking, external bangs, and random selection.
 The arpeggiator help patch passes the native load/render/GOP audit. These engine
-extensions remain unavailable in the separate WASM AudioWorklet build.
+extensions are also included in the full WASM AudioWorklet build.
 
 ## Argument help companion and running average
 

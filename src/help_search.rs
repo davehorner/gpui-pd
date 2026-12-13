@@ -14,11 +14,11 @@ pub(crate) type HelpDelegate=SearchableVec<SearchableGroup<HelpItem>>;
 fn library(example:&Example)->Option<&'static str>{
     if example.id.starts_with("pd-help-"){Some("Pure Data")}
     else if example.id.starts_with("cyclone-help-"){Some("Cyclone")}
-    else if example.id.starts_with("else-help-"){Some("ELSE")}else{None}
+    else if example.id.starts_with("else-help-"){Some("ELSE")}else{Some("Examples")}
 }
 pub(crate) fn groups(examples:&[Example])->Vec<SearchableGroup<HelpItem>>{
     let sources=crate::help_catalog::host_search();
-    ["Pure Data","Cyclone","ELSE"].into_iter().filter_map(|name|{
+    ["Pure Data","Cyclone","ELSE","Examples"].into_iter().filter_map(|name|{
         let mut items=examples.iter().filter(|example|library(example)==Some(name)).map(|example|{
             let source=sources.get(&example.path).map(String::as_str).unwrap_or_default();
             HelpItem{id:example.id.clone(),title:example.title.clone().into(),search:format!("{name} {} {} {} {source}",example.title,example.path,example.description).to_lowercase().into()}
@@ -30,6 +30,11 @@ pub(crate) fn groups(examples:&[Example])->Vec<SearchableGroup<HelpItem>>{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn core_examples_are_searchable_as_examples(){
+  let examples:Vec<Example>=serde_json::from_str(include_str!("../patches/library.json")).unwrap();
+  let groups=groups(&examples);let group=groups.iter().find(|g|g.title.as_ref()=="Examples").unwrap();
+  assert_eq!(group.items.len(),17);assert!(group.items.iter().all(|item|item.matches("examples")));
+ }
  #[cfg(all(not(feature="help-none"),feature="native-host",not(target_family="wasm")))]
  #[test]fn search_is_grouped_and_matches_names_libraries_and_patch_text(){
   let help=crate::help_assets::load_selected().unwrap();crate::library::set_help_examples(help.examples);crate::help_catalog::set_host_metadata(&help.metadata).unwrap();

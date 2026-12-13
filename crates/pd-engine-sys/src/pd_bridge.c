@@ -50,6 +50,14 @@ int gpui_pd_init(int sample_rate) {
     libpd_set_listhook(browser_list);
     libpd_set_messagehook(browser_message);
     libpd_init();
+#ifdef GPUI_EXT_ELSE
+    extern void gpui_else_setup(void);
+    gpui_else_setup();
+#endif
+#ifdef GPUI_EXT_CYCLONE
+    extern void gpui_cyclone_setup(void);
+    gpui_cyclone_setup();
+#endif
     gpui_js_setup();
     gpui_pd_child_setup();
     bob_tilde_setup();
@@ -71,18 +79,9 @@ int gpui_pd_open_at(const char *directory) {
     return libpd_blocksize();
 }
 int gpui_pd_open(void) { return gpui_pd_open_at("/patches"); }
-static int music_level(t_canvas *canvas,float level){
-    int count=0;
-    for(t_gobj *object=canvas->gl_list;object;object=object->g_next)if(pd_class(&object->g_pd)==canvas_class){
-        t_canvas *child=(t_canvas *)object;t_binbuf *text=child->gl_obj.te_binbuf;
-        if(text&&binbuf_getnatom(text)>0&&atom_getsymbol(binbuf_getvec(text))==gensym("output~")){
-            char receiver[80];snprintf(receiver,sizeof(receiver),"%d-hsl-set",libpd_getdollarzero(child));
-            t_symbol *symbol=gensym(receiver);if(symbol->s_thing){pd_float(symbol->s_thing,level);count++;}
-        }
-        count+=music_level(child,level);
-    }return count;
-}
-int gpui_pd_music_level(float level){return patch?music_level((t_canvas *)patch,level):-1;}
+/* Share audition output initialization with native hosts, including ELSE out~. */
+extern int gpui_pd_output_level(void *root,float level);
+int gpui_pd_music_level(float level){return patch?gpui_pd_output_level(patch,level):-1;}
 float *gpui_pd_render(void) {
     libpd_process_float(1, 0, output);
     return output;

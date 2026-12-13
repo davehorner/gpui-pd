@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import createEngine from '../web/engine/pd-engine.js';
+import {LiveEngine} from '../crates/pd-runtime/web/live-engine.js';
+const module=await WebAssembly.compile(await readFile(new URL('../web/engine/pd-engine.wasm',import.meta.url)));
+const prints=[];const engine=await createEngine({instantiateWasm(imports,ready){const i=new WebAssembly.Instance(module,imports);ready(i,module);return i.exports;},onPdPrint:s=>prints.push(s)});
+assert.equal(engine._gpui_pd_init(48000),0);
+const live=new LiveEngine(engine),path='/pd/extensions/cyclone/documentation/extra_files/header.pd';
+const bytes=await readFile(new URL('../target/pd-help/files/extensions/cyclone/documentation/extra_files/header.pd',import.meta.url));
+live.mount([{path,bytes}]);
+const source='#N canvas 0 0 600 200 12;\n#X obj 3 3 ./header zl;\n';
+const doc={source,directory:'/pd/extensions/cyclone/documentation/help_files',nodes:[{id:1,parent:0,index:0,kind:'obj',text:'./header zl',x:3,y:3,flags:0,fragment:'#X obj 3 3 ./header zl;'}],wires:[],canvases:[{id:0,extra:[]}]};
+assert.deepEqual(live.load(doc).errors,[]);
+assert.equal(live.gops.length,1,prints.join(''));
+assert(live.gops[0].controls.some(c=>c.source.includes('Cyclone')),JSON.stringify(live.gops));
+assert(live.gops[0].controls.some(c=>/\bzl\b/.test(c.source)),JSON.stringify(live.gops));
+assert(!prints.join('').includes("couldn't create"),prints.join(''));
+console.log('PASS: unchanged ./header zl resolves from the released companion directory and renders its live GOP labels');

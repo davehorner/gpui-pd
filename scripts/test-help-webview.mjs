@@ -16,6 +16,7 @@ if(process.argv.includes('--progress')){
  process.exit(0);
 }
 const source=await readFile(new URL('../web/help-library.js',import.meta.url),'utf8');
+const statusSource=await readFile(new URL('../web/download-status.js',import.meta.url),'utf8');
 const release=JSON.parse(await readFile(new URL('../help-release.json',import.meta.url),'utf8'));
 const audio=process.argv.includes('--audio');
 const engineOption=process.argv.find(a=>a.startsWith('--engine-dir='));
@@ -31,7 +32,9 @@ if(audit)audit.sha256=createHash('sha256').update(Buffer.from(audit.binary,'base
 try{
  await call('Network.enable',{});
  const expression=`(async()=>{
- const url=URL.createObjectURL(new Blob([${JSON.stringify(source)}],{type:'text/javascript'}));
+ const statusUrl=URL.createObjectURL(new Blob([${JSON.stringify(statusSource)}],{type:'text/javascript'}));
+ const source=${JSON.stringify(source)}.replace("'./download-status.js'",JSON.stringify(statusUrl));
+ const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
  try{
  const {createHelpLibrary}=await import(url),requests=[],memory=new Map();
  const cache=async(k,v)=>{if(v)memory.set(k,v);return memory.get(k)??null;};
@@ -62,7 +65,7 @@ try{
  }finally{worker?.terminate();URL.revokeObjectURL(workerUrl);}
  }
  return result;
- }finally{URL.revokeObjectURL(url);}})()`;
+ }finally{URL.revokeObjectURL(url);URL.revokeObjectURL(statusUrl);}})()`;
  const response=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
  if(response.exceptionDetails)throw Error(JSON.stringify(response.exceptionDetails));
  const result=response.result.value;

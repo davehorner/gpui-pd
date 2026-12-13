@@ -1,6 +1,7 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=GPUI_PD_EXPORT_SOURCES");
     println!("cargo:rerun-if-changed=vendor/pure-data");
     let else_enabled=env::var_os("CARGO_FEATURE_EXT_ELSE").is_some();
     let else_root=PathBuf::from("vendor/else");
@@ -251,7 +252,9 @@ fn main() {
             build.include("compat/android").file("compat/android/glob.c");
         }
     }
-    build.compile("pd_engine");
+    if let Some(path)=env::var_os("GPUI_PD_EXPORT_SOURCES"){
+        export_sources(&build,std::path::Path::new(&path),false);
+    }else{build.compile("pd_engine");}
     if else_enabled {
         let root=PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("plaits-source");
         fs::create_dir_all(&root).unwrap();
@@ -272,8 +275,20 @@ fn main() {
             .define("PD",None).define("PD_INTERNAL",None).define("PDINSTANCE",None).define("EXTERN","extern")
             .define("PDTHREADS",if env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("windows"){"0"}else{"1"});
         for file in manifest["files"].as_array().unwrap(){let name=file["path"].as_str().unwrap();if name.ends_with(".cc")||name.ends_with(".cpp"){cpp.file(root.join(name.strip_prefix("Source/Audio/plaits~/").unwrap()));}}
-        cpp.compile("gpui_else_plaits");
+        if let Some(path)=env::var_os("GPUI_PD_EXPORT_SOURCES"){
+            export_sources(&cpp,std::path::Path::new(&path),true);
+        }else{cpp.compile("gpui_else_plaits");}
     }
+}
+
+// The browser build uses these same reviewed/adapted extension sources, rather
+// than maintaining a second list that silently omits native object classes.
+fn export_sources(build:&cc::Build,path:&std::path::Path,cpp:bool){
+    let root=env::current_dir().unwrap();
+    let record=serde_json::json!({"files":build.get_files().map(|p|root.join(p)).collect::<Vec<_>>(),"generated":env::var_os("OUT_DIR").map(PathBuf::from)});
+    let mut manifest:serde_json::Value=if cpp{serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()}else{serde_json::json!({})};
+    manifest[if cpp{"cpp"}else{"c"}]=record;
+    fs::write(path,serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
 }
 
 fn manifest_headers(root:&std::path::Path)->Vec<PathBuf>{let manifest:serde_json::Value=serde_json::from_str(&fs::read_to_string(root.join("manifest.json")).unwrap()).unwrap();manifest["files"].as_array().unwrap().iter().filter_map(|f|f["path"].as_str().filter(|p|p.ends_with(".h")).map(|p|root.join(p))).collect()}

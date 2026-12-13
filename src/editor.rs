@@ -787,10 +787,18 @@ impl Editor {
             "snapshot" => return serde_json::to_string(self.edit_root()).map_err(|e| e.to_string()),
             "current" => return serde_json::to_string(self.current()).map_err(|e| e.to_string()),
             "load" => {
+                let p = Patch::parse(argument)?;
                 self.fit_restore=None;
+                // Each newly opened document starts at its own top-left, rather
+                // than inheriting the previous patch's scroll and origin.
+                self.canvas_padding=(0.,0.);
+                self.canvas_home_pending=false;
+                self.canvas_auto_home=false;
+                self.canvas_scroll=ScrollHandle::new();
+                self.drag=None;
+                self.mouse_pan=Default::default();
                 self.interaction_recorder.active=false;self.interaction_recorder.clear();
                 self.runtime_frames.clear();self.runtime_arrays.clear();self.runtime_nodes.clear();self.gops.clear();
-                let p = Patch::parse(argument)?;
                 self.logs.clear();
                 self.console_generation=self.console_generation.wrapping_add(1);
                 self.cancel_scripts=true;
