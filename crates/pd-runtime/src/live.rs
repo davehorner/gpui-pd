@@ -72,7 +72,7 @@ impl LiveDocument {
                     fragment.push_str(";\n");
                 }
             }
-            if matches!(node.kind.as_str(), "array" | "declare") {
+            if matches!(node.kind.as_str(), "array" | "declare" | "scalar") {
                 fragment.push_str(&format!("#X {} {};\n", node.kind, node.text));
             } else {
                 fragment.push_str(&format!(
@@ -100,6 +100,12 @@ impl LiveDocument {
             }
             let flags = if node.kind == "array" {
                 2
+            } else if node.widget().is_some_and(|w| w.name == "keyboard") {
+                65 // actionable plus a read-only 128-note state snapshot
+            } else if node.widget().is_some_and(|w| w.name == "scope~") {
+                16
+            } else if node.widget().is_some_and(|w| w.name == "numbox~") {
+                8
             } else if node.widget().is_some_and(|w| w.name == "vu") {
                 4
             } else if node.actionable() {

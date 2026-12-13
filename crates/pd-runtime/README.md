@@ -5,22 +5,26 @@ browser playback. Hosts own audio devices, playback clocks, and song catalogs.
 This crate has no GPUI or e_midi dependency and embeds no application songs.
 
 Source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-The current release is `0.1.2`. Rust 1.100
+This source release is `0.1.3`. Rust 1.100
 is the tested minimum toolchain. Start with this crate for a custom audio host;
 use `gpui-pd` when you also need the editor.
 
 ```toml
 [dependencies]
-pd-runtime = { version = "0.1.2", features = ["native"] }
+pd-runtime = { version = "0.1.3", features = ["native"] }
 ```
 
 Use this workspace or a local path dependency when developing the runtime itself.
+
+The shell/tutorial and extension additions below are included in the 0.1.3
+release candidate. The previous 0.1.2 package does not contain them.
 
 ## Features
 
 | Feature | Purpose |
 | --- | --- |
 | Default (empty) | Patch parsing, serialization, selection, live documents, and VU calibration |
+| `ext-else` | Opt-in curated permissive ELSE classes for native tutorial hosts; see [compatibility](../../docs/ext-else.md) |
 | `native` | Compile the pinned Pd C engine and expose `native::Engine` |
 | `web` | Browser integration feature; audio runs in the separate Emscripten engine |
 | `web-assets` | Expose embedded `web_assets::FILES` and the `web_assets::stage` library function |
@@ -30,6 +34,35 @@ Use this workspace or a local path dependency when developing the runtime itself
 objects retain their state across movement, rewiring, and edits to other objects.
 Replacing an object's creation text recreates that object. Unsupported document
 records return an error rather than silently replacing the document.
+
+## Native tutorial runtime (unreleased)
+
+Use `native,ext-else` together for the curated ELSE engine. This feature is
+forwarded to `pd-engine-sys`; it does not embed tutorial lessons or create a UI.
+The separate tutorial JavaScript app supplies repository lesson/companion bytes
+to gpui-pd's shell binding. Default builds stay vanilla Pd.
+
+This runtime owns legacy text decoding, template/scalar preservation, escaped
+space handling in generated array names, and live GOP/array snapshots. GOP
+snapshots follow dynamic display labels, geometry and colors, suppress unchanged
+results, and expose actual instantiated controls to the host. `Engine::dsp_active`
+reports changes made by a patch's DSP controls; `set_dsp` lets a host resume DSP.
+Rendering, keyboard gestures, meters and audio-device output belong to gpui-pd
+or another host.
+
+```sh
+cargo test -p pd-runtime --features native,ext-else --lib --test ext_else
+```
+
+Validation passed 43 runtime tests and eleven ELSE integration tests. The earlier 78
+Part 1 fixture patches passed isolated load/render/GOP/array checks. The current
+repository has 89 patches; 87 report no Pd errors and no ELSE object dependencies
+remain missing. Interactive
+desktop shell checks covered keyboard/display, gain/mute/DSP, waveforms/meters,
+and GIF rendering. Browser/Android ELSE support is not yet validated. The
+intentional DSP loop remains an exception. `[pd~]` now has an embedded child-instance adapter;
+advanced custom GUI/data-structure parity is incomplete. See the workspace's
+`docs/ext-else.md` for the complete source/license boundary and checker commands.
 
 ## Native audio
 
@@ -125,7 +158,13 @@ without npm packages; the generated engine assets must already exist.
 
 ## Licensing and release status
 
-The Rust layer is MIT-licensed. The bundled engine retains upstream BSD notices
+The Rust layer is MIT-licensed. The optional `ext-else` native engine also
+includes WTFPL ELSE sources and MIT compatibility code supplied by
+`pd-engine-sys`; GPL-derived implementations are excluded. Retain that crate's
+ELSE and compatibility notices when distributing the extended engine. Tutorial
+content has its own CC BY-NC-ND 4.0 license and remains in the separate tutorial repository.
+
+The bundled engine retains upstream BSD notices
 in `LICENSE-PD.txt`; the FFT attribution is in `LICENSE-FFT.txt`. Both notices
 are included by the browser asset staging API. Native sources come from
 `pd-engine-sys`, which retains the source-level notices.
@@ -134,3 +173,23 @@ tracked in the repository's `RELEASING.md`.
 These instructions describe the local source integration.
 
 Live abstraction views expose the existing canvas through `editor_view`. `LiveDocument::scoped` applies structural edits to that canvas through `editor_sync`, preserving its parent connections, sibling instances, and unchanged object state. Runtime snapshots include nested inline subpatches and array data. Hosts must keep the scope owner and stable node IDs returned by the runtime.
+
+## Optional external libraries
+
+`ext-else` enables the curated ELSE selection.
+`ext-cyclone` enables the 50-class Cyclone selection and upstream DSP-toggle abstraction. Both are opt-in
+and may be combined; neither changes default vanilla builds. Use explicit
+`cyclone/` names to avoid collisions. The current external-library integration
+is native; the separate WASM engine is not yet extended.
+
+See [Cyclone support](../../docs/ext-cyclone.md) for classes, source pins, licensing and tests.
+
+`pd~` runs a child patch in an isolated libpd instance with 64-frame synchronous
+audio, receiver messages, stdout, and Start/Stop. It shares the compiled engine;
+it does not provide process isolation or asynchronous FIFO latency. Native and
+optimized WASM tests cover stereo routing and restart. Android device testing
+and browser ELSE-wrapper validation remain outstanding.
+
+Optional `media-gstreamer` enables native GStreamer decoding for `else/player~`.
+Pd owns the playback clock, arrays, audio output and meters. It requires the
+native SDK/plugins and is excluded from default builds. See the workspace `docs/media-gstreamer.md` for setup, tests and platform limits.

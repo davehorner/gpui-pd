@@ -9,6 +9,7 @@ pub struct View {
 pub struct Control {
     pub id:u32,pub x:f32,pub y:f32,pub flags:u8,pub source:String,#[serde(default)]pub display:String,
     #[serde(default)]pub width:f32,#[serde(default)]pub height:f32,#[serde(default="default_range")]pub range:[f32;2],
+    #[serde(default)]pub choices:Vec<String>,
     #[serde(skip)] pub node:Option<Node>,
 }
 fn yes()->bool{true}

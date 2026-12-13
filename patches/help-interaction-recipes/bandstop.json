@@ -1,0 +1,109 @@
+{
+  "id": "else-help-bandstop~-help.pd",
+  "source_sha256": "f7d5f1ba7f374c6242a14b524d9d44e406eae2f3838a5589aa247082188d783e",
+  "scope": "Isolate the two nested output chains; exercise frequency, Q, bypass and nested slider, then assert that root GOP output volume enables and silences measured output. Semantic dispatch only, not pointer or device-audibility validation. Also bang the filter clear message and verify mute/unmute through the GOP bang button.",
+  "steps": [
+    {
+      "path": [
+        27
+      ],
+      "index": null,
+      "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+      "action": "value",
+      "value": 0,
+      "wait_ms": 400
+    },
+    {
+      "path": [
+        39
+      ],
+      "index": null,
+      "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+      "action": "value",
+      "value": 0,
+      "wait_ms": 400
+    },
+    {
+      "path": [],
+      "index": 15,
+      "action": "value",
+      "value": 1000
+    },
+    {
+      "path": [],
+      "index": 16,
+      "action": "value",
+      "value": 2
+    },
+    {
+      "path": [],
+      "index": 54,
+      "action": "toggle"
+    },
+    {
+      "path": [],
+      "index": 54,
+      "action": "toggle"
+    },
+    {
+      "path": [
+        27
+      ],
+      "index": 7,
+      "action": "value",
+      "value": 2
+    },
+    {
+      "path": [],
+      "index": 30,
+      "action": "bang"
+    },
+    {
+      "path": [],
+      "index": null,
+      "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+      "action": "value",
+      "value": 0.4,
+      "wait_ms": 400,
+      "expect_sound": true
+    },
+    {
+      "path": [],
+      "index": null,
+      "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+      "action": "value",
+      "value": 0,
+      "wait_ms": 400,
+      "expect_sound": false
+    },
+    {
+      "path": [],
+      "index": null,
+      "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+      "action": "value",
+      "value": 0.4,
+      "wait_ms": 400,
+      "expect_sound": true
+    },
+    {
+      "path": [],
+      "index": null,
+      "text": "bng 16 500 250 0 \\$0-mute-bng \\$0-mute-bng-set empty 17 7 0 10 #dcdcdc #000000 #000000",
+      "action": "bang",
+      "wait_ms": 400,
+      "expect_sound": false
+    },
+    {
+      "path": [],
+      "index": null,
+      "text": "bng 16 500 250 0 \\$0-mute-bng \\$0-mute-bng-set empty 17 7 0 10 #dcdcdc #000000 #000000",
+      "action": "bang",
+      "wait_ms": 400,
+      "expect_sound": true
+    }
+  ],
+  "expect": {
+    "max_console_errors": 0,
+    "sound": true
+  }
+}

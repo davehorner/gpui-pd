@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Old Pd documents sometimes contain Latin-1 comments. Decode at the host
+/// boundary while leaving the original file bytes untouched until an explicit save.
+pub fn decode_source(bytes:&[u8])->std::borrow::Cow<'_,str>{
+    match std::str::from_utf8(bytes){Ok(source)=>std::borrow::Cow::Borrowed(source),Err(_)=>std::borrow::Cow::Owned(bytes.iter().map(|b|char::from(*b)).collect())}
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Node {
     pub kind: String,
@@ -17,6 +23,8 @@ pub struct Wire {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Patch {
+    #[serde(default)]
+    pub preamble: Vec<String>,
     pub header: String,
     pub nodes: Vec<Node>,
     pub wires: Vec<Wire>,
@@ -30,7 +38,7 @@ pub struct Patch {
 // Runtime identities are not part of a Pd document's saved contents.
 impl PartialEq for Patch {
     fn eq(&self, other: &Self) -> bool {
-        self.header == other.header
+        self.preamble == other.preamble && self.header == other.header
             && self.nodes == other.nodes
             && self.wires == other.wires
             && self.children == other.children
@@ -65,7 +73,7 @@ pub fn atoms(text: &str) -> Vec<String> {
     let mut atom = String::new();
     let mut escaped = false;
     for c in text.chars() {
-        if c.is_whitespace() && !escaped {
+        if c.is_ascii_whitespace() && !escaped {
             if !atom.is_empty() {
                 result.push(std::mem::take(&mut atom));
             }
@@ -113,7 +121,7 @@ impl Node {
         }
         let raw = atoms(&self.text);
         let a: Vec<_> = raw.iter().map(String::as_str).collect();
-        let name = *a.first()?;
+        let name = a.first()?.strip_prefix("else/").unwrap_or(a[0]);
         let mut w = Widget {
             name: name.into(),
             width: 20.,
@@ -134,6 +142,23 @@ impl Node {
             initial: 0.,
         };
         let (label, lx, ly, bg, fg, lc) = match name {
+            "knob"=>{w.width=number(&a,1,50.).clamp(16.,500.);w.height=w.width;w.low=number(&a,2,0.);w.high=number(&a,3,1.);w.logarithmic=number(&a,4,0.)==1.;w.initial=number(&a,5,0.);w.background=color(&a,8,0xdfdfdf);w.foreground=color(&a,10,0);return Some(w);}
+            "button"=>{w.width=number(&a,1,20.).clamp(4.,500.);w.height=number(&a,2,20.).clamp(4.,500.);w.background=color(&a,3,0xdfdfdf);w.foreground=color(&a,4,0x808080);w.count=number(&a,5,0.).clamp(0.,2.)as usize;w.high=1.;return Some(w);}
+            "popmenu"=>{w.width=number(&a,1,100.).clamp(20.,1000.);w.height=number(&a,2,20.).clamp(10.,100.);w.font_size=number(&a,3,12.);w.background=color(&a,4,0xdfdfdf);w.foreground=color(&a,5,0);w.initial=number(&a,13,-1.);w.label=a.get(6).filter(|s|**s!="empty").unwrap_or(&"").to_string();w.label_y=w.height/2.;return Some(w);}
+            "scope~"=>{w.width=number(&a,1,200.).clamp(20.,2000.);w.height=number(&a,2,140.).clamp(20.,1000.);w.low=number(&a,6,-1.);w.high=number(&a,7,1.);w.background=color(&a,12,0x1e1e1e);w.foreground=color(&a,13,0xbebebe);return Some(w);}
+            "note"=>{w.name="cnv".into();w.font_size=number(&a,2,12.).clamp(6.,100.);w.width=number(&a,1,100.).max(10.);w.height=w.font_size+4.;w.background=0xffffff;w.label=a.iter().skip(16).copied().collect::<Vec<_>>().join(" ").trim_matches('"').to_string();w.label_x=0.;w.label_y=w.font_size/2.;if w.width<=10.{w.width=(w.label.chars().count()as f32*w.font_size*0.6).max(10.);}return Some(w);}
+            "numbox~"=>{
+                w.width=(number(&a,1,6.).clamp(1.,32.)+1.)*number(&a,2,12.).clamp(8.,100.)*0.6+8.;w.height=number(&a,2,12.).clamp(8.,100.)+6.;
+                w.font_size=number(&a,2,12.);w.background=color(&a,4,0xc0c0c4);w.foreground=color(&a,5,0x440008);w.initial=number(&a,9,0.);w.low=number(&a,7,-1e37);w.high=number(&a,8,1e37);if w.low==w.high{w.low=-1e37;w.high=1e37;}
+                return Some(w);
+            }
+            "pad"=>{w.width=number(&a,1,127.).max(12.);w.height=number(&a,2,127.).max(12.);let r=number(&a,3,255.).clamp(0.,255.)as u32;let g=number(&a,4,255.).clamp(0.,255.)as u32;let b=number(&a,5,255.).clamp(0.,255.)as u32;w.background=(r<<16)|(g<<8)|b;return Some(w);}
+            "keyboard"=>{
+                let octaves=number(&a,3,2.).clamp(1.,10.);
+                w.name="keyboard".into();w.width=number(&a,1,17.).max(7.)*7.*octaves;w.height=number(&a,2,80.).max(10.);
+                w.initial=-1.;w.low=number(&a,4,3.).clamp(-1.,9.)*12.+12.;w.count=(octaves*12.)as usize;w.high=w.low+w.count as f32-1.;
+                return Some(w);
+            }
             "bng" => {
                 w.width = number(&a, 1, 20.);
                 w.height = w.width;
@@ -241,7 +266,8 @@ impl Node {
         if self.kind == "text" || self.kind == "array" || self.kind == "declare" {
             return (0, 0);
         }
-        let a = self.text.split_whitespace().next().unwrap_or("");
+        let raw = self.text.split_whitespace().next().unwrap_or("");
+        let a=raw.strip_prefix("else/").unwrap_or(raw);
         match a {
             "pack" => (match self.text.split_whitespace().count().saturating_sub(1) { 0 => 2, n => n }, 1),
             "unpack" => (1, match self.text.split_whitespace().count().saturating_sub(1) { 0 => 2, n => n }),
@@ -250,6 +276,8 @@ impl Node {
                 let count = self.text.split_whitespace().count() - 1;
                 (1, if count == 0 { 2 } else { count })
             }
+            "keyboard" => (2, 1),
+            "pad" => (1, 1),
             "cnv" => (0, 0),
             "vu" => (2, 2),
             "dac~" => (2, 0),
@@ -268,7 +296,7 @@ impl Node {
             || self.kind == "symbolatom"
             || self
                 .widget()
-                .is_some_and(|w| w.name != "cnv" && w.name != "vu")
+                .is_some_and(|w| w.name != "cnv" && w.name != "vu" && w.name != "scope~")
     }
 }
 impl Widget {
@@ -361,6 +389,7 @@ impl Patch {
     }
     pub fn empty(name: &str) -> Self {
         Self {
+            preamble:vec![],
             header: format!("#N canvas 0 0 900 650 {name} 0"),
             nodes: vec![],
             wires: vec![],
@@ -374,7 +403,9 @@ impl Patch {
     pub fn parse(source: &str) -> Result<Self, String> {
         let records = records(source)?;
         let mut pos = 0;
-        let patch = Self::read(&records, &mut pos, 0)?;
+        while records.get(pos).is_some_and(|r|r.starts_with("#N struct ")){pos+=1;}
+        let preamble=records[..pos].to_vec();
+        let mut patch = Self::read(&records, &mut pos, 0)?;patch.preamble=preamble;
         if pos != records.len() {
             return Err("Unexpected records after root canvas".into());
         }
@@ -393,7 +424,9 @@ impl Patch {
         let mut p = Self::empty("");
         p.header = header;
         while let Some(record) = records.get(*pos) {
-            let a: Vec<_> = record.split_whitespace().collect();
+            let columns=record.rsplit_once(", f ").filter(|(body,width)|body.chars().rev().take_while(|c|*c=='\\').count()%2==0&&width.parse::<usize>().is_ok()&&["#X obj ","#X msg ","#X text ","#X floatatom ","#X symbolatom ","#X listbox "].iter().any(|prefix|record.starts_with(prefix)));
+            let tokens=atoms(columns.map(|(body,_)|body).unwrap_or(record));
+            let a:Vec<_>=tokens.iter().map(String::as_str).collect();
             if record.starts_with("#X restore ") {
                 if depth == 0 {
                     return Err("Unmatched restore".into());
@@ -418,6 +451,7 @@ impl Patch {
                 continue;
             }
             match a.as_slice() {
+                ["#X","scalar",template,x,y,rest @ ..]=>p.nodes.push(Node{kind:"scalar".into(),x:coordinate(x)?,y:coordinate(y)?,text:format!("{template} {x} {y} {}",rest.join(" "))}),
                 [
                     "#X",
                     kind @ ("obj" | "msg" | "text" | "floatatom" | "symbolatom" | "listbox"),
@@ -426,6 +460,7 @@ impl Patch {
                     rest @ ..,
                 ] => {
                     let mut text=rest.join(" ");
+                    if let Some((_,width))=columns{p.trailing.entry(p.nodes.len()).or_default().push(format!("#X f {width}"));}
                     if let Some((body,width))=text.rsplit_once(", f ").filter(|(body,width)|body.chars().rev().take_while(|c|*c=='\\').count()%2==0&&width.parse::<usize>().is_ok()){
                         p.trailing.entry(p.nodes.len()).or_default().push(format!("#X f {width}"));text=body.to_owned();
                     }
@@ -472,7 +507,14 @@ impl Patch {
                     inlet: inlet.parse().map_err(|_| "Invalid inlet")?,
                 }),
                 ["#X", "declare", ..] => p.extra.push(record.clone()),
-                ["#X", "coords", ..] => p.extra.push(record.clone()),
+                ["#N", "struct", ..] => p.extra.push(record.clone()),
+                // Cyclone objects save owned data using #C (analogous to #A).
+                // Keep it attached to its owner so editing/copying retains it.
+                ["#C", ..] => {
+                    let index=p.nodes.len().checked_sub(1).ok_or("Embedded object data without object")?;
+                    p.trailing.entry(index).or_default().push(record.clone());
+                }
+                ["#X", "coords" | "xlabel" | "ylabel" | "xticks" | "yticks", ..] => p.extra.push(record.clone()),
                 ["#X", "f", ..] => {
                     let index = p
                         .nodes
@@ -503,11 +545,12 @@ impl Patch {
         self.serialize(Some(()), &[])
     }
     fn serialize(&self, runtime: Option<()>, path: &[usize]) -> String {
-        let mut s = format!("{};\n", self.header);
+        let mut s=self.preamble.iter().map(|r|format!("{r};\n")).collect::<String>();
+        s.push_str(&format!("{};\n", self.header));
         for record in self
             .extra
             .iter()
-            .filter(|record| record.starts_with("#X declare "))
+            .filter(|record| record.starts_with("#X declare ")||record.starts_with("#N struct "))
         {
             s.push_str(record);
             s.push_str(";\n");
@@ -519,6 +562,7 @@ impl Patch {
                 s.push_str(&child.serialize(runtime, &next));
             }
             match n.kind.as_str() {
+                "scalar"=>{let a=atoms(&n.text);s.push_str(&format!("#X scalar {} {} {} {};\n",a[0],n.x,n.y,a[3..].join(" ")));},
                 "array" | "declare" => s.push_str(&format!("#X {} {};\n", n.kind, n.text)),
                 _ => s.push_str(&format!("#X {} {} {} {};\n", n.kind, n.x, n.y, n.text)),
             }
@@ -601,7 +645,7 @@ impl Patch {
         for extra in self
             .extra
             .iter()
-            .filter(|record| !record.starts_with("#X declare "))
+            .filter(|record| !record.starts_with("#X declare ")&&!record.starts_with("#N struct "))
         {
             s.push_str(extra);
             s.push_str(";\n");
@@ -758,19 +802,42 @@ fn coordinate(s: &str) -> Result<f32, String> {
         .ok_or_else(|| format!("Invalid finite number: {s}"))
 }
 fn records(source: &str) -> Result<Vec<String>, String> {
+    fn record_text(text:&str)->&str{
+        let text=text.trim_start();let mut end=text.len();
+        while let Some(last)=text[..end].chars().next_back().filter(|c|c.is_whitespace()){
+            let before=end-last.len_utf8();
+            if text[..before].chars().rev().take_while(|c|*c=='\\').count()%2==1{break;}
+            end=before;
+        }
+        &text[..end]
+    }
     let mut result = vec![];
     let mut current = String::new();
     let mut escaped = false;
-    for c in source.chars() {
+    for line in source.split_inclusive('\n') {
+        // Some upstream help writers omit the terminator on an object line.
+        // Recover only at a following explicit Pd record, never within text
+        // or #A/#C payloads. The input file remains untouched; runtime/saved
+        // serialization uses canonical semicolon-delimited records.
+        let mut next=line.split_whitespace();
+        let boundary=matches!((next.next(),next.next()),
+            (Some("#X"),Some("obj"|"msg"|"text"|"floatatom"|"symbolatom"|"listbox"|"restore"|"connect"|"coords"|"f"|"scalar"|"array"|"declare"))|
+            (Some("#N"),Some("canvas"|"struct"))|
+            (Some("#A"|"#C"),Some(_)));
+        if boundary&&current.trim_start().starts_with("#X obj ") {
+            result.push(record_text(&current).to_owned());current.clear();escaped=false;
+        }
+        for c in line.chars() {
         if c == ';' && !escaped {
             if !current.trim().is_empty() {
-                result.push(current.trim().to_owned());
+                result.push(record_text(&current).to_owned());
             }
             current.clear();
         } else {
             current.push(c);
         }
         escaped = c == '\\' && !escaped;
+        }
     }
     if !current.trim().is_empty() {
         return Err("Unterminated Pd record".into());
@@ -780,6 +847,68 @@ fn records(source: &str) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn escaped_trailing_space_is_preserved_in_messages(){
+        let source="#N canvas 0 0 400 300 12;#X msg 20 20 symbol \\ ;#X text 20 80 last;";
+        let patch=Patch::parse(source).unwrap();assert_eq!(patch.nodes[0].text,"symbol \\ ");
+        assert!(patch.source().contains("symbol \\ ;"));assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+    }
+    #[test]
+    fn empty_message_width_suffix_is_not_part_of_the_y_coordinate(){
+        let patch=Patch::parse("#N canvas 0 0 400 300 12;#X msg 154 448, f 7;").unwrap();
+        assert_eq!(patch.nodes[0].y,448.);assert_eq!(patch.nodes[0].text,"");assert_eq!(patch.text_columns(0),Some(7));
+        assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+    }
+    #[test]
+    fn upstream_unterminated_object_line_uses_next_explicit_record_boundary(){
+        let source="#N canvas 0 0 400 300 12;\n#X obj 20 20 else/display -fontsize 12\n#X text 20 80 explanatory text;\n#X msg 20 120 list a b;\n#X connect 2 0 0 0;";
+        let patch=Patch::parse(source).unwrap();assert_eq!(patch.nodes.len(),3);
+        assert_eq!(patch.nodes[0].text,"else/display -fontsize 12");
+        assert_eq!(patch.nodes[1].text,"explanatory text");
+        assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+    }
+    #[test]
+    fn record_recovery_does_not_split_multiline_comments_or_escaped_delimiters(){
+        let patch=Patch::parse("#N canvas 0 0 400 300 12;\n#X text 20 20 first line\n#X text is literal text here;\n#X msg 20 80 one \\; two;").unwrap();
+        assert_eq!(patch.nodes.len(),2);assert!(patch.nodes[0].text.contains("#X text is literal"));
+        assert!(patch.nodes[1].text.contains("\\;"));
+    }
+    #[test]
+    fn inline_template_declarations_stay_inside_the_owning_canvas(){
+        let patch=Patch::parse("#N canvas 0 0 400 300 12;#N struct \\$0-pixel float color;#X obj 20 20 struct \\$0-pixel float color;").unwrap();
+        let saved=patch.source();assert!(saved.starts_with("#N canvas 0 0 400 300 12;\n#N struct \\$0-pixel float color;"));
+        assert_eq!(Patch::parse(&saved).unwrap(),patch);
+    }
+    #[test]
+    fn cyclone_owned_data_round_trips_without_changing_wire_indices(){
+        let source="#N canvas 0 0 400 300 12;#X obj 20 20 cyclone/coll @embed 1;#C 0 zero;#C 1 one;#C flags 1 0;#C restore;#X obj 20 100 print;#X connect 0 0 1 0;";
+        let patch=Patch::parse(source).unwrap();assert_eq!(patch.nodes.len(),2);
+        assert_eq!(patch.trailing[&0],vec!["#C 0 zero","#C 1 one","#C flags 1 0","#C restore"]);
+        assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+        let mut patch=patch;patch.ensure_ids(&mut 1);let doc=crate::live::LiveDocument::new(&patch,false,true);
+        assert!(doc.nodes[0].fragment.contains("#C 1 one;"));assert!(!doc.nodes[1].fragment.contains("#C"));
+    }
+    #[test]
+    fn orphan_cyclone_owned_data_is_rejected(){
+        assert!(Patch::parse("#N canvas 0 0 400 300 12;#C restore;").is_err());
+    }
+    #[test]
+    fn escaped_space_array_names_keep_the_size_atom(){
+        let patch=Patch::parse("#N canvas 0 0 400 300 12;#X array invisible\\ name 256 float 1;").unwrap();
+        assert_eq!(patch.data[&0].len(),256);assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+        assert_eq!(atoms("array non\u{a0}breaking 32"),["array","non\u{a0}breaking","32"]);
+    }
+    #[test]
+    fn template_preamble_and_scalars_survive_document_roundtrip(){
+        let source="#N struct triangle float x float y;#N canvas 0 0 400 300 12;#X scalar triangle 140 155 \\;;#X obj 0 0 struct triangle float x float y;#X obj 0 20 filledpolygon 350 220 4 0 0 20 -40 40 0;";
+        let patch=Patch::parse(source).unwrap();assert_eq!(patch.preamble.len(),1);assert_eq!(patch.nodes[0].kind,"scalar");
+        assert!(patch.source().starts_with("#N struct triangle"));assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+    }
+    #[test]
+    fn legacy_comment_decode_keeps_original_bytes_outside_the_model(){
+        assert_eq!(decode_source(b"text \xb0").as_ref(),"text °");
+        assert_eq!(decode_source("text é".as_bytes()).as_ref(),"text é");
+    }
     use super::*;
     #[test]
     fn bang_circle_is_not_shadowed_by_the_risset_play_comment() {

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "version": "v0.1.1",
+  "repository": "https://github.com/davehorner/pd-help",
+  "packs": {
+    "vanilla": {
+      "file": "help-vanilla.zip",
+      "sha256": "397161c759e874e0d0f6ff59e1617e746126da7c838daf2182a2eeee717c3329",
+      "bytes": 1507480,
+      "help_patches": 146,
+      "url": "https://github.com/davehorner/pd-help/releases/download/v0.1.1/help-vanilla.zip",
+      "browser_url": "https://dave.thehorners.com/pd-help/v0.1.1/help-vanilla.zip"
+    },
+    "else": {
+      "file": "help-else.zip",
+      "sha256": "95e9253593368689584f61247cbb7325266d4d6967066c9a6c76aa2f9e791558",
+      "bytes": 8515074,
+      "help_patches": 643,
+      "url": "https://github.com/davehorner/pd-help/releases/download/v0.1.1/help-else.zip",
+      "browser_url": "https://dave.thehorners.com/pd-help/v0.1.1/help-else.zip"
+    },
+    "cyclone": {
+      "file": "help-cyclone.zip",
+      "sha256": "dec404797267bda856b4553affd5614dc030877e51743a39ce11f82033510bf7",
+      "bytes": 2534254,
+      "help_patches": 193,
+      "url": "https://github.com/davehorner/pd-help/releases/download/v0.1.1/help-cyclone.zip",
+      "browser_url": "https://dave.thehorners.com/pd-help/v0.1.1/help-cyclone.zip"
+    }
+  },
+  "catalog": {
+    "file": "catalog.json",
+    "bytes": 2525008,
+    "sha256": "f54e249f88d6bdb6e5391dbc0339b1ddc5b045025736314f8bf12118c8ae29b4",
+    "url": "https://github.com/davehorner/pd-help/releases/download/v0.1.1/catalog.json",
+    "browser_url": "https://dave.thehorners.com/pd-help/v0.1.1/catalog.json"
+  }
+}

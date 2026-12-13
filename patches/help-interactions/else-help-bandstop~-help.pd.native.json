@@ -1,0 +1,631 @@
+{
+  "started_at": "2026-12-13T02:24:51.323048+00:00",
+  "id": "else-help-bandstop~-help.pd",
+  "source_sha256": "f7d5f1ba7f374c6242a14b524d9d44e406eae2f3838a5589aa247082188d783e",
+  "platform": "native",
+  "status": "pass",
+  "recipe_scope": "Isolate the two nested output chains; exercise frequency, Q, bypass and nested slider, then assert that root GOP output volume enables and silences measured output. Semantic dispatch only, not pointer or device-audibility validation. Also bang the filter clear message and verify mute/unmute through the GOP bang button.",
+  "scope": "Semantic control dispatch and observed console/output levels; not pointer hit-testing, audible-device or full help validation.",
+  "controls_discovered": 19,
+  "controls_exercised": 9,
+  "steps_executed": 13,
+  "steps": [
+    {
+      "target": {
+        "id": 2147483654,
+        "path": [
+          27
+        ],
+        "index": null,
+        "kind": "obj",
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "actions": [
+          "value"
+        ],
+        "value": 0.550000011920929,
+        "low": 0.0,
+        "high": 1.0,
+        "label": "volume"
+      },
+      "request": {
+        "action": "value",
+        "value": 0,
+        "id": 2147483654
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -40.142597,
+        -40.142597,
+        -30.99284,
+        -30.99284,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 2147483698,
+        "path": [
+          39
+        ],
+        "index": null,
+        "kind": "obj",
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "actions": [
+          "value"
+        ],
+        "value": 0.550000011920929,
+        "low": 0.0,
+        "high": 1.0,
+        "label": "volume"
+      },
+      "request": {
+        "action": "value",
+        "value": 0,
+        "id": 2147483698
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -44.59365,
+        -44.59365,
+        -36.176453,
+        -36.176453,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 1661,
+        "path": [],
+        "index": 15,
+        "kind": "obj",
+        "text": "nbx 5 14 100 10000 1 0 empty empty empty 0 -8 0 10 #dcdcdc #000000 #000000 0 256",
+        "actions": [
+          "value"
+        ],
+        "value": 0.0,
+        "low": 100.0,
+        "high": 10000.0,
+        "label": ""
+      },
+      "request": {
+        "action": "value",
+        "value": 1000,
+        "id": 1661
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -44.318813,
+        -44.318813,
+        -36.156567,
+        -36.156567,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 1662,
+        "path": [],
+        "index": 16,
+        "kind": "obj",
+        "text": "nbx 5 14 0.1 100 1 0 empty empty empty 0 -8 0 10 #dcdcdc #000000 #000000 0 256",
+        "actions": [
+          "value"
+        ],
+        "value": 0.0,
+        "low": 0.10000000149011612,
+        "high": 100.0,
+        "label": ""
+      },
+      "request": {
+        "action": "value",
+        "value": 2,
+        "id": 1662
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -42.135338,
+        -42.135338,
+        -36.158062,
+        -36.158062,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 1700,
+        "path": [],
+        "index": 54,
+        "kind": "obj",
+        "text": "tgl 21 0 empty empty empty 17 7 0 10 #dcdcdc #000000 #000000 0 1",
+        "actions": [
+          "toggle",
+          "value"
+        ],
+        "value": 0.0,
+        "low": 0.0,
+        "high": 1.0,
+        "label": ""
+      },
+      "request": {
+        "action": "toggle",
+        "id": 1700
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -41.941902,
+        -41.941902,
+        -37.220566,
+        -37.220566,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 1700,
+        "path": [],
+        "index": 54,
+        "kind": "obj",
+        "text": "tgl 21 0 empty empty empty 17 7 0 10 #dcdcdc #000000 #000000 1 1",
+        "actions": [
+          "toggle",
+          "value"
+        ],
+        "value": 1.0,
+        "low": 0.0,
+        "high": 1.0,
+        "label": ""
+      },
+      "request": {
+        "action": "toggle",
+        "id": 1700
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -42.174126,
+        -42.174126,
+        -35.95987,
+        -35.95987,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 1712,
+        "path": [
+          27
+        ],
+        "index": 7,
+        "kind": "obj",
+        "text": "hsl 128 15 0.01 100 1 0 empty \\$0-Q-set empty -2 -8 0 10 #dcdcdc #000000 #000000 0 1",
+        "actions": [
+          "value"
+        ],
+        "value": 0.009999999776482582,
+        "low": 0.009999999776482582,
+        "high": 100.0,
+        "label": ""
+      },
+      "request": {
+        "action": "value",
+        "value": 2,
+        "id": 1712
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -42.08983,
+        -42.08983,
+        -36.1511,
+        -36.1511,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 1676,
+        "path": [],
+        "index": 30,
+        "kind": "msg",
+        "text": "clear",
+        "actions": [
+          "bang"
+        ],
+        "value": 0.0,
+        "low": null,
+        "high": null,
+        "label": null
+      },
+      "request": {
+        "action": "bang",
+        "id": 1676
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -42.149464,
+        -42.149464,
+        -35.680927,
+        -35.680927,
+        0.15
+      ]
+    },
+    {
+      "target": {
+        "id": 2147483649,
+        "path": [],
+        "index": null,
+        "kind": "obj",
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "actions": [
+          "value"
+        ],
+        "value": 0.550000011920929,
+        "low": 0.0,
+        "high": 1.0,
+        "label": "volume"
+      },
+      "request": {
+        "action": "value",
+        "value": 0.4,
+        "id": 2147483649
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -53.036995,
+        -53.036995,
+        -46.49817,
+        -46.49817,
+        0.15
+      ],
+      "sound_check": true
+    },
+    {
+      "target": {
+        "id": 2147483649,
+        "path": [],
+        "index": null,
+        "kind": "obj",
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "actions": [
+          "value"
+        ],
+        "value": 0.4000000059604645,
+        "low": 0.0,
+        "high": 1.0,
+        "label": "volume"
+      },
+      "request": {
+        "action": "value",
+        "value": 0,
+        "id": 2147483649
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -100.0,
+        -100.0,
+        -100.0,
+        -100.0,
+        0.15
+      ],
+      "sound_check": true
+    },
+    {
+      "target": {
+        "id": 2147483649,
+        "path": [],
+        "index": null,
+        "kind": "obj",
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "actions": [
+          "value"
+        ],
+        "value": 0.0,
+        "low": 0.0,
+        "high": 1.0,
+        "label": "volume"
+      },
+      "request": {
+        "action": "value",
+        "value": 0.4,
+        "id": 2147483649
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -53.08704,
+        -53.08704,
+        -46.840534,
+        -46.840534,
+        0.15
+      ],
+      "sound_check": true
+    },
+    {
+      "target": {
+        "id": 2147483653,
+        "path": [],
+        "index": null,
+        "kind": "obj",
+        "text": "bng 16 500 250 0 \\$0-mute-bng \\$0-mute-bng-set empty 17 7 0 10 #dcdcdc #000000 #000000",
+        "actions": [
+          "bang"
+        ],
+        "value": 0.0,
+        "low": 0.0,
+        "high": 127.0,
+        "label": ""
+      },
+      "request": {
+        "action": "bang",
+        "id": 2147483653
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -100.0,
+        -100.0,
+        -100.0,
+        -100.0,
+        0.15
+      ],
+      "sound_check": true
+    },
+    {
+      "target": {
+        "id": 2147483653,
+        "path": [],
+        "index": null,
+        "kind": "obj",
+        "text": "bng 16 500 250 0 \\$0-mute-bng \\$0-mute-bng-set empty 17 7 0 10 #dcdcdc #000000 #000000",
+        "actions": [
+          "bang"
+        ],
+        "value": 0.0,
+        "low": 0.0,
+        "high": 127.0,
+        "label": ""
+      },
+      "request": {
+        "action": "bang",
+        "id": 2147483653
+      },
+      "levels": [
+        1.0,
+        0.0,
+        -53.13878,
+        -53.13878,
+        -46.739876,
+        -46.739876,
+        0.15
+      ],
+      "sound_check": true
+    }
+  ],
+  "sound_observed_before_interaction": true,
+  "recording": {
+    "recording": false,
+    "events": [
+      {
+        "id": 2147483654,
+        "index": null,
+        "path": [
+          27
+        ],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "selector": "float",
+        "values": [
+          0.0
+        ],
+        "elapsed_ms": 185
+      },
+      {
+        "id": 2147483698,
+        "index": null,
+        "path": [
+          39
+        ],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "selector": "float",
+        "values": [
+          0.0
+        ],
+        "elapsed_ms": 836
+      },
+      {
+        "id": 1661,
+        "index": 15,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "nbx 5 14 100 10000 1 0 empty empty empty 0 -8 0 10 #dcdcdc #000000 #000000 1000 256",
+        "selector": "float",
+        "values": [
+          1000.0
+        ],
+        "elapsed_ms": 1396
+      },
+      {
+        "id": 1662,
+        "index": 16,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "nbx 5 14 0.1 100 1 0 empty empty empty 0 -8 0 10 #dcdcdc #000000 #000000 2 256",
+        "selector": "float",
+        "values": [
+          2.0
+        ],
+        "elapsed_ms": 1773
+      },
+      {
+        "id": 1700,
+        "index": 54,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "toggle",
+          "value"
+        ],
+        "text": "tgl 21 0 empty empty empty 17 7 0 10 #dcdcdc #000000 #000000 1 1",
+        "selector": "float",
+        "values": [
+          1.0
+        ],
+        "elapsed_ms": 2147
+      },
+      {
+        "id": 1700,
+        "index": 54,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "toggle",
+          "value"
+        ],
+        "text": "tgl 21 0 empty empty empty 17 7 0 10 #dcdcdc #000000 #000000 0 1",
+        "selector": "float",
+        "values": [
+          0.0
+        ],
+        "elapsed_ms": 2521
+      },
+      {
+        "id": 1712,
+        "index": 7,
+        "path": [
+          27
+        ],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "hsl 128 15 0.01 100 1 0 empty \\$0-Q-set empty -2 -8 0 10 #dcdcdc #000000 #000000 7305.77 1",
+        "selector": "float",
+        "values": [
+          2.0
+        ],
+        "elapsed_ms": 2939
+      },
+      {
+        "id": 1676,
+        "index": 30,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "bang"
+        ],
+        "text": "clear",
+        "selector": "bang",
+        "values": [],
+        "elapsed_ms": 3359
+      },
+      {
+        "id": 2147483649,
+        "index": null,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "selector": "float",
+        "values": [
+          0.4000000059604645
+        ],
+        "elapsed_ms": 3733
+      },
+      {
+        "id": 2147483649,
+        "index": null,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "selector": "float",
+        "values": [
+          0.0
+        ],
+        "elapsed_ms": 4292
+      },
+      {
+        "id": 2147483649,
+        "index": null,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "value"
+        ],
+        "text": "hsl 89 20 0 1 0 0 \\$0-slider \\$0-set-slider volume 17 9 0 14 #dcdcdc #000000 #000000 0 1",
+        "selector": "float",
+        "values": [
+          0.4000000059604645
+        ],
+        "elapsed_ms": 4852
+      },
+      {
+        "id": 2147483653,
+        "index": null,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "bang"
+        ],
+        "text": "bng 16 500 250 0 \\$0-mute-bng \\$0-mute-bng-set empty 17 7 0 10 #dcdcdc #000000 #000000",
+        "selector": "bang",
+        "values": [],
+        "elapsed_ms": 5366
+      },
+      {
+        "id": 2147483653,
+        "index": null,
+        "path": [],
+        "runtime_owner": null,
+        "actions": [
+          "bang"
+        ],
+        "text": "bng 16 500 250 0 \\$0-mute-bng \\$0-mute-bng-set empty 17 7 0 10 #dcdcdc #000000 #000000",
+        "selector": "bang",
+        "values": [],
+        "elapsed_ms": 5926
+      }
+    ],
+    "dropped": 0
+  },
+  "editor_version": null,
+  "console": [],
+  "console_message_count": 0,
+  "console_error_count": 0,
+  "console_may_be_truncated": false,
+  "sound_observed_after_interaction": true,
+  "checks": {
+    "no_dropped_events": true,
+    "console_complete": true,
+    "console_errors": true,
+    "events_dispatched": true,
+    "step_expectations": true,
+    "sound": true
+  },
+  "finished_at": "2026-12-13T02:24:59.086881+00:00"
+}

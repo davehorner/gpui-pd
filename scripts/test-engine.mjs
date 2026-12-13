@@ -52,3 +52,18 @@ assert.ok(Math.abs(engine.HEAPF32[(ptr>>2)+1]-0.5)<0.0001);
 assert.ok(Math.abs(engine.HEAPF32[(ptr>>2)+2]-0.6)<0.0001);
 engine._free(ptr);engine._libpd_unbind(bind);
 console.log(`PASS: upstream Pd nested DSP, message feedback, array read/write; peak=${peak.toFixed(4)}`);
+// #N struct uses a void message ABI even though its C implementation returns
+// a pointer. A mismatched registration traps before the canvas is opened.
+engine.FS.writeFile('/patches/main.pd',`#N struct wasm-template float x float y;
+#N canvas 0 0 400 300 12;
+#N canvas 0 0 200 200 wasm-template 0;
+#X obj 10 10 struct wasm-template float x float y;
+#X restore 10 10 pd wasm-template;
+#X obj 10 60 element wasm-template items;
+#X obj 10 100 readsf~;
+#X obj 10 140 writesf~;
+`);
+assert.equal(engine._gpui_pd_open(),64);
+engine.FS.writeFile('/patches/main.pd','#N canvas 0 0 400 300 12;\n');
+assert.equal(engine._gpui_pd_open(),64);
+console.log('PASS: serialized templates, element destructor and threadless streaming objects load and close without WASM traps');

@@ -1,6 +1,12 @@
 #![cfg(feature="ui")]
 extern crate gpui_kit as gpui;
 mod editor;
+mod help_search;
+mod help_catalog;
+mod help_playback;
+mod help_audition;
+mod interaction;
+mod control;
 mod patch_script;
 pub mod library;
 pub use pd_runtime::{live, model, vu, gop};
@@ -13,6 +19,10 @@ mod monitor;
 mod native_js;
 #[cfg(all(feature="native-host",not(target_family="wasm")))]
 pub mod native_host;
+#[cfg(all(feature="native-host",not(feature="help-none"),not(target_family="wasm")))]
+mod help_assets;
+#[cfg(all(feature="shell-bindings",not(target_family="wasm")))]
+pub mod shell_bindings;
 
 pub use editor::Editor;
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -24,15 +34,23 @@ pub use workspace::PdMenuAction;
 /// Services supplied by the application hosting an editor. Implementations may
 /// route audio, files and scripts without giving the editor application ownership.
 pub trait EditorHost {
+    /// Companion image bytes, resolved by the host within the opened library.
+    fn asset_bytes(&self,_name:&str)->Option<Vec<u8>>{None}
     fn dispatch(&self, command: &str, argument: &str) -> Result<(), String>;
     fn poll(&self)->Vec<(String,String)>{vec![]}
     fn native_files(&self)->bool{false}
+    fn take_help_results(&self)->Vec<serde_json::Value>{vec![]}
     fn output_levels(&self)->Option<[f32;7]>{None}
     fn mute_output(&self,_muted:bool){}
     fn volume_output(&self,_volume:f32){}
 }
 pub struct BrowserHost;
+#[cfg(target_family="wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen(module="/web/help-audition.js")]
+extern "C" {#[wasm_bindgen::prelude::wasm_bindgen(js_name=takeHelpResults)] fn browser_help_results()->String;}
 impl EditorHost for BrowserHost {
+    #[cfg(target_family="wasm")]
+    fn take_help_results(&self)->Vec<serde_json::Value>{serde_json::from_str(&browser_help_results()).unwrap_or_default()}
     fn dispatch(&self, command: &str, argument: &str) -> Result<(), String> { dispatch(command, argument) }
     #[cfg(target_family="wasm")]
     fn output_levels(&self)->Option<[f32;7]>{monitor_levels().try_into().ok()}
@@ -52,11 +70,14 @@ pub fn embedded_workspace_with_host(host: std::rc::Rc<dyn EditorHost>, window: &
 }
 /// Supply application-specific examples without changing the core editor catalog.
 pub fn embedded_workspace_with_examples(host: std::rc::Rc<dyn EditorHost>, examples:Vec<library::Example>, window: &mut Window, cx: &mut App) -> Entity<Workspace> {
+    embedded_workspace_with_tools(host,examples,true,window,cx)
+}
+fn embedded_workspace_with_tools(host: std::rc::Rc<dyn EditorHost>, examples:Vec<library::Example>, shell_tools:bool, window: &mut Window, cx: &mut App) -> Entity<Workspace> {
     register_fonts(cx);
     INPUT_WINDOW.with(|current|*current.borrow_mut()=Some(window.window_handle()));
     let editor = cx.new(|cx| Editor::with_host(host, window, cx));
     EDITOR.with(|current| *current.borrow_mut() = Some(editor.clone()));
-    cx.new(|cx| Workspace::with_examples(editor, examples, window, cx))
+    cx.new(|cx| Workspace::with_examples_and_tools(editor, examples, shell_tools, window, cx))
 }
 pub fn set_active(active: bool) {
     CONTROL_ACTIVE.store(active,std::sync::atomic::Ordering::Relaxed);
@@ -153,10 +174,21 @@ fn launch(cx: &mut App) {
         t.font_family = "Inter Variable".into();
         t.mono_font_family = "JetBrains Mono".into();
     });
+    let initial_bounds = cx.primary_display().map(|display| {
+        let available = display.visible_bounds();
+        let width = (f32::from(available.size.width) * 0.9).min(1280.);
+        let height = (f32::from(available.size.height) * 0.85).min(800.);
+        Bounds::new(
+            point(available.origin.x + (available.size.width - px(width)) / 2.,
+                  available.origin.y + (available.size.height - px(height)) / 2.),
+            size(px(width), px(height)),
+        )
+    });
     gpui_kit::open_window(
         WindowOptions {
+            window_bounds: initial_bounds.map(WindowBounds::Windowed),
             titlebar: Some(TitlebarOptions {
-                title: Some("Pure Data — GPUI".into()),
+                title: Some("gpui-pd".into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -166,7 +198,10 @@ fn launch(cx: &mut App) {
             INPUT_WINDOW.with(|current|*current.borrow_mut()=Some(window.window_handle()));
             let editor = cx.new(|cx| Editor::new(window, cx));
             EDITOR.with(|e| *e.borrow_mut() = Some(editor.clone()));
-            cx.new(|cx| Workspace::new(editor, window, cx))
+            let workspace=cx.new(|cx| Workspace::new(editor, window, cx));
+            #[cfg(not(target_family="wasm"))]
+            {let workspace=workspace.downgrade();cx.defer(move|cx|{let _=workspace.update(cx,|workspace,cx|workspace.help_command("{\"action\":\"random\"}",cx));});}
+            workspace
         },
     )
     .detach_and_log_err(cx);
@@ -198,6 +233,7 @@ pub fn editor_command(command: &str, argument: &str) -> Result<String, JsValue> 
     APPLICATION.with(|app| {
         if let Some(app) = app.borrow().as_ref() {
             app.update(|cx| {
+                if matches!(command,"help"|"help-metadata"|"chrome"|"javascript"){result=control::execute("editor",command,argument,cx);return;}
                 EDITOR.with(|e| {
                     if let Some(editor) = e.borrow().as_ref() {
                         result = editor.update(cx, |e, cx| e.command(command, argument, cx));
@@ -234,6 +270,8 @@ pub fn editor_canvas_focused() -> bool {
 
 #[cfg(not(any(target_os="android",target_os="ios")))]
 pub fn run_native() {
+    #[cfg(all(feature="mcp",not(target_family="wasm")))]
+    mcp::start_from_env().expect("Start MCP server");
     gpui_kit::application().with_assets(AppAssets).run(launch);
 }
 
@@ -245,6 +283,7 @@ extern "C" {
     #[wasm_bindgen::prelude::wasm_bindgen(js_name=setEditorVolume)] fn monitor_volume(volume:f32);
 }
 
+mod canvas_pan;
 static CONTROL_REGIONS:std::sync::Mutex<Vec<[f32;4]>>=std::sync::Mutex::new(Vec::new());
 static MONITOR_REGION:std::sync::Mutex<Option<[f32;4]>>=std::sync::Mutex::new(None);
 static CONTROL_ACTIVE:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(true);
@@ -260,6 +299,7 @@ pub fn editor_control_hit(x:f32,y:f32)->bool{control_hit([x,y])}
 #[cfg(target_family="wasm")]
 #[wasm_bindgen]
 pub fn editor_pointer(phase:u8,x:f32,y:f32,click_count:usize){
+    if phase==3{APPLICATION.with(|app|if let Some(app)=app.borrow().as_ref(){let _=app.update(|cx|EDITOR.with(|editor|if let Some(editor)=editor.borrow().as_ref(){editor.update(cx,|editor,cx|{editor.cancel_canvas_pointer();cx.notify();});}));});return;}
     APPLICATION.with(|app|if let Some(app)=app.borrow().as_ref(){let _=app.update(|cx|INPUT_WINDOW.with(|handle|if let Some(handle)=*handle.borrow(){let _=cx.update_window(handle,|_,window,cx|{
         let position=point(px(x),px(y));let event=match phase{
             0=>PlatformInput::MouseDown(MouseDownEvent{position,button:MouseButton::Left,click_count,..Default::default()}),
@@ -268,3 +308,30 @@ pub fn editor_pointer(phase:u8,x:f32,y:f32,click_count:usize){
         };window.dispatch_event(event,cx);
     });}));});
 }
+
+#[cfg(all(feature="mcp",not(target_family="wasm")))]
+mod mcp;
+
+/// Start an optional localhost MCP endpoint for an embedded native editor.
+/// Android hosts can forward this endpoint with adb; port zero selects a free port.
+#[cfg(all(feature="mcp",not(target_family="wasm")))]
+pub fn start_mcp(port:u16)->Result<std::net::SocketAddr,String>{mcp::start(port,None,true)}
+/// Run the native relay for browser editors, without opening a desktop window.
+#[cfg(all(feature="mcp",not(target_family="wasm")))]
+pub fn run_mcp_relay()->Result<(),String>{
+    let port=std::env::var("GPUI_PD_MCP_PORT").unwrap_or("8765".into()).parse().map_err(|_|"Invalid MCP port")?;
+    let token=std::env::var("GPUI_PD_MCP_BRIDGE_TOKEN").map_err(|_|"Set GPUI_PD_MCP_BRIDGE_TOKEN (at least 32 characters)")?;
+    mcp::start(port,Some(token),false)?;
+    loop{std::thread::park();}
+}
+/// Shared control entry for JavaScript hosts of browser editors.
+#[cfg(target_family="wasm")]
+#[wasm_bindgen]
+pub fn mcp_editor_command(workspace:&str,action:&str,argument:&str)->Result<String,JsValue>{
+    let mut result=Err("Editor is still starting".to_string());
+    APPLICATION.with(|app|if let Some(app)=app.borrow().as_ref(){app.update(|cx|{result=control::execute(workspace,action,argument,cx);});});
+    result.map_err(|e|JsValue::from_str(&e))
+}
+
+#[cfg(all(feature="mcp",not(target_family="wasm")))]
+mod mcp_remote;

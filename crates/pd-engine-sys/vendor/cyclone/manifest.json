@@ -1,0 +1,1310 @@
+{
+  "repository": "https://github.com/porres/pd-cyclone",
+  "revision": "07808c732ca506bb95fd08db7d74f5164ee65c1c",
+  "license": "BSD-3-Clause",
+  "files": [
+    {
+      "path": "shared/common/api.h",
+      "sha256": "f5ff7e759455eb46e10d950dd11ffcd334325ab428350a11b08d247ffef15dd3",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/clip.c",
+      "sha256": "6ca9305b3027a6d744dd68ab557efb61d885643e293de6cc1494f7d78b6ffe5b",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "clip_tilde_setup",
+        "Clip_tilde_setup"
+      ],
+      "names": [
+        "cyclone/clip~",
+        "Clip~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/delta.c",
+      "sha256": "68f7ce6467fd53f8b0a371400acdf5b5727fbf681776ea8d9f3112b37af1d457",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "delta_tilde_setup"
+      ],
+      "names": [
+        "delta~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/minimum.c",
+      "sha256": "39c6a7cf94728a77d5e5ed16ca7741ea8107aa8460f97770f7c38f30dec7fe9c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "minimum_tilde_setup"
+      ],
+      "names": [
+        "minimum~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/maximum.c",
+      "sha256": "ee935b8cceca441013ef4811a983bb29abd6c47ea0a3a1c306c534318486540e",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "maximum_tilde_setup"
+      ],
+      "names": [
+        "maximum~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/average.c",
+      "sha256": "347ba9d37d102dbfca7ddb2a47a4dde1263afaa4403a3e4d58a5a76500056ef9",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "average_tilde_setup"
+      ],
+      "names": [
+        "average~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/lores.c",
+      "sha256": "e8df62f14c09f736ef02caf30d73aa3332488c7c1eef578dba1457e7469d8d51",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "lores_tilde_setup"
+      ],
+      "names": [
+        "lores~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/svf.c",
+      "sha256": "89165b02df4b8aac2169a5d844122f1854d2df25b460f52a731bebcdeb51146c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "svf_tilde_setup"
+      ],
+      "names": [
+        "svf~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/split.c",
+      "sha256": "ceca5752c37d4ff48e44c03a79820e05cba3c337989147987b0becb0e54d6f64",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "split_setup"
+      ],
+      "names": [
+        "split"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/minimum.c",
+      "sha256": "356b3bc478cc489dc1478e4f260f673a1002c0ebd45b9840d37090b1e9851f02",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "minimum_setup"
+      ],
+      "names": [
+        "minimum"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/maximum.c",
+      "sha256": "45cd85af15cffadfb8d9e3ceda43058f8c152348746c57898a077b802614c08f",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "maximum_setup"
+      ],
+      "names": [
+        "maximum"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/peak.c",
+      "sha256": "37fc69d9a7c58d6e25427589ce6522edb9df46a9ad43027eed3038db225428cc",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "peak_setup",
+        "Peak_setup"
+      ],
+      "names": [
+        "peak",
+        "Peak"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/trough.c",
+      "sha256": "8b597d5e58c16657d1d98da5cea35fe5db7b1bd83dc7282c3a7c7f8831b0dcdd",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "trough_setup",
+        "Trough_setup"
+      ],
+      "names": [
+        "trough",
+        "Trough"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/togedge.c",
+      "sha256": "a39dd5b92f9bec4c705e33f32b73c3601d9b628e7e1b5570ae48ffa9223d89e4",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "togedge_setup",
+        "TogEdge_setup"
+      ],
+      "names": [
+        "togedge",
+        "TogEdge"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/snapshot.c",
+      "sha256": "3323ead5d9e43900b3605d97b0d28cdd9904ddcc5c6fde27c49ac75fc8795737",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "snapshot_tilde_setup",
+        "Snapshot_tilde_setup"
+      ],
+      "names": [
+        "cyclone/snapshot~",
+        "Snapshot~"
+      ]
+    },
+    {
+      "path": "documentation/extra_files/dsponoff~.pd",
+      "sha256": "a4ae14474f0ecae699a446f35c88f758d54abb3ac88e1b71632db7da11fa25c9",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "cyclone_objects/binaries/cyclone_lib.c",
+      "sha256": "3c4c32ee7092364b6b227f7874819d4c58b4c32884d8084f6ac2f274c6d1fa3a",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cyclone_setup"
+      ],
+      "names": [
+        "cyclone",
+        "!-",
+        "!/",
+        "cyclone/==~",
+        "cyclone/!=~",
+        "cyclone/<~",
+        "cyclone/>~",
+        "cyclone/<=~",
+        "cyclone/>=~",
+        "!-~",
+        "!/~",
+        "%~",
+        "+=~"
+      ],
+      "bare_names": [
+        "cyclone"
+      ]
+    },
+    {
+      "path": "shared/common/shared.h",
+      "sha256": "20fe1548101e1c2143ca4205f7bc9a5282955e0594975a7798cdd738df48be52",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "shared/common/magicbit.h",
+      "sha256": "aaa636e31e440b862fd46ddfeca054e04aad5fe6a288b932e65eac6a3179913e",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "shared/common/magicbit.c",
+      "sha256": "ac6fc6194ec99d8dec3eb4e3cb69573e56c184729513796838c6bb0e57a26b39",
+      "license": "BSD-3-Clause",
+      "support": true
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/acos.c",
+      "sha256": "a03fe4a204c492616595645739ac438392292b44687c42f523b0d9f21046ac1c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "acos_tilde_setup"
+      ],
+      "names": [
+        "acos~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/acosh.c",
+      "sha256": "0a58b086a623c1b0ad34c984060c5b8444968b1b6fb49d3bbcf5b799185e7e43",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "acosh_tilde_setup"
+      ],
+      "names": [
+        "acosh~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/asin.c",
+      "sha256": "8e1a38bc13db2376e62f365a5f80285f0b6a4179c5705be59fdf236931edc463",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "asin_tilde_setup"
+      ],
+      "names": [
+        "asin~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/asinh.c",
+      "sha256": "12c1f3369744c961790121cf85550816f006f2c802874507ddbba92cf3cc39ff",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "asinh_tilde_setup"
+      ],
+      "names": [
+        "asinh~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/atan.c",
+      "sha256": "4e75ce5e56900cc7c69b54130401c677e3c14b70e5c9baa43eeddcf650d4da81",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "atan_tilde_setup"
+      ],
+      "names": [
+        "atan~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/atan2.c",
+      "sha256": "007e6bd58fe1beb43b03468d77e6fb9fe03cd286d2c103b125d58e7576f59dde",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "atan2_tilde_setup"
+      ],
+      "names": [
+        "atan2~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/atanh.c",
+      "sha256": "e092cba14cac96c8058dd9289f887feedb86e49e89fe6161439530d379c998d9",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "atanh_tilde_setup"
+      ],
+      "names": [
+        "atanh~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/cosh.c",
+      "sha256": "6e75e64dd4c3392ac94a685d8dcb0067af209f3e9b2b3ee415186032c30c7e63",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cosh_tilde_setup"
+      ],
+      "names": [
+        "cosh~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/cosx.c",
+      "sha256": "2a0bc1a5ececdcb93d66a4cde36653a9eefddfb99b2825e4cbb1cf3954e314ca",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cosx_tilde_setup"
+      ],
+      "names": [
+        "cosx~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/sinh.c",
+      "sha256": "049261b3eb4b147e4d9171f20882fbd745fa35938c031df4f7cbc353ad96ab45",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "sinh_tilde_setup"
+      ],
+      "names": [
+        "sinh~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/sinx.c",
+      "sha256": "aa7801b5169d27df8b5c79feeab64f304c456f23edf953f70b455f37cbd2970c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "sinx_tilde_setup"
+      ],
+      "names": [
+        "sinx~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/tanh.c",
+      "sha256": "181b38f874736cb15d49b29f4f3d6bb22d46685e37883bba44b9a414f9963e83",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "tanh_tilde_setup"
+      ],
+      "names": [
+        "tanh~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/tanx.c",
+      "sha256": "d2e8b7e99ff8e70f41b149737d99a695b02a29043a2c656012c31f60fd9dd1f5",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "tanx_tilde_setup"
+      ],
+      "names": [
+        "tanx~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/acos.c",
+      "sha256": "3ed9a4d35927c90dcae2c6e6bd3b081131bbf1d54e9dfe45a6d0ae3bd952b1fd",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "acos_setup"
+      ],
+      "names": [
+        "acos"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/acosh.c",
+      "sha256": "2f0ddf26a755c78eddfc2f6fda72604e931ee536710bf4a25dfb573fd250852f",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "acosh_setup"
+      ],
+      "names": [
+        "acosh"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/asin.c",
+      "sha256": "9cc8a243b7e7764834a7e78bc68a006ea18991598ba5c2f0b3da9bd56cc09f75",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "asin_setup"
+      ],
+      "names": [
+        "asin"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/atanh.c",
+      "sha256": "ca9c7f724ceecf108d6d5fa19f5a4b9f80d8303fb41e469b9457df14ae96ddba",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "atanh_setup"
+      ],
+      "names": [
+        "atanh"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/cosh.c",
+      "sha256": "cb3462273ec2399827d936017a4a9abfc70c8448b0ed1adbdb58a4fbc809248d",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cosh_setup"
+      ],
+      "names": [
+        "cosh"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/sinh.c",
+      "sha256": "b09d456fe41eed60cb21dcf1846bf71a956594cff24089b90a7b1a6e1af5fa40",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "sinh_setup"
+      ],
+      "names": [
+        "sinh"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/tanh.c",
+      "sha256": "ddcc09ffab5a035f2886521e47a676c4cb448a57d80159d31533e6e4da947931",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "tanh_setup"
+      ],
+      "names": [
+        "tanh"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/train.c",
+      "sha256": "a60b8c967436aebf81ce89880a9cdf5431dda2d1ccfade886b65766234c84489",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "train_tilde_setup"
+      ],
+      "names": [
+        "train~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/uzi.c",
+      "sha256": "279cdbc7fa3301d1687d2fdfbd237c925a9465f4ac6e58213d52eedd8a3b0a68",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "uzi_setup",
+        "Uzi_setup"
+      ],
+      "names": [
+        "uzi",
+        "Uzi"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/prepend.c",
+      "sha256": "ddcfb0bfdde6c16963745d14c3e80671639bcabb2dfb159b6cc1e37e8b98f631",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "prepend_setup"
+      ],
+      "names": [
+        "prepend"
+      ]
+    },
+    {
+      "path": "shared/common/grow.c",
+      "sha256": "c4e7db9974132131a947deab0a633b55dbb0d283a11130d7f2341c8a9b7d170e",
+      "license": "BSD-3-Clause",
+      "support": true
+    },
+    {
+      "path": "shared/common/grow.h",
+      "sha256": "e20645bd404f57b769ccaf0ffac6f069a01aeb5de303917e93deb4cea4caa077",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "cyclone_objects/binaries/control/accum.c",
+      "sha256": "edf520f5c95c36864ef2811217c7e737814f788c3d7de90a2fceed23288ade8f",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "accum_setup"
+      ],
+      "names": [
+        "accum"
+      ],
+      "bare_names": [
+        "accum"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/asinh.c",
+      "sha256": "1a2ee93ac5d97b995179e16ae808338c6be833afdec5d16fd721b07bc4c28d03",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "asinh_setup"
+      ],
+      "names": [
+        "asinh"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/cartopol.c",
+      "sha256": "1d416b8ed320628c8ba61923aa117b17b1cab4773cd752c3f3832ce94d725e42",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cartopol_tilde_setup"
+      ],
+      "names": [
+        "cartopol~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/count.c",
+      "sha256": "76948ab18920d832867bfd3e40322d67127b9c0a418e11483a95133f9a1d7343",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "count_tilde_setup"
+      ],
+      "names": [
+        "count~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/cycle.c",
+      "sha256": "9500fa1b05408f57f526d2ba34705fa7d0f061a34f2ac08d6780106027ca3097",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cycle_tilde_setup"
+      ],
+      "names": [
+        "cycle~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/triangle.c",
+      "sha256": "0680d198e8b21b7f2526fdb0166405129bed540f6b346448890b49ec9ae4d2bf",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "triangle_tilde_setup"
+      ],
+      "names": [
+        "triangle~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/scale.c",
+      "sha256": "0aaa7a774f8f1fba8d0c6a7cae57deae584a8724625c9b47d4b595cf62f0c9bd",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "scale_tilde_setup"
+      ],
+      "names": [
+        "scale~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/line.c",
+      "sha256": "80199ec46167025fb119a600674228ce3f7a319e94186c6eaaedf783a974e4f1",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "line_tilde_setup",
+        "Line_tilde_setup"
+      ],
+      "names": [
+        "cyclone/line~",
+        "Line~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/bitand.c",
+      "sha256": "4a7c682c0a5b5a12ab5ad3433541a32c12ce28f83e8fa7e5391fb90ed61f4f8f",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bitand_tilde_setup"
+      ],
+      "names": [
+        "bitand~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/bitnot.c",
+      "sha256": "d7813c391a43de738cfadee0ae571d56bff78a3a03f51fb6fd6379360b06b530",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bitnot_tilde_setup"
+      ],
+      "names": [
+        "bitnot~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/bitor.c",
+      "sha256": "b4c75439e84fbf05925a29e0c8dadca0ed16860abdcd8a9bf77a92dcbc1de12c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bitor_tilde_setup"
+      ],
+      "names": [
+        "bitor~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/bitshift.c",
+      "sha256": "18f34a75d323e396bb9dcf81e270b2faeeb032a08bcd733486964e2cb468f6c8",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bitshift_tilde_setup"
+      ],
+      "names": [
+        "bitshift~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/bitxor.c",
+      "sha256": "525d0525aac50de3412b65bba361cbd8d68ff110d9966a512a01485cb107f263",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bitxor_tilde_setup"
+      ],
+      "names": [
+        "bitxor~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/atodb.c",
+      "sha256": "e4077c5bbe570123f6e837a5d76cb9160d75e170fbd02c382a91354e14170b07",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "atodb_tilde_setup"
+      ],
+      "names": [
+        "atodb~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/slide.c",
+      "sha256": "9d34345eaa82cbd0b289056964cc89550541d8c226854f0f44ca2f6e4643065d",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "slide_tilde_setup"
+      ],
+      "names": [
+        "slide~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/deltaclip.c",
+      "sha256": "966759e7eb12ab5ec56d3bec3d3bd26140b00dff06ba0228cee726a9223f9584",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "deltaclip_tilde_setup"
+      ],
+      "names": [
+        "deltaclip~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/rampsmooth.c",
+      "sha256": "93579881ac2cabf20fe3c223584f22dfbb12db1db69b5a4d2a91b572ab1da08c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "rampsmooth_tilde_setup"
+      ],
+      "names": [
+        "rampsmooth~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/spray.c",
+      "sha256": "1ebbd1af6232d084565e16b186f12b5c3c2310a8cde8ee81b698b2cbe4a437cb",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "spray_setup"
+      ],
+      "names": [
+        "spray"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/atodb.c",
+      "sha256": "2ade7e2b2403230bee4361aa5ffbd181a481fa8df410c98f7ee88cf84aca1bc2",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "atodb_setup"
+      ],
+      "names": [
+        "atodb"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/cartopol.c",
+      "sha256": "b77d37d6fc294d31deda16aed22789a0f75f5d893a11810f6b5a575e6de8c897",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cartopol_setup"
+      ],
+      "names": [
+        "cartopol"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/gate.c",
+      "sha256": "81dd872f64f6d432b45e3555739629896edd90c6b07801ff1b6e5b9d817f0581",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "gate_setup"
+      ],
+      "names": [
+        "gate"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/gate.c",
+      "sha256": "3a1c87429e8bace3361d90239ea530f30053e19917c3b6abcfb1ff40886c09d0",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "gate_tilde_setup"
+      ],
+      "names": [
+        "gate~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/selector.c",
+      "sha256": "041a10988a9be660dfa996878689cf8a5580e8f43d8256eab5ba3a959407f5ce",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "selector_tilde_setup"
+      ],
+      "names": [
+        "selector~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/abstractions/buffer~.pd",
+      "sha256": "78612b9d5555bddcf0d649ff4a7ea43efb964d7b42980e00487b5831a91d3b15",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "cyclone_objects/binaries/control/fromsymbol.c",
+      "sha256": "dc05c6b7762657e58ebb828802e3a40042f25cbfcd8d8de265ba0016003b3222",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "fromsymbol_setup"
+      ],
+      "names": [
+        "fromsymbol"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/join.c",
+      "sha256": "b40bbd97c287fa4e7bc0b1b6afb51bfde7abd250595ddb6b6e3fb239f170a4b6",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "join_setup"
+      ],
+      "names": [
+        "join"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/mstosamps.c",
+      "sha256": "37505095a10294eb404ce9e7a29dc26202466207760e31fa5b7d737eea3256ad",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "mstosamps_tilde_setup"
+      ],
+      "names": [
+        "mstosamps~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/wave.c",
+      "sha256": "ce9082eb3ca36775641810cec2bf16b745fb995c907e4be546466b99fef05029",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "wave_tilde_setup"
+      ],
+      "names": [
+        "wave~"
+      ]
+    },
+    {
+      "path": "shared/signal/cybuf.c",
+      "sha256": "0ad5518e5a5c37f7b1d11788e5a340c0a496d7fd00299c36ba9c34f51618bf45",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "shared/signal/cybuf.h",
+      "sha256": "d03203cb0174f09e839aed638a0f143861ece23052a14fe9c29a70e2fa4865e5",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "shared/common/shared.c",
+      "sha256": "0d626d8909f3bfaf2b4766a9ea7dc1d7534c83db9200b2067a0a2cb696fcc51b",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "shared/else_alloca.h",
+      "sha256": "6cc66093499a91625b78080ca0ffe491dc1747603573c16466e64dbc8019352e",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "cyclone_objects/binaries/control/midiparse.c",
+      "sha256": "a2e30095efc127110040850435ff53f041eede1df2ba076cfee14c3b866dd9e0",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "midiparse_setup"
+      ],
+      "names": [
+        "midiparse"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/midiformat.c",
+      "sha256": "d5dea488c635288e7a6314c23afc5bb5bf5fc007df84c1d27b99254e22873b96",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "midiformat_setup"
+      ],
+      "names": [
+        "midiformat"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/bitsafe.c",
+      "sha256": "8e9ce4bf2b20f0d98bfed7b7cdc7884bea56586b51cb1848541d89a89900c319",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bitsafe_tilde_setup"
+      ],
+      "names": [
+        "bitsafe~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/onepole.c",
+      "sha256": "8add6071c72b17a60ff7b4432252917166ddc9d6a0731c88c054d897565ea65d",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "onepole_tilde_setup"
+      ],
+      "names": [
+        "onepole~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/reson.c",
+      "sha256": "e5f72db8c0ddcd6874a1811134b96434c2bb944072e43592e20f8fa9b67bebdd",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "reson_tilde_setup"
+      ],
+      "names": [
+        "reson~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/sah.c",
+      "sha256": "042935a1725ad3695497fd4651a9e33a8d18a8ec95ff36f7bd224d0dd9c8c519",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "sah_tilde_setup"
+      ],
+      "names": [
+        "sah~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/index.c",
+      "sha256": "bc15797508e0486a134a1bb353cc0aa09f084c3bd969a9e196455d3adf07561d",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "index_tilde_setup"
+      ],
+      "names": [
+        "index~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/sampstoms.c",
+      "sha256": "decbc7dcff65faf088aa1e1341a4a62ff74478497024fe6771664302f2df3135",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "sampstoms_tilde_setup"
+      ],
+      "names": [
+        "sampstoms~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/dbtoa.c",
+      "sha256": "5f3758bb142174522459c885a7cc603a2639ded5d4d99f344700ebabe8f52cd7",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "dbtoa_tilde_setup"
+      ],
+      "names": [
+        "dbtoa~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/frameaccum.c",
+      "sha256": "29bfe9638a18b1f7d78b67fa66b5f9c804ebcda64efae56e80ed98958ec23b43",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "frameaccum_tilde_setup"
+      ],
+      "names": [
+        "frameaccum~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/framedelta.c",
+      "sha256": "be37187a301fc3764487285c07889acd97d62720d0d502eddd496bbfe9a91b31",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "framedelta_tilde_setup"
+      ],
+      "names": [
+        "framedelta~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/phasewrap.c",
+      "sha256": "0fc3029eed5af6f99b0fa96781bcbbe80164064b9db494bca703046d301fe758",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "phasewrap_tilde_setup"
+      ],
+      "names": [
+        "phasewrap~",
+        "_phasewrap1~",
+        "_phasewrap2~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/poltocar.c",
+      "sha256": "23e89b99f1c6b9e4d8d048fd40757eb438f4de47039bb5b2d860e33ad52bc0a0",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "poltocar_tilde_setup"
+      ],
+      "names": [
+        "poltocar~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/click.c",
+      "sha256": "5dc9b077b72258f396b6e5a41b2ab87f133b10993d275851dc6bbaceae9dd290",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "click_tilde_setup"
+      ],
+      "names": [
+        "click~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/lookup.c",
+      "sha256": "23c35b1ba01e7af021d26747d95eb3b8b92b536ae50fea7c169114f7522812ff",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "lookup_tilde_setup"
+      ],
+      "names": [
+        "lookup~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/tosymbol.c",
+      "sha256": "d26ea362caf37fe29d7ebe4380a0c547439eb2e6d9dc6def4183e3f636b61b0f",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "tosymbol_setup"
+      ],
+      "names": [
+        "tosymbol"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/unjoin.c",
+      "sha256": "5366339248213251b79d067e9689748b2ea59a7e898e178c32968da879ff14f4",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "unjoin_setup"
+      ],
+      "names": [
+        "unjoin"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/dbtoa.c",
+      "sha256": "f2ba91db093a944b3de7c805dc6c635953334f4bc8cb8e34060870ad461b40aa",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "dbtoa_setup"
+      ],
+      "names": [
+        "dbtoa"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/bondo.c",
+      "sha256": "057943b8f5894b6a4494a60b33a93c2069e16e5d7634fa61e798a9977e241566",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bondo_setup"
+      ],
+      "names": [
+        "bondo",
+        "_bondo_proxy"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/bucket.c",
+      "sha256": "bd93c73af9d175cd7701f5c61be53a292e30324ed2480befd58a4c001330e744",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "bucket_setup",
+        "Bucket_setup"
+      ],
+      "names": [
+        "bucket",
+        "Bucket"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/peek.c",
+      "sha256": "9437c789d6190a0497a3524a6672da1d9ad84ea02f9780ab1db92aa0a5c82131",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "peek_tilde_setup"
+      ],
+      "names": [
+        "peek~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/play.c",
+      "sha256": "4307156980116cd36aa9e62546eb29c064e4a463a36a441b13c5a9bddc52d045",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "play_tilde_setup"
+      ],
+      "names": [
+        "play~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/poltocar.c",
+      "sha256": "cf9a0cc75557ada271fbee6fb27f3e573b2ab48abd78f4d4b52e77385f297129",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "poltocar_setup"
+      ],
+      "names": [
+        "poltocar"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/scale.c",
+      "sha256": "b85ba750a8d2db379cc6e914dd38a363f133428a59e9cb57471cef2330ddac93",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "scale_setup"
+      ],
+      "names": [
+        "scale"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/midiflush.c",
+      "sha256": "16898d3c8b8a1cf1070c9552fd37962ff89682620a8d9351f74951f0244b14cb",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "midiflush_setup"
+      ],
+      "names": [
+        "midiflush"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/borax.c",
+      "sha256": "a31fd20ba1712b0946cca9ca91f12bb528bf976f2be6d8eb4415bb8407be8946",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "borax_setup",
+        "Borax_setup"
+      ],
+      "names": [
+        "borax",
+        "Borax"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/rand.c",
+      "sha256": "313fa2268f1978f968e74580cc81228751cbda642c9edbc95c1157174149f9da",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "rand_tilde_setup"
+      ],
+      "names": [
+        "rand~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/cycle.c",
+      "sha256": "27c80bbb7db8885c21db67d943c7f305f221bb2665133eb9a14eba1fcf87c65f",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "cycle_setup"
+      ],
+      "names": [
+        "cycle"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/counter.c",
+      "sha256": "d3f8735583ad27448d5d98d316ff5ee89ccbff811c9ee2add1fc53e0ed9a619b",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "counter_setup"
+      ],
+      "names": [
+        "counter",
+        "_counter_proxy"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/mean.c",
+      "sha256": "1413509eabb22c1b9d8acda76d800b95dfd84af672384345f0ae62d15f0baf60",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "mean_setup"
+      ],
+      "names": [
+        "mean"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/onebang.c",
+      "sha256": "60aee966d220a5a282fa9df5fb0f4446440276715ba910223b1c9a7171c58ff0",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "onebang_setup"
+      ],
+      "names": [
+        "onebang_proxy",
+        "onebang"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/funnel.c",
+      "sha256": "3a042b719bce5e552ad8304ac166186bd148709e4f979d3fd6f3e10587c3c34c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "funnel_setup"
+      ],
+      "names": [
+        "funnel",
+        "_funnel_proxy"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/pong.c",
+      "sha256": "d1f73300637a46a6f97d0cff20f5c87162026d7afd970d6d4941be03ef7204f7",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "pong_setup"
+      ],
+      "names": [
+        "pong"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/round.c",
+      "sha256": "f777598fc97882509a9f3e13027bc6df3b1978ed898ef17e6b94bed0bde63e49",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "round_setup"
+      ],
+      "names": [
+        "round"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/control/rdiv.c",
+      "sha256": "4cde80824dfce0900b0226cc40d83ea131b125e7f60b1edb48500e7d5b13e9ef",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "rdiv_setup"
+      ],
+      "names": [
+        "rdiv"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/allpass.c",
+      "sha256": "e4a69b509fb6f41a8e65ce5873964217f1f562380987780e727977a152f3c54e",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "allpass_tilde_setup"
+      ],
+      "names": [
+        "allpass~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/comb.c",
+      "sha256": "84c0b5d465de5c58ec528ec69368a989ce1333096d6c52ebbf471acd76a03d61",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "comb_tilde_setup"
+      ],
+      "names": [
+        "comb~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/buffir.c",
+      "sha256": "d16140ede950b6262295037b981f7ad920addd9dd77a03e2276da88f4a15fb86",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "buffir_tilde_setup"
+      ],
+      "names": [
+        "buffir~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/delay.c",
+      "sha256": "60462a55509626bc8ed3d638462d2de03faf3e184cccba962dc3682887002963",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "delay_tilde_setup"
+      ],
+      "names": [
+        "delay~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/avg.c",
+      "sha256": "a5417066f8a762083f0f6082c5535c423573db2667d4e839f178ac413af2d625",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "avg_tilde_setup"
+      ],
+      "names": [
+        "avg~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/peakamp.c",
+      "sha256": "69297736c625fa6804d011341de1198982f05057989ce0796e5c63b5598f96b8",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "peakamp_tilde_setup"
+      ],
+      "names": [
+        "peakamp~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/round.c",
+      "sha256": "a52937e32f047fafe18dd21ec700f7eb8b1a3731e7aeb60178be734f55c7a04c",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "round_tilde_setup"
+      ],
+      "names": [
+        "round~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/pong.c",
+      "sha256": "350d7bac4a29e6f670d0186b32d856e16e658d46151e321799721a96bd56f501",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "pong_tilde_setup"
+      ],
+      "names": [
+        "pong~"
+      ]
+    },
+    {
+      "path": "cyclone_objects/binaries/audio/poke.c",
+      "sha256": "f068989d4cc880114886dbd2b3a50e3f4035a7b91e7e9e11ffffc0f3860e56de",
+      "license": "BSD-3-Clause",
+      "setups": [
+        "poke_tilde_setup"
+      ],
+      "names": [
+        "poke~"
+      ]
+    }
+  ]
+}

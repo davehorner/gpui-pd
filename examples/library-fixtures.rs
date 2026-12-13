@@ -12,10 +12,12 @@ fn main() {
     let host=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/1-visible-dave/vendor/e-midi/e_midi/pd");
     let examples=if std::env::args().any(|a|a=="--host-songs"){
         serde_json::from_str(&std::fs::read_to_string(host.join("examples.json")).expect("e_midi song catalog is required for --host-songs")).unwrap()
-    }else{library::examples()};
+    }else if std::env::args().any(|a|a=="--pd-help"){library::pd_help_examples()}else{library::examples().into_iter().filter(|example|!example.id.starts_with("pd-help-")).collect()};
     let fixtures=examples.into_iter().map(|example:library::Example|{
         let path = if example.path.starts_with("music/") {
             host.parent().unwrap().join("puredata").join(example.path.strip_prefix("music/").unwrap())
+        } else if example.path.starts_with("extensions/") {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("patches").join(&example.path)
         } else { root.join(&example.path) };
         let source=std::fs::read_to_string(path).unwrap();
         let mut patch=Patch::parse(&source).unwrap_or_else(|error|panic!("{}: {error}",example.id));

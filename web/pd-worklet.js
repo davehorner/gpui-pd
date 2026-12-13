@@ -1,3 +1,4 @@
+import {AuditionAudio} from './help-audition.js';
 import createEngine from './engine/pd-engine.js';
 import {LiveEngine} from './live-engine.js';
 
@@ -45,10 +46,12 @@ class PureDataProcessor extends AudioWorkletProcessor {
   handle(data) {
     try {
       const e=this.engine,a=this.api;
-      if(data.type==='assets') {this.live.mount(data.files);this.port.postMessage({type:'assets-ready'});}
+      if(data.type==='help-capture-begin'){this.helpCapture=new AuditionAudio(sampleRate,data.seconds);}
+      else if(data.type==='help-capture-finish'){const capture=this.helpCapture?.finish();this.helpCapture=null;this.port.postMessage({type:'help-capture',report:data.report,capture},capture?[capture.wav]:[]);}
+      else if(data.type==='assets') {this.live.mount(data.files);this.port.postMessage({type:'assets-ready'});}
       else if(data.type==='music-level') {e._gpui_pd_music_level(data.value);this.live.api.gopValues();}
       else if(data.type==='load') {
-        this.loaded=false;
+        this.loaded=false;this.helpCapture?.reset();
         this.setMeters(data.document);this.meterFeedback.clear();
         const stats=this.live.load(data.document);
         this.port.postMessage({type:'gop',views:this.live.gops});this.frame=64;this.loaded=true;this.port.postMessage({type:'loaded',stats});
@@ -84,6 +87,7 @@ class PureDataProcessor extends AudioWorkletProcessor {
       const base=this.pointer+this.frame*2;
       for(let channel=0;channel<output.length;channel++)output[channel][f]=e.HEAPF32[base+Math.min(channel,1)];
       for(let channel=0;channel<2;channel++){const value=output[Math.min(channel,output.length-1)][f];this.outputSum[channel]+=value*value;this.outputPeak[channel]=Math.max(this.outputPeak[channel],Math.abs(value));}
+      this.helpCapture?.push(output[0][f],output[Math.min(1,output.length-1)][f]);
       this.frame++;
     }
     this.meterFrames+=frames;

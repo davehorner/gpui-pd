@@ -4,6 +4,7 @@
 
 extern void bob_tilde_setup(void);
 extern void gpui_js_setup(void);
+extern void gpui_pd_child_setup(void);
 extern void lrshift_tilde_setup(void);
 static void *patch;
 extern void gpui_pd_editor_reset(void);
@@ -50,8 +51,13 @@ int gpui_pd_init(int sample_rate) {
     libpd_set_messagehook(browser_message);
     libpd_init();
     gpui_js_setup();
+    gpui_pd_child_setup();
     bob_tilde_setup();
     lrshift_tilde_setup();
+#ifdef GPUI_EXT_ELSE_KEYBOARD
+    extern void gpui_pd_keyboard_setup(void);
+    gpui_pd_keyboard_setup();
+#endif
     return libpd_init_audio(0, 2, sample_rate);
 }
 int gpui_pd_open_at(const char *directory) {

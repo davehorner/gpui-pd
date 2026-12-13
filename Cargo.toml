@@ -1,6 +1,6 @@
 [package]
 name = "gpui-pd"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.100"
 authors = ["David Horner"]
@@ -12,7 +12,7 @@ categories = ["multimedia::audio", "gui"]
 publish = ["crates-io"]
 license = "MIT"
 description = "GPUI Kit editor for the reusable Pure Data runtime"
-include = ["/src/**", "/examples/**", "/scripts/pd-shell/**", "/assets/**", "/patches/**", "/web/*.js", "/public/library/manifest.json", "/public/library/assets.bin", "/public/licenses/**", "/build.rs", "/README.md", "/RELEASING.md", "/LICENSE"]
+include = ["/src/**", "/examples/**", "/scripts/pd-shell/**", "/assets/**", "/patches/**", "!/patches/extensions/**", "!/patches/help-metadata.json", "!/patches/pd-help.json", "!/patches/pd-help-search.json", "/help-release.json", "/web/*.js", "/public/library/core-manifest.json", "/public/library/core-assets.bin", "/public/licenses/**", "/build.rs", "/README.md", "/RELEASING.md", "/LICENSE"]
 
 [package.metadata.docs.rs]
 features = ["web-assets"]
@@ -27,11 +27,18 @@ resolver = "3"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["ui"]
+media-gstreamer = ["ext-else", "native-host", "pd-runtime/media-gstreamer"]
+ext-cyclone = ["pd-runtime/ext-cyclone"]
+default = ["ui", "bundled-library"]
+bundled-library = []
+help-none = []
 ui = ["dep:gpui-kit"]
 shell = ["ui", "dep:gpui-shell"]
+shell-bindings = ["shell", "native-host"]
+ext-else = ["pd-runtime/ext-else"]
 web-assets = ["pd-runtime/web-assets"]
-native-host = ["ui", "pd-runtime/native", "dep:cpal", "dep:rquickjs"]
+native-host = ["ui", "pd-runtime/native", "dep:cpal", "dep:rquickjs", "dep:help-http", "dep:help-zip", "dep:sha2"]
+mcp = ["native-host", "dep:rmcp", "dep:tokio", "dep:axum", "dep:futures-util", "dep:uuid"]
 
 [[bin]]
 name = "gpui-pd"
@@ -47,19 +54,32 @@ name = "library-fixtures"
 required-features = ["ui"]
 
 [[bin]]
+name = "gpui-pd-shell"
+path = "src/bin/shell.rs"
+required-features = ["shell-bindings"]
+
+[[bin]]
 name = "gpui-pd-assets"
 path = "src/bin/assets.rs"
 required-features = ["web-assets"]
 
 [dependencies]
 web-time = "1.1"
-pd-runtime = { path = "crates/pd-runtime", version = "0.1.2" }
+pd-runtime = { path = "crates/pd-runtime", version = "0.1.3" }
 gpui-kit = { version = "=0.13.0", optional = true, default-features = false, features = ["gpui-pre", "component", "assets"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures-channel = "0.3"
-
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+help-http = { package = "gpui-pre-reqwest", version = "0.12.15", default-features = false, features = ["blocking", "rustls-tls-native-roots"], optional = true }
+help-zip = { package = "zip", version = "2.4", default-features = false, features = ["deflate"], optional = true }
+sha2 = { version = "0.10", optional = true }
+rmcp = { version = "3.13.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"], optional = true }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "time"], optional = true }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws", "query"], optional = true }
+
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"], optional = true }
+uuid = { version = "1.29.3", features = ["v4"], optional = true }
 cpal = { version = "0.18.2", optional = true }
 rquickjs = { package = "quickjs-jit", version = "=0.14.1", optional = true }
 gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs", "components"], optional = true }
@@ -81,3 +101,12 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+
+[[bin]]
+name = "gpui-pd-mcp"
+path = "src/bin/mcp.rs"
+required-features = ["mcp"]
+
+[[example]]
+name = "audit-help"
+required-features = ["native-host"]

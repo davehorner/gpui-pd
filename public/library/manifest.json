@@ -1394,51 +1394,27 @@
       "length": 1650
     },
     {
-      "path": "/pd/extra/complex-mod~-help.pd",
-      "url": "files/extra/complex-mod~-help.pd",
-      "origin": "pure-data",
-      "sha256": "b000b7e4f86acf2ddb4f171746008ade66e5f32c2e57a648638fb63766e7014e",
-      "offset": 1438955,
-      "length": 2695
-    },
-    {
       "path": "/pd/extra/complex-mod~.pd",
       "url": "files/extra/complex-mod~.pd",
       "origin": "pure-data",
       "sha256": "be216537fcd2451df8708ab14503467fbd3be6032f79a821cfe5d2e251b5bff8",
-      "offset": 1441650,
+      "offset": 1438955,
       "length": 643
-    },
-    {
-      "path": "/pd/extra/hilbert~-help.pd",
-      "url": "files/extra/hilbert~-help.pd",
-      "origin": "pure-data",
-      "sha256": "afb144445dd64fed04f7949b99a99b1f9ea0159fd1fc05471c361b35e59d7c84",
-      "offset": 1442293,
-      "length": 2631
     },
     {
       "path": "/pd/extra/hilbert~.pd",
       "url": "files/extra/hilbert~.pd",
       "origin": "pure-data",
       "sha256": "d7fd694231e2921f79eef4bc18b21d83dabbb372eb3c0b3b949cea7f1f390920",
-      "offset": 1444924,
+      "offset": 1439598,
       "length": 908
-    },
-    {
-      "path": "/pd/extra/output~-help.pd",
-      "url": "files/extra/output~-help.pd",
-      "origin": "pure-data",
-      "sha256": "738cef3bace90345e24a74dd6efce9969201556cd027cd000fbcd9445525b45b",
-      "offset": 1445832,
-      "length": 2657
     },
     {
       "path": "/pd/extra/output~.pd",
       "url": "files/extra/output~.pd",
       "origin": "pure-data",
       "sha256": "90030b6fc00228b681fe23c30257a4a9e5024ce85479cd262d9f8c34179fc730",
-      "offset": 1448489,
+      "offset": 1440506,
       "length": 4677
     },
     {
@@ -1446,7 +1422,7 @@
       "url": "files/extra/README.txt",
       "origin": "pure-data",
       "sha256": "a81f6bfacdc67535d3d6536deef4903978cd573aa683b1de6e1a415445798390",
-      "offset": 1453166,
+      "offset": 1445183,
       "length": 1275
     },
     {
@@ -1454,7 +1430,7 @@
       "url": "files/extra/rev1-final.pd",
       "origin": "pure-data",
       "sha256": "1312cf91a6bf4d95be381ced85373f7b72e4af03c020ce8daa7861fedaa896fc",
-      "offset": 1454441,
+      "offset": 1446458,
       "length": 2514
     },
     {
@@ -1462,55 +1438,31 @@
       "url": "files/extra/rev1-stage.pd",
       "origin": "pure-data",
       "sha256": "667aeb7ba04ac7496ab480db50f71f499348bca5a3bff05bfdcf5e6cea989101",
-      "offset": 1456955,
+      "offset": 1448972,
       "length": 2277
-    },
-    {
-      "path": "/pd/extra/rev1~-help.pd",
-      "url": "files/extra/rev1~-help.pd",
-      "origin": "pure-data",
-      "sha256": "4b9a8913c9707acb5410c7ba0c2d167f2e4f2bce9294560fddb1034b32c68e9a",
-      "offset": 1459232,
-      "length": 4476
     },
     {
       "path": "/pd/extra/rev1~.pd",
       "url": "files/extra/rev1~.pd",
       "origin": "pure-data",
       "sha256": "48745790aa1039c72882799af4ba41d9e4f84f57fda23f93a54d62be07a4b253",
-      "offset": 1463708,
+      "offset": 1451249,
       "length": 1647
-    },
-    {
-      "path": "/pd/extra/rev2~-help.pd",
-      "url": "files/extra/rev2~-help.pd",
-      "origin": "pure-data",
-      "sha256": "d1b23aca18cc450e5bdb48355a55cefb5fea155ff524fb22ac23d67f301f85c0",
-      "offset": 1465355,
-      "length": 5543
     },
     {
       "path": "/pd/extra/rev2~.pd",
       "url": "files/extra/rev2~.pd",
       "origin": "pure-data",
       "sha256": "47a382f18d93816ecc8e0d5d2b6a14aeb158b9f664674c87b67129b495b75304",
-      "offset": 1470898,
+      "offset": 1452896,
       "length": 5744
-    },
-    {
-      "path": "/pd/extra/rev3~-help.pd",
-      "url": "files/extra/rev3~-help.pd",
-      "origin": "pure-data",
-      "sha256": "b19b97132f7cecda327fd721c4cc38cfd7e524a90d25d4220b391ba2d967bc0c",
-      "offset": 1476642,
-      "length": 5838
     },
     {
       "path": "/pd/extra/rev3~.pd",
       "url": "files/extra/rev3~.pd",
       "origin": "pure-data",
       "sha256": "0a01f1a89694ae253609c2d5f4864c48d2d09ba501f0e7403b111af27948884e",
-      "offset": 1482480,
+      "offset": 1458640,
       "length": 12656
     }
   ]

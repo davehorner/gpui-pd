@@ -6,6 +6,13 @@
   "npm": false,
   "debug": false,
   "compatibility": [
-    "m_obj.c: register existing _inlet_wrong adapter for typed inlet errors"
+    "m_obj.c: exact typed-inlet error adapter",
+    "g_template.c: void message adapter for saved struct declarations",
+    "g_traversal.c: one-argument element destructor",
+    "s_loader.c: own cached module names across instances",
+    "d_soundfile.c: guard failed streaming-thread startup and cleanup"
+  ],
+  "limitations": [
+    "Streaming-file playback/recording requires a threaded engine"
   ]
 }

@@ -45,14 +45,28 @@ jobs:
           key: gpui-pd-tools-${{ runner.os }}-emsdk-7.0.4-bindgen-0.2.127-rust-1.100.0
       - name: Install pinned Emscripten and wasm-bindgen
         run: ./scripts/setup.ps1
+      - name: Audit source and help licensing
+        run: python scripts/audit-licenses.py
       - name: Build optimized UI and Pd engine
         run: ./scripts/build-web.ps1
       - name: Check the published site contents
         run: python scripts/verify-web-dist.py
       - name: Test native documents and Pd instances
         run: cargo test --locked -p pd-runtime --features native -- --test-threads=1
+      - name: Prepare developer help cache for explicit runtime tests
+        run: python scripts/fetch-help.py --profile default --destination target/pd-help
+      - name: Test default no-help and full-help native editor features
+        run: |
+          cargo test --locked --no-default-features --features ui,bundled-library,native-host,help-none --lib -- --test-threads=1
+          if ($LASTEXITCODE) { throw 'Default no-help editor regression failed' }
+          $env:GPUI_PD_HELP_CACHE = Join-Path (Get-Location) 'target/pd-help'
+          $env:GPUI_PD_HELP_OFFLINE = '1'
+          cargo test --locked --features shell-bindings,ext-else,ext-cyclone,mcp --lib -- --test-threads=1
+          if ($LASTEXITCODE) { throw 'Full-help native editor regression failed' }
       - name: Test the real Pd WASM engine and embedded editor host
         run: |
+          node scripts/test-help-library.mjs
+          if ($LASTEXITCODE) { throw 'Runtime help loader regression failed' }
           node scripts/test-engine.mjs
           if ($LASTEXITCODE) { throw 'Pd engine regression failed' }
           node scripts/test-editor-demo-waveforms.mjs

@@ -9,6 +9,14 @@
 #include <stdio.h>
 
 extern t_canvas *gpui_pd_root(void);
+#ifdef GPUI_EXT_ELSE
+extern float gpui_else_numbox_value(void *),gpui_else_knob_value(void *),gpui_else_button_value(void *),gpui_else_popmenu_value(void *);
+extern int gpui_else_scope_size(void *),gpui_else_scope_read(void *,float *,int),gpui_else_popmenu_count(void *);
+extern const char *gpui_else_popmenu_item(void *,int);
+#endif
+#if defined(GPUI_EXT_ELSE) || defined(GPUI_EXT_ELSE_KEYBOARD)
+extern int gpui_else_keyboard_read(void *,float *,int);
+#endif
 typedef struct {
     t_gobj *object;
     t_canvas *owner;
@@ -42,6 +50,7 @@ static int transaction, dsp_before;
 #endif
 
 void gpui_pd_gop_reset(void);
+static void prune_runtime(void);
 static t_slot *slot(unsigned id) { if(id&0x80000000u){unsigned i=id&0x7fffffffu;return i<gop_capacity&&gop_slots[i].object?gop_slots+i:0;} return id && id < capacity && slots[id].object ? slots+id : 0; }
 static t_slot *reserve(unsigned id) {
     if(id&0x80000000u){
@@ -66,6 +75,31 @@ static t_canvas *owner(unsigned id) {
     t_slot *s=slot(id);
     return s && pd_class(&s->object->g_pd)==canvas_class ? (t_canvas *)s->object : 0;
 }
+void gpui_pd_canvas_focus(unsigned id,int active) {
+#ifdef GPUI_EXT_ELSE
+    extern void gpui_else_canvas_focus(t_canvas*,int);
+    gpui_else_canvas_focus(owner(id),active);
+#endif
+#ifdef GPUI_EXT_CYCLONE
+    extern void gpui_cyclone_active_focus(void *,int);
+    gpui_cyclone_active_focus(owner(id),active);
+#else
+    (void)id;(void)active;
+#endif
+}
+void gpui_pd_canvas_state(unsigned id,int active,int visible,int editing,float x,float y,float width,float height){
+#ifdef GPUI_EXT_ELSE
+    extern void gpui_else_canvas_state(t_canvas*,int,int,int,float,float,float,float);
+    gpui_else_canvas_state(owner(id),active,visible,editing,x,y,width,height);
+#endif
+    gpui_pd_canvas_focus(id,active);
+}
+void gpui_pd_canvas_mouse(unsigned id,int phase,float x,float y,int button,float screen_x,float screen_y,float dx,float dy){
+#ifdef GPUI_EXT_ELSE
+    extern void gpui_else_canvas_mouse(t_canvas*,int,float,float,int,float,float,float,float);
+    gpui_else_canvas_mouse(owner(id),phase,x,y,button,screen_x,screen_y,dx,dy);
+#endif
+}
 void gpui_pd_editor_reset(void) {
     gpui_pd_gop_reset();
     for (unsigned i=1;i<capacity;i++) if (slots[i].object && slots[i].input_alias)
@@ -88,10 +122,10 @@ int gpui_pd_create(unsigned id,unsigned parent,const char *fragment) {
     if (!canvas || !s || s->object) return -1;
     t_gobj *tail=canvas->gl_list;while(tail&&tail->g_next)tail=tail->g_next;
     t_binbuf *b=binbuf_new();binbuf_text(b,fragment,strlen(fragment));
-    t_pd *boundn=s__N.s_thing,*bounda=gensym("#A")->s_thing;
-    s__N.s_thing=&pd_canvasmaker;gensym("#A")->s_thing=0;
+    t_pd *boundn=s__N.s_thing,*bounda=gensym("#A")->s_thing,*boundc=gensym("#C")->s_thing;
+    s__N.s_thing=&pd_canvasmaker;gensym("#A")->s_thing=0;gensym("#C")->s_thing=0;
     canvas_setcurrent(canvas);binbuf_eval(b,0,0,0);canvas_unsetcurrent(canvas);binbuf_free(b);
-    s__N.s_thing=boundn;gensym("#A")->s_thing=bounda;
+    s__N.s_thing=boundn;gensym("#A")->s_thing=bounda;gensym("#C")->s_thing=boundc;
     t_gobj *created=tail?tail->g_next:canvas->gl_list;
     if (!created || created->g_next) return -2;
     s->object=created;s->owner=canvas;return 0;
@@ -99,11 +133,11 @@ int gpui_pd_create(unsigned id,unsigned parent,const char *fragment) {
 int gpui_pd_bridge(unsigned id,int flags) {
     t_slot *s=slot(id);if(!s)return -1;if(s->flags)return 0;s->flags=flags;
     char name[80];
-    if(flags&3) {
+    if(flags&11) {
         snprintf(name,sizeof(name),(flags&2)?"__gpui_array_%u":"__gpui_in_%u",id);
         s->input_alias=gensym(name);pd_bind(&s->object->g_pd,s->input_alias);
     }
-    if(flags&5) {
+    if(flags&13) {
         snprintf(name,sizeof(name),"__gpui_out_%u",id);
         t_atom args[4];SETFLOAT(args,0);SETFLOAT(args+1,0);SETSYMBOL(args+2,gensym("s"));SETSYMBOL(args+3,gensym(name));
         t_gobj *tail=s->owner->gl_list;while(tail&&tail->g_next)tail=tail->g_next;
@@ -113,7 +147,7 @@ int gpui_pd_bridge(unsigned id,int flags) {
         if(!sink)return -2;
         /* VU outlets report the meter's actual RMS and peak values. Tapping
            its inputs loses receive-symbol updates and the second inlet. */
-        if((flags&5)&&object&&obj_noutlets(object)>0) obj_connect(object,0,sink,0);
+        if(!(flags&8)&&(flags&5)&&object&&obj_noutlets(object)>0) obj_connect(object,0,sink,0);
         else if(object&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"gatom")){
             t_binbuf *saved=binbuf_new();gobj_save(s->object,saved);
             if(binbuf_getnatom(saved)>10){
@@ -191,10 +225,22 @@ int gpui_pd_canvas_message(unsigned id,const char *selector,const char *argument
 }
 int gpui_pd_array_size(unsigned id) {
     t_slot *s=slot(id);int n;t_word *data;
+#ifdef GPUI_EXT_ELSE
+    if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"scope~"))return gpui_else_scope_size(s->object);
+#endif
+#if defined(GPUI_EXT_ELSE) || defined(GPUI_EXT_ELSE_KEYBOARD)
+    if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"keyboard"))return 128;
+#endif
     return s&&pd_class(&s->object->g_pd)==garray_class&&garray_getfloatwords((t_garray *)s->object,&n,&data)?n:-1;
 }
 int gpui_pd_array_read(unsigned id,float *output,int count) {
     t_slot *s=slot(id);int n;t_word *data;
+#ifdef GPUI_EXT_ELSE
+    if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"scope~"))return gpui_else_scope_read(s->object,output,count);
+#endif
+#if defined(GPUI_EXT_ELSE) || defined(GPUI_EXT_ELSE_KEYBOARD)
+    if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"keyboard"))return gpui_else_keyboard_read(s->object,output,count);
+#endif
     if(!s||pd_class(&s->object->g_pd)!=garray_class||!garray_getfloatwords((t_garray *)s->object,&n,&data)||count>n)return -1;
     for(int i=0;i<count;i++)output[i]=data[i].w_float;return 0;
 }
@@ -214,6 +260,7 @@ unsigned gpui_pd_object_address(unsigned id){t_slot *s=slot(id);return s?(unsign
 /* GOP aliases refer to the real instantiated abstraction objects. They never
    become saved document objects or change abstraction arguments / $0 identity. */
 void gpui_pd_gop_reset(void) {
+    prune_runtime();
     next_runtime=0;
     for(unsigned i=1;i<gop_capacity;i++)if(gop_slots[i].object){
         t_slot s=gop_slots[i];memset(gop_slots+i,0,sizeof(s));
@@ -240,9 +287,14 @@ static void gop_quote(t_gop_json *b,const char *p,int n){
 static int gop_flags(t_gobj *object){
     const char *name=class_getname(pd_class(&object->g_pd));
     if(pd_class(&object->g_pd)==garray_class)return 2;
-    if(!strcmp(name,"gatom")||!strcmp(name,"message"))return 1;
+    if(!strcmp(name,"keyboard"))return 65;
+    if(!strcmp(name,"gatom")||!strcmp(name,"message")||!strcmp(name,"pad"))return 1;
     if(!strcmp(name,"vu"))return 4;
-    if(!strcmp(name,"bng")||!strcmp(name,"tgl")||!strcmp(name,"hsl")||!strcmp(name,"hradio")||!strcmp(name,"nbx"))return 1;
+    if(!strcmp(name,"numbox~"))return 8;
+    if(!strcmp(name,"scope~"))return 16;
+    if(!strcmp(name,"note"))return 32;
+    if(!strcmp(name,"knob")||!strcmp(name,"button")||!strcmp(name,"popmenu"))return 1;
+    if(!strcmp(name,"bng")||!strcmp(name,"tgl")||!strcmp(name,"hsl")||!strcmp(name,"vsl")||!strcmp(name,"hradio")||!strcmp(name,"vradio")||!strcmp(name,"nbx"))return 1;
     return 0;
 }
 static int runtime_hidden(t_gobj *object){
@@ -253,7 +305,7 @@ static int runtime_hidden(t_gobj *object){
 static unsigned runtime_id(t_gobj *object,t_canvas *canvas){
     for(unsigned i=1;i<capacity;i++)if(slots[i].object==object)return i;
     for(unsigned i=1;i<gop_capacity;i++)if(gop_slots[i].object==object)return 0x80000000u|i;
-    unsigned i=++next_runtime;while(i<gop_capacity&&gop_slots[i].object)i++;next_runtime=i;
+    unsigned i=1;while(i<gop_capacity&&gop_slots[i].object)i++;next_runtime=i;
     unsigned id=0x80000000u|i;t_slot *entry=reserve(id);if(!entry)return 0;
     entry->object=object;entry->owner=canvas;return id;
 }
@@ -262,7 +314,12 @@ static void runtime_control(t_gop_json *json,t_gobj *object,t_canvas *canvas,flo
     t_binbuf *saved=binbuf_new();gobj_save(object,saved);char *source;int length;binbuf_gettext(saved,&source,&length);
     char prefix[256];snprintf(prefix,sizeof(prefix),"%s{\"id\":%u,\"x\":%g,\"y\":%g,\"flags\":%d,",*comma?",":"",id,x,y,flags);gop_text(json,prefix);
     if(flags&2){snprintf(prefix,sizeof(prefix),"\"width\":%d,\"height\":%d,\"range\":[%g,%g],",canvas->gl_pixwidth,canvas->gl_pixheight,canvas->gl_y1,canvas->gl_y2);gop_text(json,prefix);}
-    if(pd_class(&object->g_pd)!=garray_class){t_text *text=(t_text *)object;if(text->te_binbuf&&(text->te_type==T_TEXT||text->te_type==T_MESSAGE||text->te_type==T_OBJECT)){char *display;int size;binbuf_gettext(text->te_binbuf,&display,&size);gop_text(json,"\"display\":");gop_quote(json,display,size);gop_text(json,",");freebytes(display,size);}}
+    if(pd_class(&object->g_pd)!=garray_class&&pd_checkobject(&object->g_pd)){t_text *text=(t_text *)object;if(text->te_binbuf&&(text->te_type==T_TEXT||text->te_type==T_MESSAGE||text->te_type==T_OBJECT)){char *display;int size;binbuf_gettext(text->te_binbuf,&display,&size);gop_text(json,"\"display\":");gop_quote(json,display,size);gop_text(json,",");freebytes(display,size);}}
+#ifdef GPUI_EXT_ELSE
+    if(!strcmp(class_getname(pd_class(&object->g_pd)),"popmenu")){
+        gop_text(json,"\"choices\":[");int count=gpui_else_popmenu_count(object);for(int i=0;i<count&&i<1024;i++){if(i)gop_text(json,",");const char *item=gpui_else_popmenu_item(object,i);gop_quote(json,item,strlen(item));}gop_text(json,"],");
+    }
+#endif
     gop_text(json,"\"source\":");gop_quote(json,source,length);gop_text(json,"}");*comma=1;
     freebytes(source,length);binbuf_free(saved);if(flags)gpui_pd_bridge(id,flags);
 }
@@ -290,7 +347,26 @@ static void runtime_graph(t_gop_json *json,unsigned id,t_canvas *canvas,int *com
     int child_comma=0;if(canvas->gl_isgraph)gop_controls(json,canvas,-canvas->gl_xmargin,-canvas->gl_ymargin,0,&child_comma);
     gop_text(json,"]}");*comma=1;
 }
+/* Abstractions such as display dynamically replace decorative canvases.
+   Check pointer membership before touching a previously observed object. */
+static int live_object(t_canvas *canvas,t_gobj *wanted){
+    for(t_gobj *object=canvas->gl_list;object;object=object->g_next){
+        if(object==wanted)return 1;
+        if(pd_class(&object->g_pd)==canvas_class&&live_object((t_canvas *)object,wanted))return 1;
+    }return 0;
+}
+static void prune_runtime(void){
+    t_canvas *root=gpui_pd_root();if(!root)return;
+    for(unsigned i=1;i<gop_capacity;i++)if(gop_slots[i].object&&!live_object(root,gop_slots[i].object)){
+        t_slot old=gop_slots[i];memset(gop_slots+i,0,sizeof(old));
+        if(old.input_alias)pd_unbind((t_pd *)old.object,old.input_alias);
+        if(old.feedback&&live_object(root,old.feedback))glist_delete(old.owner,old.feedback);
+        if(old.peak_feedback&&live_object(root,old.peak_feedback))glist_delete(old.owner,old.peak_feedback);
+        if(old.receive_feedback&&live_object(root,old.receive_feedback))glist_delete(old.owner,old.receive_feedback);
+    }
+}
 const char *gpui_pd_gop_snapshot(void){
+    prune_runtime();
     static char *previous;free(previous);previous=0;
     t_gop_json json={0};gop_text(&json,"[");int comma=0;
     for(unsigned id=1;id<capacity;id++)if(slots[id].object&&pd_class(&slots[id].object->g_pd)==canvas_class){
@@ -340,12 +416,19 @@ static void slot_values(t_slot *entries,unsigned count){
             if(value&&binbuf_getnatom(value)==1&&binbuf_getvec(value)->a_type==A_FLOAT)
                 observed=atom_getfloat(binbuf_getvec(value));
             else valid=0;
-        }else valid=0;
+        }
+#ifdef GPUI_EXT_ELSE
+        else if(!strcmp(name,"numbox~"))observed=gpui_else_numbox_value(object);
+        else if(!strcmp(name,"knob"))observed=gpui_else_knob_value(object);
+        else if(!strcmp(name,"button"))observed=gpui_else_button_value(object);
+        else if(!strcmp(name,"popmenu"))observed=gpui_else_popmenu_value(object);
+#endif
+        else valid=0;
         if(valid)pd_float(&entries[i].feedback->g_pd,observed);
     }
 }
 
-void gpui_pd_gop_values(void){slot_values(slots,capacity);slot_values(gop_slots,gop_capacity);}
+void gpui_pd_gop_values(void){prune_runtime();slot_values(slots,capacity);slot_values(gop_slots,gop_capacity);}
 
 /* [js name] requests foreground JavaScript execution. Never run JS in DSP. */
 static t_class *gpui_js_class;

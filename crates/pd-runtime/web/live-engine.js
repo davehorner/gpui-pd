@@ -37,14 +37,14 @@ export class LiveEngine {
   }
   unbind(id){const binding=this.bindings.get(id);if(binding){this.engine._libpd_unbind(binding);this.bindings.delete(id);}const peak=this.peakBindings.get(id);if(peak){this.engine._libpd_unbind(peak);this.peakBindings.delete(id);}const array=this.arrays.get(id);if(array?.pointer)this.engine._free(array.pointer);this.arrays.delete(id);}
   bridge(node){
-    if(node.flags&2)this.runtimeArrays.add(node.id);
+    if(node.flags&82)this.runtimeArrays.add(node.id);
     if(node.flags&5)this.bindings.set(node.id,this.api.bind(`__gpui_out_${node.id}`));
     if(node.flags&4)this.peakBindings.set(node.id,this.api.bind(`__gpui_out_${node.id}_peak`));
     this.check(this.api.bridge(node.id,node.flags),`Bridge ${node.id}`);
   }
   wire(w,connect,errors){const result=this.api.wire(w.from,w.outlet,w.to,w.inlet,connect?1:0);if(result<0){errors.push(`Connection ${wireKey(w)} rejected by Pd (${result})`);return false;}return true;}
   refreshArrays(doc){
-    const ids=new Set([...doc.nodes.filter(n=>n.kind==='array').map(n=>n.id),...this.runtimeArrays]);
+    const ids=new Set([...doc.nodes.filter(n=>n.kind==='array'||(n.flags&82)!==0).map(n=>n.id),...this.runtimeArrays]);
     for(const[id,array]of this.arrays)if(!ids.has(id)){if(array.pointer)this.engine._free(array.pointer);this.arrays.delete(id);}
     for(const id of ids){const length=this.api.arraySize(id);const previous=this.arrays.get(id);if(previous?.length===length)continue;if(previous?.pointer)this.engine._free(previous.pointer);this.arrays.set(id,{length,pointer:length>0&&length<=1000000?this.engine._malloc(length*4):0});}
   }
@@ -56,7 +56,7 @@ export class LiveEngine {
   refreshGops(){
     this.gops=JSON.parse(this.api.gopSnapshot());
     for(const view of this.gops)for(const control of view.controls)if(control.id){
-      if(control.flags&2)this.runtimeArrays.add(control.id);
+      if(control.flags&82)this.runtimeArrays.add(control.id);
       if(control.flags&5&&!this.bindings.has(control.id))this.bindings.set(control.id,this.api.bind(`__gpui_out_${control.id}`));
       if(control.flags&4&&!this.peakBindings.has(control.id))this.peakBindings.set(control.id,this.api.bind(`__gpui_out_${control.id}_peak`));
     }
@@ -65,7 +65,7 @@ export class LiveEngine {
   openView(id){
     const view=JSON.parse(this.api.viewSnapshot(id));if(!Array.isArray(view.nodes))throw new Error('Canvas is no longer available');
     for(const control of [...view.nodes,...view.gops.flatMap(v=>v.controls)]){
-      if(control.flags&2)this.runtimeArrays.add(control.id);
+      if(control.flags&82)this.runtimeArrays.add(control.id);
       if(control.flags&5&&!this.bindings.has(control.id))this.bindings.set(control.id,this.api.bind(`__gpui_out_${control.id}`));
       if(control.flags&4&&!this.peakBindings.has(control.id))this.peakBindings.set(control.id,this.api.bind(`__gpui_out_${control.id}_peak`));
     }this.api.gopValues();return view;

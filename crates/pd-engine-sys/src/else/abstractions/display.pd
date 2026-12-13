@@ -1,0 +1,10 @@
+#N canvas 0 0 400 300 12;
+#X obj 0 0 cnv 1 14 20 empty \$0-display empty 3 10 0 12 #e0e0e0 #404040 0;
+#X obj 20 60 inlet;
+#X obj 20 100 t a a;
+#X obj 20 150 outlet;
+#X obj 160 150 gpui/display-state \$0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 1 4 0;
+#X coords 0 1 1 -1 14 20 2 0 0;

@@ -1,0 +1,22 @@
+{
+  "else-help-arpeggiator-help.pd": {
+    "sound_behavior": "after_interaction",
+    "sound_evidence": "The main keyboard prints notes. The keyboard in [pd example] produces audio after interaction; covered by upstream_arpeggiator_audio_subpatch_produces_sound.",
+    "native_test": {
+      "status": "pass",
+      "scope": "Native regressions: held notes, note-offs, stop, internal/external clock, random mode and upstream audio subpatch. This is not complete GUI validation."
+    }
+  },
+  "else-help-bandstop~-help.pd": {
+    "native_test": {
+      "status": "pass",
+      "scope": "Native regression: bandstop_rejects_center_frequency_and_bypass_restores_it; live startup-meter check. This is not complete GUI validation."
+    }
+  },
+  "else-help-score2-help.pd": {
+    "native_test": {
+      "status": "pass",
+      "scope": "Native regression: score2_reads_upstream_companion_and_stops_scheduled_notes. This is not complete GUI validation."
+    }
+  }
+}

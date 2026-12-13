@@ -1,4 +1,4 @@
-param([switch]$Debug, [switch]$SkipEngine)
+param([switch]$Debug, [switch]$SkipEngine, [switch]$HelpNone)
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -36,12 +36,16 @@ try {
     New-Item -ItemType Directory -Force dist/web,dist/licenses | Out-Null
     Copy-Item -LiteralPath index.html -Destination dist/index.html
     (Get-Item -LiteralPath dist/index.html).LastWriteTime = Get-Date
-    Copy-Item -LiteralPath web/main.js,web/editor-host.js,web/pd-worklet.js,web/music-library.js -Destination dist/web
+    Copy-Item -LiteralPath web/main.js,web/editor-host.js,web/canvas-pan.js,web/help-library.js,web/mcp-bridge.js,web/help-audition.js,web/pd-worklet.js,web/music-library.js -Destination dist/web
     Copy-Item -LiteralPath crates/pd-runtime/web/live-engine.js -Destination dist/web/live-engine.js
     Copy-Item -LiteralPath web/wasm,web/engine -Destination dist/web -Recurse
     Copy-Item -LiteralPath public/licenses -Destination dist -Recurse -Force
-    Copy-Item -LiteralPath public/library -Destination dist -Recurse -Force
-    Copy-Item -LiteralPath patches -Destination dist -Recurse
+    New-Item -ItemType Directory -Force dist/library | Out-Null
+    Copy-Item -LiteralPath public/library/core-manifest.json -Destination dist/library/manifest.json
+    Copy-Item -LiteralPath public/library/core-assets.bin -Destination dist/library/assets.bin
+    $pin = Get-Content help-release.json -Raw | ConvertFrom-Json
+    @{enabled=(!$HelpNone);release=$pin} | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 dist/help-source.json
+    # Help and companion files are downloaded lazily from pd-help at runtime.
     python scripts/package-assets.py
     if ($LASTEXITCODE -ne 0) { throw 'Static asset packaging failed' }
     Get-ChildItem dist/web/wasm/*.wasm,dist/web/engine/*.wasm | Select-Object Name,Length

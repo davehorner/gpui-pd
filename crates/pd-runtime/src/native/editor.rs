@@ -17,6 +17,31 @@ unsafe extern "C" fn feedback(receiver:*const std::ffi::c_char,value:f32){
 }
 unsafe extern "C" fn bang_feedback(receiver:*const std::ffi::c_char){unsafe{feedback(receiver,1.);}}
 impl Engine {
+    /// Report the visible canvas and actual host-window activation to GUI objects.
+    pub fn editor_focus(&mut self,id:u32,active:bool){
+        if self.editor.is_null(){return;}
+        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{
+            ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
+            ffi::gpui_pd_canvas_focus(id,active as i32);ffi::libpd_set_instance(ffi::libpd_main_instance());
+        }
+    }
+
+    /// Actual embedded viewport state for canvas observers.
+    pub fn editor_canvas_state(&mut self,id:u32,active:bool,visible:bool,editing:bool,bounds:[f32;4]){
+        if self.editor.is_null()||!bounds.iter().all(|v|v.is_finite()){return;}
+        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_canvas_state(id,active as i32,visible as i32,editing as i32,bounds[0],bounds[1],bounds[2],bounds[3]);ffi::libpd_set_instance(ffi::libpd_main_instance());}
+    }
+    /// Pointer phases: down, motion, up/cancel, wheel. Coordinates are Pd units.
+    pub fn editor_canvas_mouse(&mut self,id:u32,phase:i32,position:[f32;2],screen:[f32;2],delta:[f32;2]){
+        if self.editor.is_null()||!position.iter().chain(screen.iter()).chain(delta.iter()).all(|v|v.is_finite()){return;}
+        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_canvas_mouse(id,phase,position[0],position[1],1,screen[0],screen[1],delta[0],delta[1]);ffi::libpd_set_instance(ffi::libpd_main_instance());}
+    }
+
+    /// Actual Pd DSP state, including changes made by a patch's own controls.
+    pub fn dsp_active(&mut self)->bool{
+        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());let active=ffi::pd_getdspstate()!=0;ffi::libpd_set_instance(ffi::libpd_main_instance());active}
+    }
+    pub fn set_dsp(&mut self,active:bool)->Result<(),String>{self.message("pd","dsp",&[serde_json::json!(if active{1}else{0})])}
     pub fn take_prints(&mut self)->String{PRINTS.get_or_init(Default::default).lock().unwrap().remove(&(self.instance.as_ptr() as usize)).unwrap_or_default()}
     pub fn editor_output_level(&mut self,level:f32){let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_output_level(self.patch.as_ptr(),level.clamp(0.,1.));if !self.editor.is_null(){ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_gop_values();}ffi::libpd_set_instance(ffi::libpd_main_instance());}}
     pub fn search_path(&mut self,path:&std::path::Path)->Result<(),String>{
@@ -37,7 +62,7 @@ impl Engine {
         unsafe {
             ffi::libpd_set_instance(self.instance.as_ptr());
             ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
-            for id in doc.nodes.iter().filter(|n|n.kind=="array").map(|n|n.id).chain(self.runtime_arrays.iter().copied()).collect::<std::collections::BTreeSet<_>>() {
+            for id in doc.nodes.iter().filter(|n|n.flags&82!=0).map(|n|n.id).chain(self.runtime_arrays.iter().copied()).collect::<std::collections::BTreeSet<_>>() {
                 let count=ffi::gpui_pd_array_size(id);
                 if (1..=1_000_000).contains(&count) {
                     let mut data=vec![0.;count as usize];
@@ -51,7 +76,8 @@ impl Engine {
         arrays
     }
     pub fn editor_gops(&mut self)->Result<Option<String>,String>{
-        if !self.gops_dirty||self.editor.is_null(){return Ok(None);}
+        if self.editor.is_null(){return Ok(None);}
+        let force=self.gops_dirty;
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
         let source=unsafe {
             ffi::libpd_set_instance(self.instance.as_ptr());
@@ -60,8 +86,8 @@ impl Engine {
             let parsed:serde_json::Value=serde_json::from_str(&source).map_err(|e|e.to_string())?;
             for view in parsed.as_array().ok_or("Invalid GOP views")? {
                 for control in view["controls"].as_array().ok_or("Invalid GOP controls")? {
-                    if let Some(id)=control["id"].as_u64().filter(|id|*id>0){
-                        if control["flags"].as_u64().unwrap_or(0)&2!=0{self.runtime_arrays.push(id as u32);}
+                    if let Some(id)=control["id"].as_u64().filter(|id|*id>0 && control["flags"].as_u64().unwrap_or(0)!=0){
+                        if control["flags"].as_u64().unwrap_or(0)&82!=0{self.runtime_arrays.push(id as u32);}
                         let name=c(&format!("__gpui_out_{id}"))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}
                         if control["flags"].as_u64().unwrap_or(0)&4!=0 {let peak=c(&format!("__gpui_out_{id}_peak"))?;if ffi::libpd_exists(peak.as_ptr())==0{self.bindings.push(ffi::libpd_bind(peak.as_ptr()));}}
                     }
@@ -70,7 +96,9 @@ impl Engine {
             ffi::gpui_pd_gop_values();
             ffi::libpd_set_instance(ffi::libpd_main_instance());source
         };
-        self.runtime_arrays.sort_unstable();self.runtime_arrays.dedup();self.gops_dirty=false;Ok(Some(source))
+        self.runtime_arrays.sort_unstable();self.runtime_arrays.dedup();self.gops_dirty=false;
+        if !force && self.gops_snapshot==source{return Ok(None);}
+        self.gops_snapshot=source.clone();Ok(Some(source))
     }
     pub fn editor_view(&mut self,id:u32)->Result<String,String>{
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
@@ -78,8 +106,8 @@ impl Engine {
             let source=std::ffi::CStr::from_ptr(ffi::gpui_pd_view_snapshot(id)).to_string_lossy().into_owned();
             let parsed=crate::gop::RuntimeView::parse(&source);
             if let Ok(view)=&parsed{for control in view.nodes.iter().chain(view.gops.iter().flat_map(|v|v.controls.iter())){
-                if control.flags&2!=0{self.runtime_arrays.push(control.id);}
-                if control.flags&5!=0{let name=c(&format!("__gpui_out_{}",control.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}
+                if control.flags&18!=0{self.runtime_arrays.push(control.id);}
+                if control.flags&13!=0{let name=c(&format!("__gpui_out_{}",control.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}
                 if control.flags&4!=0{let name=c(&format!("__gpui_out_{}_peak",control.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}
             }ffi::gpui_pd_gop_values();}
             ffi::libpd_set_instance(ffi::libpd_main_instance());let view=parsed?;self.views.insert(id,LiveDocument::scoped(&view.patch(),id,false));self.runtime_arrays.sort_unstable();self.runtime_arrays.dedup();Ok(source)
@@ -120,7 +148,7 @@ impl Engine {
             if self.editor.is_null(){ffi::libpd_set_instance(ffi::libpd_main_instance());return Err("Cannot allocate editor state".into());}
             ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
             ffi::gpui_pd_begin();
-            let result:Result<(),String>=(||{for n in &doc.nodes{check(ffi::gpui_pd_register(n.id,n.parent,n.index as i32))?;}for n in &doc.nodes{check(ffi::gpui_pd_bridge(n.id,n.flags as i32))?;}Ok(())})();
+            let result:Result<(),String>=(||{for n in &doc.nodes{check(ffi::gpui_pd_register(n.id,n.parent,n.index as i32)).map_err(|error|format!("{error}: register {} {} (index {}, parent {})",n.kind,n.text,n.index,n.parent))?;}for n in &doc.nodes{check(ffi::gpui_pd_bridge(n.id,n.flags as i32))?;}Ok(())})();
             ffi::gpui_pd_end();ffi::libpd_set_instance(ffi::libpd_main_instance());result?;
         }
         drop(_guard);self.bind_feedback(&doc)?;
@@ -151,23 +179,23 @@ impl Engine {
                 for n in &doc.nodes{check(ffi::gpui_pd_move(n.id,n.x as i32,n.y as i32))?;}
                 for canvas in &doc.canvases{if !old.canvases.iter().any(|c|c.id==canvas.id&&c.extra==canvas.extra){for record in &canvas.extra{if let Some(coords)=record.strip_prefix("#X coords "){check(ffi::gpui_pd_canvas_message(canvas.id,c"coords".as_ptr(),c(coords)?.as_ptr()))?;}}}}
                 for w in &doc.wires{check(ffi::gpui_pd_wire(w.from,w.outlet as i32,w.to,w.inlet as i32,1))?;}
-                if doc.restore_arrays{for node in doc.nodes.iter().filter(|n|n.kind=="array"){if let Some(data)=&node.data{let count=(data.len() as i32).min(ffi::gpui_pd_array_size(node.id));if count>0{check(ffi::gpui_pd_array_write(node.id,data.as_ptr(),count))?;}}}}Ok(())
+                if doc.restore_arrays{for node in doc.nodes.iter().filter(|n|n.flags&18!=0){if let Some(data)=&node.data{let count=(data.len() as i32).min(ffi::gpui_pd_array_size(node.id));if count>0{check(ffi::gpui_pd_array_write(node.id,data.as_ptr(),count))?;}}}}Ok(())
             })();
             ffi::gpui_pd_end();ffi::libpd_set_instance(ffi::libpd_main_instance());result?;
         }
-        drop(_guard);if doc.scope!=0{self.runtime_arrays.extend(doc.nodes.iter().filter(|n|n.kind=="array").map(|n|n.id));}self.bind_feedback(&doc)?;self.document=Some(doc);self.gops_dirty=true;Ok(())
+        drop(_guard);if doc.scope!=0{self.runtime_arrays.extend(doc.nodes.iter().filter(|n|n.flags&18!=0).map(|n|n.id));}self.bind_feedback(&doc)?;self.document=Some(doc);self.gops_dirty=true;Ok(())
     }
     fn bind_feedback(&mut self,doc:&LiveDocument)->Result<(),String>{
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{
             ffi::libpd_set_instance(self.instance.as_ptr());if doc.scope==0{for binding in self.bindings.drain(..){ffi::libpd_unbind(binding);}}
-            for n in &doc.nodes{if n.flags&5!=0{let name=c(&format!("__gpui_out_{}",n.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}if n.flags&4!=0{let name=c(&format!("__gpui_out_{}_peak",n.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}}
+            for n in &doc.nodes{if n.flags&13!=0{let name=c(&format!("__gpui_out_{}",n.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}if n.flags&4!=0{let name=c(&format!("__gpui_out_{}_peak",n.id))?;if ffi::libpd_exists(name.as_ptr())==0{self.bindings.push(ffi::libpd_bind(name.as_ptr()));}}}
             ffi::libpd_set_instance(ffi::libpd_main_instance());
         }Ok(())
     }
     pub fn message(&mut self,receiver:&str,selector:&str,values:&[serde_json::Value])->Result<(),String>{
         let receiver=c(receiver)?;let selector=c(selector)?;
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
-        let result=unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_start_message(values.len() as i32);for value in values{if let Some(number)=value.as_f64(){ffi::libpd_add_float(number as f32);}else{ffi::libpd_add_symbol(c(value.as_str().ok_or("Invalid Pd message atom")?)?.as_ptr());}}let result=ffi::libpd_finish_message(receiver.as_ptr(),selector.as_ptr());ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_gop_values();ffi::libpd_set_instance(ffi::libpd_main_instance());result};
+        let result=unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_start_message(values.len() as i32);for value in values{if let Some(number)=value.as_f64(){ffi::libpd_add_float(number as f32);}else{ffi::libpd_add_symbol(c(value.as_str().ok_or("Invalid Pd message atom")?)?.as_ptr());}}let result=ffi::libpd_finish_message(receiver.as_ptr(),selector.as_ptr());if !self.editor.is_null(){ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_gop_values();}ffi::libpd_set_instance(ffi::libpd_main_instance());result};
         check(result)
     }
 }

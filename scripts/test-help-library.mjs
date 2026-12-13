@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {createHelpLibrary,unzipHelp} from '../web/help-library.js';
+const release=JSON.parse(await readFile(new URL('../help-release.json',import.meta.url)));
+const records=[release.catalog,...Object.values(release.packs)],requests=[],memory=new Map();
+const cache=async(key,value)=>{if(value)memory.set(key,value);return memory.get(key)??null;};
+const fetcher=async url=>{
+ const record=records.find(r=>url===r.browser_url||url===r.url);assert(record,'Only pinned release files may be fetched');requests.push(record.file);
+ const local=new URL(record.file==='catalog.json'?'../target/pd-help/catalog.json':'../target/pd-help/packs/'+record.sha256+'.zip',import.meta.url);
+ if(existsSync(local))return new Response(await readFile(local));
+ return fetch(url);
+};
+const empty=await createHelpLibrary({enabled:false,fetcher,cache});assert.equal(empty.examples.length,0);assert.deepEqual(requests,[]);
+let metadata;
+const help=await createHelpLibrary({release,fetcher,cache,onMetadata:value=>metadata=value});
+assert.equal(help.examples.length,982);assert.equal(new Set(help.examples.map(e=>e.id)).size,982);assert(help.examples.every(e=>e.id&&e.name&&e.path&&e.library));
+assert.deepEqual(requests,['catalog.json'],'TOC must not fetch any help pack');assert.equal(help.files.length,0);
+const oscillator=help.examples.find(e=>e.id==='pd-help-osc~-help.pd');assert(oscillator);
+assert.equal(await help.ensure(oscillator),true);assert.deepEqual(requests,['catalog.json','help-vanilla.zip']);
+assert(help.files.some(f=>f.path==='/pd/doc/5.reference/osc~-help.pd'));assert.equal(metadata.entries.length,982);
+assert.equal(await help.ensure(oscillator),false);assert.equal(requests.length,2);
+let offlineFetches=0;const offline=await createHelpLibrary({release,cache,fetcher:()=>{offlineFetches++;throw Error('offline');}});
+assert.equal(offline.examples.length,982);await offline.ensure(oscillator);assert.equal(offlineFetches,0,'Cached TOC and opened library work offline');
+await assert.rejects(()=>createHelpLibrary({release,cache:async()=>null,fetcher:async()=>new Response(new Uint8Array(release.catalog.bytes))}),/hash mismatch/);
+await assert.rejects(()=>unzipHelp(Uint8Array.from(Buffer.from('UEsDBBQAAAAIAFc2jV37OSuCBQAAAAMAAAAJAAAALi4vZXNjYXBlS0pMAQBQSwECFAAUAAAACABXNo1d+zkrggUAAAADAAAACQAAAAAAAAAAAAAAgAEAAAAALi4vZXNjYXBlUEsFBgAAAAABAAEANwAAACwAAAAAAA==','base64'))),/Unsafe/);
+console.log('PASS: 982 named stable IDs shown from catalog alone; per-library lazy download, cache/offline reuse, bad hashes and traversal rejected');

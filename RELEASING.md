@@ -1,52 +1,54 @@
-# Pd 0.1.2 release
+# Pd 0.1.3 release
 
-Publish `pd-engine-sys`, `pd-runtime`, then `gpui-pd`, all at 0.1.2, from a reviewed commit in https://github.com/davehorner/gpui-pd. The previously published Pd release is 0.1.1. Rust 1.100 is the validated toolchain.
+Publish pd-engine-sys, pd-runtime, then gpui-pd at 0.1.3 from one reviewed
+source commit. The preceding release is 0.1.2. Rust 1.100 is the validated toolchain.
 
-## Ownership and consumers
+## Scope
 
-Core gpui-pd owns the editor and upstream examples. e_midi owns and embeds its MIDI and Pure Data songs and companion files. e_midi 0.4.0 already allows pd-runtime 0.1.2 through its dependency range and needs no new release for this update. Update Visible Dave's minimum gpui-pd version and Cargo.lock to consume published 0.1.2 without development overrides.
+This release adds the reusable gpui-pd-shell host and shell-bindings, opt-in
+native ELSE/Cyclone support with reviewed permissive source manifests, native-only
+GStreamer audio decoding, and MCP native/Android/browser bridges. It also includes
+live abstraction/GOP/array editing, widget/rendering fixes, help search/auditions,
+lean core-only bundles, and catalog-first runtime help from the separate pd-help
+release. Help is not staged in downstream Pages builds or embedded in these crates.
 
-The JavaScript extension is host-provided: `[js name]` receives bangs and gpui-pd executes the matching `[text define -k name]` buffer outside the audio callback. Click the object to edit its named text buffer. Native execution uses QuickJS; include its notice in distributions.
+Application patches and songs belong to consumers. The shell chord-bank app
+ships its original Pd patch/companions and a prebuilt WASM runtime; it can pin
+this published source commit for native builds. Do not bundle its patch or any
+e_midi songs, tutorial lesson corpus, DICOM files, credentials or consumer trees
+in gpui-pd. Upstream help patches/companions remain unchanged and retain notices.
 
-## Preflight
+The native/WASM build also adapts Pd's global loaded-module cache to retain
+owned names instead of instance-owned symbols. This prevents stale-pointer
+false cache hits and recursive abstraction loading after instance destruction.
+The original pinned upstream source remains unchanged; a deterministic native
+regression checks cache behavior across live and freed instances.
 
-```powershell
-python scripts/package-library.py
-python scripts/release-preflight.py --publishing
-# Optionally verify a separate e_midi checkout:
-python scripts/release-preflight.py --publishing --emidi vendor/emidi-upstream/e_midi
-python scripts/verify-pd-packages.py
-cargo test --offline --features native-host --lib
-node scripts/test-engine.mjs
-node scripts/test-editor-demo-waveforms.mjs
-node scripts/test-gop-engine.mjs
-node scripts/test-script-schedule.mjs
-node scripts/test-console-example.mjs
-node --test scripts/test-editor-host.mjs
-```
+## Validation
 
-The isolated package smoke copies Cargo-listed files and builds the crates with local sibling paths for unpublished dependencies. It does not substitute for registry-backed `cargo publish --dry-run` verification. Do not publish a dirty snapshot. Package lists must exclude consumer checkouts, build output, DICOM assets, and e_midi's songs. Preserve upstream Pd, FFT, GPUI Kit, fonts and QuickJS notices.
+Verify source allowlists/hashes with scripts/generate-else.py,
+scripts/check-cyclone.py and scripts/check-extension-help.py. Run
+scripts/release-preflight.py --publishing --registry, inspect Cargo file lists,
+and run isolated package-content and registry publish dry-run checks. Validate
+vanilla/default, lean shell, native extensions and browser fixtures. Do not
+claim macOS/Linux/iOS/Android hardware signing or complete help playback based
+only on loading/finite-audio checks. GStreamer remains opt-in and native-only.
 
-## Ordered upload
+## Upload order
 
-After committing and pushing the reviewed source, inspect each archive and run:
+Commit and push reviewed source, then for each crate in order:
 
-```powershell
+```text
 cargo publish -p pd-engine-sys --dry-run
 cargo publish -p pd-engine-sys
-# Wait until crates.io resolves 0.1.2 before verifying the next crate.
 cargo publish -p pd-runtime --dry-run
 cargo publish -p pd-runtime
 cargo publish -p gpui-pd --dry-run
 cargo publish -p gpui-pd
 ```
 
-Tag the same source commit `v0.1.2` and publish release notes describing the editor/runtime changes. Pushing main runs `.github/workflows/pages.yml`, which builds and validates the optimized standalone site and deploys Pages. Verify the final deployment and its WASM/engine assets.
-
-## Visible Dave
-
-Update its registry gpui-pd requirements to 0.1.2 and regenerate Cargo.lock. Keep e_midi at 0.4.0 and ensure only the intended pd-runtime version is resolved. Run desktop, WASM, and Android checks without `--config` development patches. The Android build script must configure libclang and the NDK bindgen sysroot for native QuickJS.
-
-Commit the consumer changes to the Visible Dave repository, including Android system-bar, safe-area, input and floating-monitor fixes. Do not add DICOM data. Tag v0.8.3 to run its signed APK/EXE/DMG workflow; deploy its web build through the Pages workflow. Monitor the workflows until completion and inspect their released artifacts.
-
-Windows, Android ARM64 and WASM have local runtime/device checks. macOS and Linux validation depends on their CI results; do not describe unexecuted checks as passing.
+Wait for each dependency to resolve on crates.io before verifying the next.
+Do not upload dirty or unverified packages. Tag the final source commit v0.1.3,
+create GitHub release notes, and monitor the existing optimized Pages workflow.
+The shell app can then pin the exact source SHA and test its native release jobs.
+Platform release signing also requires each consumer's configured credentials.

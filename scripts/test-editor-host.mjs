@@ -28,7 +28,8 @@ test('embedded host leaves application ownership to its caller and stops hidden 
     }});
     const host=await import(assets?new URL('pd-editor/web/editor-host.js',assets):new URL('../web/editor-host.js',import.meta.url));
     const interval=globalThis.setInterval;globalThis.setInterval=()=>0;
-    host.attachEditor({run(){throw new Error('Embedded host must not start another GPUI app');},editor_control_hit:(x,y)=>x>=10&&x<30&&y>=10&&y<30,editor_pointer:(...args)=>pointerEvents.push(args),editor_canvas_focused:()=>false,editor_command:(name,arg)=>{events.push([name,arg]);return name==='live-document'?'{}':'';}},{embedded:[{manifest:{examples:[{id:'demo',title:'Demo',path:'1.poly.synth.pd',description:'test',startup:[]}],files:[{path:'/pd/1.poly.synth.pd',offset:0,length:0},{path:'/pd/preset1.txt',offset:0,length:0,sha256:'f'.repeat(64)}]},bytes:new Uint8Array()}]});
+    const help={examples:[{id:'cached-help',title:'Cached help',path:'doc/cached-help.pd',startup:[]}],files:[],async ensure(example){if(example.id!=='cached-help'||this.files.length)return false;this.files=[{path:'/pd/doc/cached-help.pd',bytes:new TextEncoder().encode('#N canvas 0 0 200 200 12;')}];return true;}};
+    host.attachEditor({run(){throw new Error('Embedded host must not start another GPUI app');},editor_control_hit:(x,y)=>x>=10&&x<30&&y>=10&&y<30,editor_pointer:(...args)=>pointerEvents.push(args),editor_canvas_focused:()=>false,editor_command:(name,arg)=>{events.push([name,arg]);return name==='live-document'?'{}':'';}},{help,embedded:[{manifest:{examples:[{id:'demo',title:'Demo',path:'1.poly.synth.pd',description:'test',startup:[]}],files:[{path:'/pd/1.poly.synth.pd',offset:0,length:0},{path:'/pd/preset1.txt',offset:0,length:0,sha256:'f'.repeat(64)}]},bytes:new Uint8Array()}]});
     globalThis.setInterval=interval;
     assert.equal(context,undefined,'audio remains lazy');
     const until=async(predicate)=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,5));}assert.fail('audio lifecycle did not settle');};
@@ -71,5 +72,16 @@ test('embedded host leaves application ownership to its caller and stops hidden 
     host.setEditorActive(true);
     await globalThis.pd.openExample('1.poly.synth.pd');await until(()=>context.state==='running');
     assert.ok(events.some(e=>e[0]==='sample-info'));
+    const onlineFetch=globalThis.fetch;let unexpectedFetches=0;
+    globalThis.fetch=async()=>{unexpectedFetches++;throw Error('offline');};
+    await host.openEditorExample('cached-help');
+    assert.equal(unexpectedFetches,0,'Mounting cached help must reuse resident core/host assets');
+    assert.ok(processor.assetFiles.some(f=>f.path==='/pd/doc/cached-help.pd'));
+    assert.ok(processor.assetFiles.some(f=>f.path==='/pd/preset1.txt'),'Host companions survive mounting a help pack');
+    globalThis.fetch=onlineFetch;
     host.setEditorActive(false);await until(()=>context.state==='suspended');
+    globalThis.setInterval=()=>0;
+    host.attachEditor({editor_command:()=>''},{mcpEnabled:false});
+    globalThis.setInterval=interval;
+    assert.throws(()=>host.connectEditorMcp({}),/MCP is disabled/);
 });

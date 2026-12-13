@@ -22,3 +22,17 @@ __pycache__/
 *.mha
 *.mhd
 
+
+# Credentials never belong in source or published Cargo packages.
+.env
+.env.*
+*.pfx
+*.p12
+*.keystore
+*.jks
+
+# Separate pd-help repository; local data is a developer cache, never source.
+/patches/extensions/
+/patches/help-metadata.json
+/patches/pd-help.json
+/patches/pd-help-search.json

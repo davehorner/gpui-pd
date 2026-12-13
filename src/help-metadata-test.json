@@ -1,0 +1,208 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "else-help-arpeggiator-help.pd",
+      "name": "arpeggiator",
+      "filename": "arpeggiator-help.pd",
+      "library": "ELSE",
+      "path": "extensions/else/Documentation/Help-files/arpeggiator-help.pd",
+      "description": "float - non zero turns arpeggiator on , zero turns off",
+      "source_sha256": "e502a9d93805817eb1141c505f6d86eb24331e5c21dcf5afc6b0a093f8be7531",
+      "inventory": {
+        "scope": "Static source including nested subpatches; external abstractions are not expanded. Candidates are not verified working controls.",
+        "node_count": 114,
+        "object_count": 52,
+        "comment_count": 42,
+        "connection_count": 48,
+        "array_count": 0,
+        "canvas_count": 5,
+        "subpatch_count": 4,
+        "max_depth": 1,
+        "interactive_control_count": 28,
+        "by_kind": {
+          "floatatom": 7,
+          "listbox": 1,
+          "msg": 8,
+          "obj": 52,
+          "restore": 4,
+          "text": 42
+        },
+        "by_class": {
+          "*~": 2,
+          "+": 1,
+          "bng": 1,
+          "cnv": 18,
+          "else/adsr~": 2,
+          "else/arp": 1,
+          "else/arpeggiator": 3,
+          "else/bl.saw~": 2,
+          "else/initmess": 2,
+          "keyboard": 3,
+          "knob": 2,
+          "loadbang": 4,
+          "out~": 2,
+          "print": 1,
+          "tgl": 5,
+          "unpack": 2,
+          "vradio": 1
+        }
+      },
+      "file_dependencies": {
+        "scope": "Static executable-record references and resolved abstraction closure; conditional/unused references may be included. Dynamic paths and dialogs are not resolved.",
+        "file_count": 1,
+        "direct_file_count": 1,
+        "missing_file_count": 0,
+        "unbundled_file_count": 0,
+        "dynamic_reference_count": 0,
+        "output_file_count": 0,
+        "dialog_count": 0,
+        "closure_truncated": false,
+        "files": [
+          {
+            "reference": "out~.pd",
+            "kind": "patch",
+            "usage": "abstraction",
+            "status": "bundled",
+            "resolved": "crates/pd-engine-sys/vendor/else/Classes/Abstractions/out~.pd",
+            "direct": true,
+            "via": [
+              "patches/extensions/else/Documentation/Help-files/arpeggiator-help.pd"
+            ]
+          }
+        ],
+        "dialogs": []
+      },
+      "sound_behavior": "after_interaction",
+      "sound_evidence": "Captured native evidence; latest baseline audition is separate from preserved positive/interactive sound evidence.",
+      "native_test": {
+        "status": "pass",
+        "scope": "Isolated native help load plus paced stereo render; original patch and companions, 0.55 audition gain, DSP enabled, no manual interactions. Not full GUI/device testing.",
+        "console_message_count": 0,
+        "console_error_count": 0,
+        "diagnostics": []
+      },
+      "interaction_tests": {
+        "native": {
+          "status": "not_tested",
+          "platform": "native",
+          "controls_exercised": 0,
+          "steps_executed": 0
+        },
+        "android": {
+          "status": "not_tested",
+          "platform": "android",
+          "controls_exercised": 0,
+          "steps_executed": 0
+        },
+        "wasm": {
+          "status": "not_tested",
+          "platform": "wasm",
+          "controls_exercised": 0,
+          "steps_executed": 0
+        }
+      },
+      "audition_tests": {
+        "native": {
+          "console_message_count": 0,
+          "console_error_count": 0,
+          "console_dropped": 0,
+          "kind": "help-audition",
+          "schema_version": 1,
+          "id": "else-help-arpeggiator-help.pd",
+          "source_sha256": "e502a9d93805817eb1141c505f6d86eb24331e5c21dcf5afc6b0a093f8be7531",
+          "platform": "native",
+          "editor_version": "0.1.2",
+          "started_at_ms": 1797132137202,
+          "finished_at_ms": 1797132140248,
+          "loaded": true,
+          "completed": true,
+          "reason": "duration_elapsed",
+          "selected_seconds": 3,
+          "elapsed_seconds": 3,
+          "modified": false,
+          "interaction_dropped": 0,
+          "runtime_controls": 10,
+          "array_finite": true,
+          "audit_mode": "isolated_realtime",
+          "scope": "Isolated native help load plus paced stereo render; original patch and companions, 0.55 audition gain, DSP enabled, no manual interactions. Not full GUI/device testing.",
+          "audio": {
+            "sample_rate": 48000,
+            "channels": 2,
+            "frames": 144000,
+            "recorded_frames": 144000,
+            "truncated": false,
+            "peak": [
+              0.0,
+              0.0
+            ],
+            "rms": [
+              0.0,
+              0.0
+            ],
+            "nonfinite_samples": 0,
+            "first_signal_ms": null,
+            "scope": "Pd stereo signal before master volume/mute; not acoustic/device output. WAV is PCM16, capped at 300 seconds.",
+            "path": "R:\\w\\gpui-pd\\target\\help-auditions\\else-help-arpeggiator-help.pd-26a5435c6b1e9ce8.native.baseline.wav",
+            "filename": "else-help-arpeggiator-help.pd-26a5435c6b1e9ce8.native.baseline.wav"
+          },
+          "sound_behavior": "no_sound_observed",
+          "status": "pass",
+          "saved": true,
+          "report_path": "R:\\w\\gpui-pd\\target\\help-auditions\\else-help-arpeggiator-help.pd-26a5435c6b1e9ce8.native.baseline.json"
+        }
+      },
+      "sound_tests": {},
+      "baseline_tests": {
+        "native": {
+          "console_message_count": 0,
+          "console_error_count": 0,
+          "console_dropped": 0,
+          "kind": "help-audition",
+          "schema_version": 1,
+          "id": "else-help-arpeggiator-help.pd",
+          "source_sha256": "e502a9d93805817eb1141c505f6d86eb24331e5c21dcf5afc6b0a093f8be7531",
+          "platform": "native",
+          "editor_version": "0.1.2",
+          "started_at_ms": 1797132137202,
+          "finished_at_ms": 1797132140248,
+          "loaded": true,
+          "completed": true,
+          "reason": "duration_elapsed",
+          "selected_seconds": 3,
+          "elapsed_seconds": 3,
+          "modified": false,
+          "interaction_dropped": 0,
+          "runtime_controls": 10,
+          "array_finite": true,
+          "audit_mode": "isolated_realtime",
+          "scope": "Isolated native help load plus paced stereo render; original patch and companions, 0.55 audition gain, DSP enabled, no manual interactions. Not full GUI/device testing.",
+          "audio": {
+            "sample_rate": 48000,
+            "channels": 2,
+            "frames": 144000,
+            "recorded_frames": 144000,
+            "truncated": false,
+            "peak": [
+              0.0,
+              0.0
+            ],
+            "rms": [
+              0.0,
+              0.0
+            ],
+            "nonfinite_samples": 0,
+            "first_signal_ms": null,
+            "scope": "Pd stereo signal before master volume/mute; not acoustic/device output. WAV is PCM16, capped at 300 seconds.",
+            "path": "R:\\w\\gpui-pd\\target\\help-auditions\\else-help-arpeggiator-help.pd-26a5435c6b1e9ce8.native.baseline.wav",
+            "filename": "else-help-arpeggiator-help.pd-26a5435c6b1e9ce8.native.baseline.wav"
+          },
+          "sound_behavior": "no_sound_observed",
+          "status": "pass",
+          "saved": true,
+          "report_path": "R:\\w\\gpui-pd\\target\\help-auditions\\else-help-arpeggiator-help.pd-26a5435c6b1e9ce8.native.baseline.json"
+        }
+      }
+    }
+  ]
+}

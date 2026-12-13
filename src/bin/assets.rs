@@ -11,10 +11,11 @@ fn main()->std::io::Result<()> {
     if runtime.is_none(){pd_runtime::web_assets::stage(destination.join("web"))?;}
     let files:&[(&str,&[u8])]=&[
         ("web/editor-host.js",include_bytes!("../../web/editor-host.js")),
+        ("web/mcp-bridge.js",include_bytes!("../../web/mcp-bridge.js")),
         ("web/pd-worklet.js",include_bytes!("../../web/pd-worklet.js")),
         ("web/music-library.js",include_bytes!("../../web/music-library.js")),
-        ("library/manifest.json",include_bytes!("../../public/library/manifest.json")),
-        ("library/assets.bin",include_bytes!("../../public/library/assets.bin")),
+        ("library/manifest.json",include_bytes!("../../public/library/core-manifest.json")),
+        ("library/assets.bin",include_bytes!("../../public/library/core-assets.bin")),
         ("licenses/Pure-Data-BSD.txt",include_bytes!("../../public/licenses/Pure-Data-BSD.txt")),
         ("licenses/GPUI-Kit-Apache.txt",include_bytes!("../../public/licenses/GPUI-Kit-Apache.txt")),
         ("licenses/Fonts-OFL.txt",include_bytes!("../../public/licenses/Fonts-OFL.txt")),

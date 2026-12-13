@@ -1,6 +1,9 @@
+import {saveBrowserAudition} from './help-audition.js';
 // Browser host for the upstream Pd engine and Rust UI. No package manager,
 // bundler, runtime dependency or third-party Pd WASM bundle is used.
+import {connectMcpBridge,connectMcpFromLocation} from './mcp-bridge.js';
 import {startupMessages} from './music-library.js';
+import {createCanvasTouchPan} from './canvas-pan.js';
 export class ScriptSchedule {
   constructor(setTimer=setTimeout,clearTimer=clearTimeout){this.setTimer=setTimer;this.clearTimer=clearTimer;this.generation=0;this.pending=new Set();}
   cancel(){this.generation++;for(const timer of this.pending)this.clearTimer.call(globalThis,timer);this.pending.clear();return this.generation;}
@@ -11,6 +14,7 @@ let wasm, context, node, pending, busy=false, engineLoaded=false, revision=0;
 let libraryPromise,libraryMounted=false,currentExample=null,patchDirectory='/patches',suppressSync=false;
 let extraLibraries=[];
 let embeddedLibraries=[];
+let helpLibrary=null;
 let outputGain,outputMuted=false,outputVolume=1,outputLevels={rms:[-100,-100],peak:[-100,-100]};
 export function setEditorMute(muted){outputMuted=muted;if(outputGain)outputGain.gain.value=muted?0:outputVolume;}
 export function setEditorVolume(value){outputVolume=Math.max(0,Math.min(1,value));if(outputGain)outputGain.gain.value=outputMuted?0:outputVolume;}
@@ -56,7 +60,8 @@ async function initAudio(){
     const ready=waitFor('ready');
     libraryMounted=false;node=new AudioWorkletNode(context,'upstream-pure-data',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{wasmModule}});
     node.port.onmessage=({data})=>{
-      if(data.type==='error'){log(`Pd error: ${data.text}`);pending?.reject(new Error(data.text));}
+      if(data.type==='help-capture'){void saveBrowserAudition(data.report,data.capture);}
+      else if(data.type==='error'){log(`Pd error: ${data.text}`);pending?.reject(new Error(data.text));}
       else if(data.type==='run-patch-script')wasm.editor_command('run-patch-script',data.name);
       else if(data.type==='print')log(data.text);
       else if(data.type==='synced'){for(const error of data.stats.errors)log(error);}
@@ -100,6 +105,7 @@ async function musicLibrary(){
       manifest.examples.push(...extra.examples);
       files.push(...extra.files.map(file=>({...file,bytes:bytes.subarray(file.offset,file.offset+file.length)})));
     }
+    if(helpLibrary){manifest.examples.push(...helpLibrary.examples);files.push(...helpLibrary.files);}
     return {manifest,files};
   })().catch(error=>{libraryPromise=null;throw error;});
   return libraryPromise;
@@ -113,7 +119,13 @@ async function openExample(id){
   dspRequested=true;
   try{
     log('Loading Pd example…');await initAudio();await context.suspend();
-    const library=await musicLibrary();const example=library.manifest.examples.find(example=>example.path===id||example.path.split('/').at(-1)===id||example.id===id);if(!example)throw new Error('Unknown music example');
+    let library=await musicLibrary();const example=library.manifest.examples.find(example=>example.path===id||example.path.split('/').at(-1)===id||example.id===id);if(!example)throw new Error('Unknown music example');
+    if(helpLibrary&&await helpLibrary.ensure(example)){
+      // The core/host assets are already resident. Merge the newly verified help
+      // files without fetching those assets again (including while offline).
+      library.files=[...new Map([...library.files,...helpLibrary.files].map(file=>[file.path,file])).values()];
+      libraryMounted=false;
+    }
     if(!libraryMounted){const mounted=waitFor('assets-ready');node.port.postMessage({type:'assets',files:restorePresets(library.files)});await mounted;libraryMounted=true;}
     const file=library.files.find(file=>file.path==='/pd/'+example.path);if(!file)throw new Error('Example source is unavailable');
     patchDirectory='/pd/'+example.path.slice(0,example.path.lastIndexOf('/'));currentExample=example;
@@ -134,26 +146,49 @@ async function openExample(id){
     log(example.source??(library.manifest.repository?`Source: ${library.manifest.repository}/blob/${library.manifest.revision}/${example.path}`:'Host-provided Pd example'));
   }catch(error){log(`Music example: ${error.message??error}`);}finally{busy=false;suppressSync=false;}
 }
+// Embedded app startup can race the initial editor document's audio setup.
+// Explicit callers can await it rather than dropping their example request.
+export async function openEditorExample(id){
+  const deadline=Date.now()+30000;
+  while(busy){if(Date.now()>deadline)throw new Error('Timed out waiting for editor startup');await new Promise(resolve=>setTimeout(resolve,20));}
+  if(engineLoaded&&currentExample&&[currentExample.id,currentExample.path,currentExample.path.split('/').at(-1)].includes(id))return;
+  await openExample(id);
+  if(!engineLoaded||!currentExample||![currentExample.id,currentExample.path,currentExample.path.split('/').at(-1)].includes(id))throw new Error('The requested Pd example did not load');
+}
 function send(receiver,selector,values=[]){
   if(!node)throw new Error('Start DSP before using a control');
   post({type:'message',receiver,selector,values});
 }
 // Preserve touch movement over Pd sliders and arrays; surrounding space still scrolls.
 const capturedTouches=new Map();let lastTouch;
+const touchCanvasRect=()=>document.querySelector?.('canvas')?.getBoundingClientRect?.()??{left:0,top:0};
+const touchPan=createCanvasTouchPan({
+  view:()=>{try{const view=JSON.parse(wasm?.editor_command('canvas-view',''));const rect=touchCanvasRect();return {...view,origin:[view.origin[0]+rect.left,view.origin[1]+rect.top]};}catch{return null;}},
+  pan:(delta,scale,anchor,basis)=>wasm.editor_command('canvas-gesture',JSON.stringify({delta,scale,anchor,basis})),
+  cancel:touches=>{
+    wasm.editor_pointer?.(3,0,0,1);capturedTouches.clear();lastTouch=null;
+    // Cancel GPUI's single-finger recognizer before owning both contacts.
+    if(globalThis.PointerEvent)for(const touch of touches){const event=new PointerEvent('pointercancel',{pointerId:touch.id,pointerType:'touch',clientX:touch.x,clientY:touch.y,bubbles:true,cancelable:true});event.gpuiPanCancel=true;touch.target?.dispatchEvent?.(event);}
+  },
+});
 for(const [eventName,phase]of [['pointerdown',0],['pointermove',1],['pointerup',2],['pointercancel',3]])document.addEventListener(eventName,event=>{
-  if(event?.pointerType!=='touch')return;
-  if(phase===0&&wasm?.editor_control_hit?.(event.clientX,event.clientY)){
+  if(event?.pointerType!=='touch'||event.gpuiPanCancel)return;
+  if(touchPan(event,phase)){event.preventDefault();event.stopImmediatePropagation();return;}
+  const rect=touchCanvasRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
+  if(phase===0&&wasm?.editor_control_hit?.(x,y)){
     resumeAudio();
     const now=event.timeStamp;const clicks=lastTouch&&now-lastTouch.time<400&&Math.hypot(event.clientX-lastTouch.x,event.clientY-lastTouch.y)<12?2:1;
     capturedTouches.set(event.pointerId,clicks);lastTouch=clicks===2?null:{time:now,x:event.clientX,y:event.clientY};event.target.setPointerCapture?.(event.pointerId);
   }
   const clicks=capturedTouches.get(event.pointerId);if(!clicks)return;
-  event.preventDefault();event.stopImmediatePropagation();wasm.editor_pointer(phase,event.clientX,event.clientY,clicks);
+  event.preventDefault();event.stopImmediatePropagation();wasm.editor_pointer(phase,x,y,clicks);
   if(phase>=2){capturedTouches.delete(event.pointerId);event.target.releasePointerCapture?.(event.pointerId);}
 },{capture:true,passive:false});
 globalThis.pdHost={
   levels:readEditorLevels,mute:setEditorMute,volume:setEditorVolume,
   dispatch(command,argument){
+    if(command==='help-audition-begin'){const value=JSON.parse(argument);post({type:'help-capture-begin',seconds:value.seconds});return;}
+    if(command==='help-audition-save'){const report=JSON.parse(argument);if(node&&engineLoaded)post({type:'help-capture-finish',report});else void saveBrowserAudition(report,null);return;}
     if(command==='test-assets'){const bundle=JSON.parse(argument);embeddedLibraries=embeddedLibraries.filter(library=>!library.manifest.examples.some(example=>example.id==='test-gop-arrays'));embeddedLibraries.push({manifest:bundle.manifest,bytes:Uint8Array.from(bundle.bytes)});libraryPromise=null;libraryMounted=false;return;}
     if(command==='example'){initialExample=null;void openExample(argument);return;}
     if(command==='start'&&initialExample){const example=initialExample;initialExample=null;void openExample(example);return;}
@@ -190,13 +225,15 @@ globalThis.pdHost={
     }catch(e){log(`Audio error: ${e.message??e}`);}finally{busy=false;}})();
   }
 };
-export function attachEditor(api,{libraries=[],embedded=[]}={}) {
+export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=true}={}) {
   wasm=api;
+  mcpAllowed=mcpEnabled;
+  mcpBridge?.disconnect();mcpBridge=mcpAllowed?connectMcpFromLocation(mcpCommand):null;
   initialExample=globalThis.location?new URL(location.href).searchParams.get('example'):null;
   // Browsers may suspend automatic startup until the first user gesture.
   for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});
   extraLibraries=libraries.map(base=>new URL(base,document.baseURI));
-  embeddedLibraries=embedded;
+  embeddedLibraries=embedded;helpLibrary=help;
   const command=(name,arg='')=>wasm.editor_command(name,arg);
   const canvasClipboard=()=>wasm.editor_canvas_focused()&&command('editing')==='true';
   for(const type of ['copy','cut','paste'])document.addEventListener(type,event=>{
@@ -230,3 +267,21 @@ export function attachEditor(api,{libraries=[],embedded=[]}={}) {
   setInterval(()=>{if(node&&!busy&&context?.state==='running')node.port.postMessage({type:'arrays'});},250);
 }
 
+
+let mcpBridge,mcpAllowed=true;
+async function mcpCommand(action,argument=''){
+  if(!wasm)throw new Error('Editor is still starting');
+  switch(action){
+    case 'examples':return JSON.stringify((await musicLibrary()).manifest.examples);
+    case 'example':await openExample(argument);return 'accepted';
+    case 'message':{const message=JSON.parse(argument);send(message.receiver,message.selector,message.values??[]);return 'accepted';}
+    case 'levels':return JSON.stringify(Array.from(readEditorLevels()));
+    case 'volume':{const value=Number(argument);if(!argument.trim()||!Number.isFinite(value)||value<0||value>1)throw new Error('Volume must be 0..1');setEditorVolume(value);return '';}
+    case 'mute':if(!['true','false'].includes(argument))throw new Error('Mute must be true or false');setEditorMute(argument==='true');return '';
+    case 'load':currentExample=null;return wasm.editor_command('load',argument);
+    default:return wasm.editor_command(action,argument);
+  }
+}
+/** Explicitly authorize this browser tab to connect to a local MCP relay. */
+export function connectEditorMcp(options){if(!mcpAllowed)throw new Error('MCP is disabled for this app build');mcpBridge?.disconnect();mcpBridge=connectMcpBridge({...options,execute:mcpCommand});return mcpBridge;}
+export function disconnectEditorMcp(){mcpBridge?.disconnect();mcpBridge=null;}

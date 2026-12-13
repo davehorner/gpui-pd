@@ -7,8 +7,64 @@ structural edits, nested subpatches, arrays, GUI widgets, multi-selection,
 clipboard operations, and Pd keyboard bindings. It can run standalone or mount
 inside an existing GPUI Kit application.
 
+JavaScript shell applications can embed the full native workspace through the
+`shell-bindings` feature and `gpui-pd-shell` host. See the
+[shell bindings guide](docs/shell-bindings.md) for the component, library API,
+and hot-reload workflow.
+
+The standalone Help browser is titled **gpui-pd** and starts with a random help
+patch. Run `cargo run --features shell-bindings,ext-else,ext-cyclone --bin gpui-pd-shell -- run -d scripts/help-browser`.
+Its filtered playlist records WAV audio, console messages and scoped test results,
+updating searchable metadata as each audition finishes. See the
+[Help catalog and capture guide](docs/help-library.md).
+
+## Shell and tutorial integration
+
+Version 0.1.3 adds reusable shell bindings, optional native ELSE/Cyclone support,
+MCP control, configurable embedded-app libraries, and optional runtime help
+from [pd-help](https://github.com/davehorner/pd-help/releases). See
+[packaging profiles](docs/packaging-profiles.md) for lean builds without help,
+GStreamer or MCP. The previous release is 0.1.2.
+
+| Location | Owns |
+| --- | --- |
+| `pd-engine-sys` | Pinned Pd/ELSE C sources, MIT compatibility substitutes, and native editor bridge |
+| `pd-runtime` | Document parsing, live GOP/array snapshots, safe engine APIs, and DSP state |
+| `gpui-pd` | Editor rendering/input, native audio host, reusable shell bindings, and `gpui-pd-shell` |
+| Separate `Live-Electronics-Tutorial/app` repository | JavaScript app, title bar, catalog setup, and repository catalog loader |
+
+The tutorial app embeds the same editor component. It does not have a separate
+Rust application or a fork of the editor. Lesson patches, pictures and samples
+are read directly from the tutorial repository tree; they are not embedded in the Pd crates.
+
+From this checkout, then from the tutorial app directory:
+
+```powershell
+cargo install --path . --features shell-bindings,ext-else --bin gpui-pd-shell
+# In ../Live-Electronics-Tutorial/app:
+gpui-pd-shell dev -d .
+```
+
+The optional `ext-else` feature propagates through all three crates. It adds
+the reviewed source allowlist documented in [ELSE support](docs/ext-else.md); GPL-derived implementations
+are excluded, with MIT/BSD substitutes where needed. Default builds remain
+vanilla Pd. This extended engine currently targets the native desktop shell;
+it is not yet integrated or validated for Android or browser AudioWorklets.
+
+ELSE support includes live display text/size/color updates, waveform arrays,
+meter scales and feedback, gain/mute/DSP controls, GIF pictures, and keyboard
+velocity/glissando with note-off on release outside the canvas. Native fixtures cover load/render, graph-on-parent controls, embedded arrays and
+interactive widgets. Object availability and clean help loading are not proof
+of complete playback or UI parity; see the scoped help audit and limitations.
+
+See [ELSE scope, licensing and limitations](docs/ext-else.md),
+[shell APIs](docs/shell-bindings.md), and the separate
+[tutorial app README](https://github.com/davehorner/Live-Electronics-Tutorial/tree/master/app).
+The app changes are local too; that repository link may not show them until pushed.
+
+
 Canonical source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-The current release is version `0.1.2` for all three crates. The tested
+This source release is version `0.1.3` for all three crates. The tested
 minimum toolchain is Rust 1.100; older compilers have not been verified.
 See [RELEASING.md](RELEASING.md) for package checks and release order, and the
 [upstream change review](docs/upstream-changes.md) for the outstanding engine,
@@ -30,11 +86,19 @@ companion objects and running in the Pd AudioWorklet:
 
 | Crate | Responsibility |
 | --- | --- |
-| [`gpui-pd 0.1.2`](https://crates.io/crates/gpui-pd/0.1.2) | GPUI Kit editor, workspace, host adapter, and 17 upstream examples |
-| [`pd-runtime 0.1.2`](https://crates.io/crates/pd-runtime/0.1.2) | UI-independent document model, live editing, and optional native/browser audio; [source guide](crates/pd-runtime/README.md) |
-| [`pd-engine-sys 0.1.2`](https://crates.io/crates/pd-engine-sys/0.1.2) | Pinned upstream C sources, compatibility code, and unsafe FFI; [source guide](crates/pd-engine-sys/README.md) |
+| [`gpui-pd`](https://crates.io/crates/gpui-pd) | GPUI Kit editor, workspace, host adapter, and 17 upstream examples |
+| [`pd-runtime`](https://crates.io/crates/pd-runtime) | UI-independent document model, live editing, and optional native/browser audio; [source guide](crates/pd-runtime/README.md) |
+| [`pd-engine-sys`](https://crates.io/crates/pd-engine-sys) | Pinned upstream C sources, compatibility code, and unsafe FFI; [source guide](crates/pd-engine-sys/README.md) |
 
-For `gpui-pd`, `ui` is enabled by default. `native-host` adds CPAL audio and
+For `gpui-pd`, `ui` and `bundled-library` (17 core examples) are enabled by default.
+Help is on by default and fetched at runtime. `help-none` is the only help Cargo
+feature; it disables native help downloads. Browser builds use `-HelpNone`.
+Per-library help features are removed; DSP extension features remain independent.
+No downstream
+site stages help patches: the runtime fetches the named catalog first, then
+downloads and caches a pinned library pack when a help patch is opened. Disable default
+features for a lean embedded host; `shell-bindings`, `ext-else`, `ext-cyclone`,
+`mcp` and native-only `media-gstreamer` are independent opt-ins. `native-host` adds CPAL audio and
 native file actions; `shell` adds the native GPUI Shell JavaScript dock;
 `web-assets` enables the static exporter without requiring the UI. The browser
 uses its own JavaScript engine. Neither this crate nor the runtime owns e_midi's
@@ -84,7 +148,7 @@ and engine, and deploys the static site to GitHub Pages. Pushes to `main` or
 `master` and manual **Run workflow** runs build the editor; only the repository's
 default branch deploys. Pull requests run the build and checks without deploying.
 
-In GitHub **Settings â†’ Pages â†’ Build and deployment**, select **GitHub Actions**.
+In GitHub **Settings ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Pages ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Build and deployment**, select **GitHub Actions**.
 After the workflow is pushed to the repository and runs successfully, its
 `github-pages` deployment links to the hosted editor. For the standard project
 site this is `https://davehorner.github.io/gpui-pd/`; custom domains also work.
@@ -114,7 +178,7 @@ audio/file/script actions. The editor never creates an application in this API.
 wraps the component in a GPUI Kit dock with Music and Pure Data tabs, supplying
 e_midi's embedded Pd song metadata and browser asset library. The standalone
 editor ships only upstream examples; song data remains owned by e_midi.
-View â†’ Floating VU monitor enables a compact overlay across all app views.
+View ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Floating VU monitor enables a compact overlay across all app views.
 Drag its title to move it, or drag either stereo meter bar to adjust volume.
 Mute preserves playback; peaks hold for two seconds then fall automatically.
 The close button sits beside Mute.
@@ -187,7 +251,7 @@ devices retain the host pairing in memory and can show its QR again, labeled
 with the current connection; no QR file export or disk persistence is required.
 
 Android uses app-private patch storage and the native e_midi/CPAL audio path.
-Recoverable AAudio underruns do not stop its transport. On Android API 26â€“27,
+Recoverable AAudio underruns do not stop its transport. On Android API 26ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“27,
 Pd's `[file glob]` reports an error because Bionic has no glob API; the bundled
 songs do not use that object. API 28+ uses the platform implementation.
 
@@ -250,7 +314,7 @@ Bindings follow the pinned upstream `tcl/pd_bindings.tcl`. Use Ctrl on Windows/L
 | Ctrl+Shift+V / J | Vertical / horizontal slider |
 | Ctrl+Shift+D / I | Vertical / horizontal radio |
 | Ctrl+Shift+U / C / G / A | VU / canvas / graph / array |
-| Ctrl+K | Connect selection; insert/bypass/disconnect with 1â€“3 objects |
+| Ctrl+K | Connect selection; insert/bypass/disconnect with 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3 objects |
 | Ctrl+T | Insert a trigger/pass-through on a cord; expand typed fanout, remove unused trigger outlets, or add a leftmost anything outlet |
 | Ctrl+Shift+R | Tidy selection (or all objects if none selected) |
 | Ctrl+F / G | Find / find next, including nested subpatches |
@@ -282,7 +346,7 @@ Other APIs: `pd.source()`, `pd.load(source)`, `pd.connect(from, outlet, to, inle
 
 Click either `[text define -k name]` in Run mode (or double-click in Edit mode) to open its named text editor. **Save text** or **Ctrl+S** updates that buffer; **Save .pd** persists the embedded source. The JavaScript console remains available for interactive commands. Native code runs with a one-second evaluation limit; scheduled Pd messages run asynchronously.
 
-The JavaScript console is available on desktop and Android with `native-host`, and in WASM with browser JavaScript. Open **Window > JavaScript Console**. **Inspect example** reports the current patch without changing it. **Demo example** is the default script; **Run JavaScript** loads the editor demo, changes frequency and triggers a waveform change each second for 15 seconds, then closes the gate to silence the voice. Replaying cancels the previous run. The patch’s **js demo** bang runs its embedded `[text define -k demo]` script via `[js demo]`; click either the `[js demo]` object or its text object to read or edit it. Another bang cancels the prior animation and restarts its timing. `pd.scheduleMessage(delayMs, receiver, selector, values)` schedules Pd messages without blocking the UI. **Stop** pauses it. Native evaluation uses QuickJS with a fresh context per Run, a one-second execution limit, and bounded memory; JavaScript errors appear below the source. The same `pd` editing API applies to the current abstraction view.
+The JavaScript console is available on desktop and Android with `native-host`, and in WASM with browser JavaScript. Open **Window > JavaScript Console**. **Inspect example** reports the current patch without changing it. **Demo example** is the default script; **Run JavaScript** loads the editor demo, changes frequency and triggers a waveform change each second for 15 seconds, then closes the gate to silence the voice. Replaying cancels the previous run. The patchÃ¢â‚¬â„¢s **js demo** bang runs its embedded `[text define -k demo]` script via `[js demo]`; click either the `[js demo]` object or its text object to read or edit it. Another bang cancels the prior animation and restarts its timing. `pd.scheduleMessage(delayMs, receiver, selector, values)` schedules Pd messages without blocking the UI. **Stop** pauses it. Native evaluation uses QuickJS with a fresh context per Run, a one-second execution limit, and bounded memory; JavaScript errors appear below the source. The same `pd` editing API applies to the current abstraction view.
 
 The optional native GPUI Shell panel uses GPUI Shell 0.13.0 with its QuickJS/JIT runtime:
 
@@ -324,7 +388,14 @@ do not establish that device permissions, gestures, or file pickers work.
 
 ## Remaining parity work
 
-This is a re-created editor, not the unchanged Tcl/Tk frontend or a claim of complete Pd parity. Arbitrary external objects, data-structure/scalar editing, all original dialogs and remaining window/media commands, complete graphical graph-on-parent contents beyond arrays, and signal visualization beyond the RMS/peak meters remain work. Bang illumination currently follows pointer press rather than Pd's full timed hold behavior. Port layouts outside the common vanilla objects are inferred rather than queried from the engine.
+The editor re-creates Pd's frontend in GPUI Kit. Remaining parity work includes
+arbitrary externals, advanced data-structure/scalar editing and drawing, original
+dialogs, remaining window/media commands, and custom GUIs outside the supported
+set. Runtime GOP controls and waveform arrays are supported. Bang feedback
+flashes are timed, but full upstream hold behavior is not reproduced. Port
+layouts outside common objects are still inferred. Part 1's intentional DSP-loop
+lesson reports a loop; `[pd~]` now uses an [embedded child instance](docs/pd-child.md). Reverb/pluck
+compatibility substitutes are not acoustically identical to ELSE originals.
 
 Unsupported document records are rejected before replacing the document. The parser preserves GUI arguments, nested restore records, coordinates, numeric array contents, attached text widths and nonnumeric `#A` payloads it encounters. No external application source is silently discarded.
 
@@ -346,3 +417,67 @@ Open an example directly with `?example=1.poly.synth.pd` (or `?pd&example=1.poly
 Abstraction views edit the existing instance live: add, replace, move, delete, connect, copy/paste, and undo/redo without reloading the parent or restarting DSP. Each open instance has its own undo history. Nested subpatches and arrays retain their runtime IDs. Save from an abstraction view exports that abstraction; unsaved edits affect only the current instance, and reopening the example discards them.
 
 Comments wrap at the saved Pd character width (including `, f N` and `#X f N`) and display Pd punctuation and semicolon (`\;`) line breaks. Literal `\n` is not a line-break extension.
+
+Native tutorial hosts can opt into [permissive ELSE extension support](docs/ext-else.md) with `ext-else`.
+
+## Optional external libraries
+
+`ext-else` enables the curated ELSE selection.
+`ext-cyclone` enables the 50-class Cyclone selection and upstream DSP-toggle abstraction. Both are opt-in
+and may be combined; neither changes default vanilla builds. Use explicit
+`cyclone/` names to avoid collisions. The current external-library integration
+is native; the separate WASM engine is not yet extended.
+
+The sidebar groups reference patches under **Help > Pure Data, Cyclone, ELSE**.
+Pure Data includes 146 pinned reference patches and seven companion text files
+on every platform. External features add all 836 unmodified Cyclone/ELSE help
+patches and their reviewed companions under the same Help section.
+See [help library packaging](docs/help-library.md).
+Descriptions show audit status; many objects still need implementation. See
+[the help-driven backlog](docs/extension-help-plan.md). Build the native
+editor with `cargo run --features native-host,ext-else,ext-cyclone --bin gpui-pd`.
+
+See [Cyclone support](docs/ext-cyclone.md) for classes, source pins, licensing and tests.
+
+Embedded `pd~` supports child audio, messages, and Start/Stop without a separate
+Pd executable. See [supported behavior and limits](docs/pd-child.md).
+
+Optional `media-gstreamer` enables native GStreamer decoding for `else/player~`.
+Pd owns the playback clock, arrays, audio output and meters. It requires the
+native SDK/plugins and is excluded from default builds. [Backend details and tests](docs/media-gstreamer.md).
+
+### Optional MCP editor control
+
+Build the shell with `--features mcp` and set `GPUI_PD_MCP_PORT=8765` to expose a local Streamable HTTP endpoint at `http://127.0.0.1:8765/mcp`. MCP clients can discover mounted workspaces, inspect patches and console errors, open examples, send Pd messages, edit live structures, and control DSP, volume and mute. Requests use the existing editor commands on GPUI's thread. Normal builds have no MCP dependency or listener.
+
+See [MCP setup and tools](docs/mcp.md), including the live regression checker. Native Android hosts can start the same endpoint with `start_mcp`; browser/WASM editors connect through the token-authorized WebSocket relay. See the guide for USB forwarding and browser setup.
+
+Embedded app help profiles and lean shell builds: [packaging profiles](docs/packaging-profiles.md).
+
+
+## Runtime help releases
+
+Help content is maintained in [pd-help](https://github.com/davehorner/pd-help),
+not embedded in the gpui-pd crates or staged into downstream Pages outputs.
+`help-release.json` pins release URLs, sizes and SHA-256 hashes. The release
+manifest assigns every help file a stable ID, object name, library and path;
+this populates the TOC before patch/media packs are fetched. Catalog JSON uses
+transparent HTTP compression; verification hashes decoded JSON bytes.
+
+Native hosts enable all help by default; add `help-none` to disable it.
+Browser hosts use `enabled: false` with
+createHelpLibrary and pass its manager to attachEditor. Packs are fetched only
+when opened; native caches use GPUI_PD_HELP_CACHE (or the OS cache directory),
+and browsers use IndexedDB. Hash/size and archive-path validation precede mounting.
+The published mirror supports HTTPS/CORS and versioned URLs.
+
+For a developer machine:
+
+```text
+python scripts/fetch-help.py --profile default
+python scripts/fetch-help.py --profile default --offline
+```
+
+This explicit command verifies and extracts selected packs into target/pd-help;
+it does not modify upstream patch bytes or add help to a downstream build.
+See [help distribution](docs/help-distribution.md) for API and cache details.

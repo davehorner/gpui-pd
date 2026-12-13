@@ -1,0 +1,15 @@
+#N canvas 0 0 450 300 12;
+#X obj 0 0 hsl 135 8 0 1 0 0 empty \$0-range-0 empty 0 -8 0 10 #ffffff #606060 #000000 0 1;
+#X obj 0 9 hsl 135 8 0 1 0 0 empty \$0-range-1 empty 0 -8 0 10 #ffffff #606060 #000000 13400 1;
+#X obj 20 60 inlet;
+#X obj 20 180 gpui/range-state \$0;
+#X obj 20 230 outlet;
+#X msg 160 100 low \$1;
+#X msg 260 100 high \$1;
+#X connect 0 0 5 0;
+#X connect 1 0 6 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 5 0 3 0;
+#X connect 6 0 3 0;
+#X coords 0 1 1 -1 135 17 2 0 0;

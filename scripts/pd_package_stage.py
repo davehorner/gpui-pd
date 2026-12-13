@@ -16,7 +16,8 @@ def stage(destination):
                 copied.add(output.resolve())
         manifest=(target/'Cargo.toml').read_text(encoding='utf-8')
         manifest=re.sub(r'\n\[workspace\]\n.*?(?=\n\[)', '\n',manifest,flags=re.S)
-        if name=='gpui-pd':manifest=manifest.replace('path = "crates/pd-runtime"','path = "../pd-runtime"')
+        if name=='gpui-pd':
+            manifest=manifest.replace('path = "crates/pd-runtime"','path = "../pd-runtime"')
         (target/'Cargo.toml').write_text(manifest)
         # This directory is an owned generated snapshot. Remove only stale files
         # within that exact package, so removed arrangements cannot ship again.

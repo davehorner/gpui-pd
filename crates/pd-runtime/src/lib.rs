@@ -1,4 +1,6 @@
 //! UI-independent Pure Data documents, editing, metering, and playback.
+#[cfg(all(feature="media-gstreamer",target_family="wasm"))]
+compile_error!("media-gstreamer requires a native GStreamer SDK; it is not a browser WASM backend");
 pub mod model;
 pub mod gop;
 pub mod live;
