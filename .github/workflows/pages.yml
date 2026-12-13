@@ -89,9 +89,25 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+  package-pages:
+    name: Prepare Pages artifact
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpui-pd-site
+          path: site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          name: github-pages
+
   deploy:
     name: Deploy standalone editor
-    needs: build
+    needs: package-pages
     if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -103,17 +119,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: gpui-pd-site
-          path: site
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
-          name: github-pages-${{ github.run_attempt }}
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
         with:
-          artifact_name: github-pages-${{ github.run_attempt }}
+          artifact_name: github-pages
