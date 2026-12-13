@@ -33,7 +33,8 @@ try {
       wasm.editor_command('help',JSON.stringify({action:'duration',seconds:route.duration}));
     }
     if(route.play){
-      const example=route.example?core.examples.find(e=>e.id===route.example||e.path===route.example||e.path.split('/').at(-1)===route.example):null;
+      const catalogExamples=route.example?JSON.parse(wasm.mcp_editor_command('editor','examples','')):[];
+      const example=route.example?catalogExamples.find(e=>e.id===route.example||e.path===route.example||e.path.split('/').at(-1)===route.example):null;
       if(route.example&&!example)throw Error('Unknown catalog example: '+route.example);
       const id=route.help?resolveHelpExample(help.examples,route.help).id:example?.id;
       wasm.editor_command('help',JSON.stringify({action:'play',id}));

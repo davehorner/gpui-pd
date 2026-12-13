@@ -501,6 +501,7 @@ impl Workspace {
     pub(crate) fn with_examples_and_tools(editor: Entity<Editor>, mut examples:Vec<crate::library::Example>, shell_tools:bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut ids=examples.iter().map(|example|example.id.clone()).collect::<std::collections::BTreeSet<_>>();
         examples.extend(crate::library::help_examples().into_iter().filter(|example|ids.insert(example.id.clone())));
+        examples.extend(crate::library::tests().into_iter().filter(|example|ids.insert(example.id.clone())));
         crate::control::register(&editor,&examples,cx.entity().downgrade());
         let help_groups=crate::help_search::groups(&examples);
         let help_catalog=cx.new(|cx|crate::help_catalog::HelpCatalog::new(&help_groups,&examples,window,cx));

@@ -42,10 +42,14 @@ the native shell to check three consecutive bandstop starts and sustained meters
 ## Help catalog and metadata
 
 The sidebar **Catalog** hyperlink replaces the patch/dock area with a searchable,
-responsive patch catalog. Filter chips select **Examples**, Vanilla, ELSE or Cyclone.
+responsive patch catalog. Filter chips select **Examples**, **Tests**, Vanilla, ELSE or Cyclone.
 **Examples** contains the 17 bundled example patches and supports the same search,
 filters, audition capture and timed **Play results** queue as help patches.
 Example metadata starts untested rather than claiming sound or test results.
+**Tests** contains Editor demo (`editor-demo.pd`), GOP controls & embedded arrays
+(`gop-controls-arrays.pd`), and JavaScript onload / onbang. These original fixtures
+are registered before catalog/search construction, and their companion assets
+remain embedded independently of the downloaded help library.
 Its URL is `?catalog`; opening or refreshing that URL returns to the catalog.
 **Play results** creates a shareable playlist link containing the filters,
 current help ID, and duration, for example

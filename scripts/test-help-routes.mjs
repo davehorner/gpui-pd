@@ -55,6 +55,16 @@ try{
  assert.equal(restored.queue.length,17);assert.equal(restored.playing,false);assert.equal(restored.duration,1);
  await evaluate(`pd.command('help',JSON.stringify({action:'back'}));pd.stop();true`);
  console.log('PASS: 17 Examples catalog entries, 5s default, timed playlist advancement and example URL reload');
+ await call('Page.navigate',{url:'http://127.0.0.1:57654/?catalog&library=Tests'});
+ await wait(`!!globalThis.pd&&!document.getElementById('boot')&&JSON.parse(pd.command('help',JSON.stringify({action:'state'}))).catalog`);
+ const fixtures=await evaluate(`JSON.parse(pd.command('help',JSON.stringify({action:'state'}))).results.map(i=>i.id).sort()`);
+ assert.deepEqual(fixtures,['editor-demo','test-gop-arrays','test-javascript-creation'].sort());
+ for(const id of ['editor-demo','test-gop-arrays']){
+  await evaluate(`import('./web/editor-host.js').then(h=>h.openEditorExample(${JSON.stringify(id)}))`);
+  await wait(`JSON.parse(pd.command('controls')).length>0`);
+  await evaluate('pd.stop();true');
+ }
+ console.log('PASS: Tests filter retains Editor demo, GOP/arrays and JavaScript fixtures with live controls');
  await call('Page.navigate',{url:'http://127.0.0.1:57654/?catalog&play&duration=2&sound=on_load&platform=native'});
  await wait(`!!globalThis.pd&&!document.getElementById('boot')&&JSON.parse(pd.command('help',JSON.stringify({action:'state'}))).active`);
  let maxLevel=-100,advanced=false;
