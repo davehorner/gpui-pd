@@ -90,6 +90,7 @@ enum Action {
     Javascript,
     Chrome,
     Fullscreen,
+    Fullwindow,
     Sidebar,
     Status,
     Dock,
@@ -357,7 +358,7 @@ mod tests {
         let command: Command =
             serde_json::from_str(r#"{"workspace":"help","action":"clear-console"}"#).unwrap();
         assert_eq!(command.action.name(), "clear-console");
-        for (action,name) in [("canvas-view","canvas-view"),("chrome","chrome"),("sidebar","sidebar"),("status","status"),("dock","dock")]{let command:Command=serde_json::from_value(serde_json::json!({"workspace":"editor","action":action})).unwrap();assert_eq!(command.action.name(),name);}
+        for (action,name) in [("canvas-view","canvas-view"),("chrome","chrome"),("fullwindow","fullwindow"),("sidebar","sidebar"),("status","status"),("dock","dock")]{let command:Command=serde_json::from_value(serde_json::json!({"workspace":"editor","action":action})).unwrap();assert_eq!(command.action.name(),name);}
     }
 }
 

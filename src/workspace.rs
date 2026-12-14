@@ -12,6 +12,8 @@ use gpui_kit::{prelude::*, *};
 use std::rc::Rc;
 
 struct Console {
+    requested:bool,
+    console_generation:u64,
     editor: Entity<Editor>,
     focus: FocusHandle,
     output:Entity<TextareaState>,
@@ -26,7 +28,7 @@ impl Focusable for Console {
     }
 }
 impl BasePanel for Console {
-    fn visible(&self,cx:&App)->bool{!self.editor.read(cx).logs.is_empty()}
+    fn visible(&self,cx:&App)->bool{self.requested||!self.editor.read(cx).logs.is_empty()}
     fn set_zoomed(&mut self,zoomed:bool,_:&mut Window,cx:&mut Context<Self>){self.zoomed=zoomed;cx.notify();}
     fn set_active(&mut self,active:bool,_:&mut Window,cx:&mut Context<Self>){if active{let panel=cx.entity().downgrade();cx.defer(move|cx|{let _=panel.update(cx,|panel,cx|{panel.zoomed=panel.group.as_ref().and_then(WeakEntity::upgrade).is_some_and(|group|group.read(cx).is_zoomed());cx.notify();});});}}
 
@@ -222,7 +224,7 @@ pub struct PdMenuAction {
     command: String,
 }
 
-fn pd_menus(state: (bool, bool, bool, bool, bool)) -> Vec<OwnedMenu> {
+fn pd_menus(state: (bool, bool, bool, bool, bool), shown: &[(&str,bool)]) -> Vec<OwnedMenu> {
     let (undo, redo, selected, edit, parent) = state;
     let item = |label: &'static str, command: &str, enabled: bool| {
         MenuItem::action(
@@ -318,21 +320,17 @@ fn pd_menus(state: (bool, bool, bool, bool, bool)) -> Vec<OwnedMenu> {
                 item("Find Last Error", "", false),
             ],
         ),
-        menu(
-            "Window",
-            vec![
-                item("Close Subwindows", "root", parent),
-                item("Source", "source-panel", true),
-                item("Dock", "toggle-dock", true),
-                item("Pd Window", "console", true),
-                item("JavaScript Console", "javascript", true),
-                item("MCP", "mcp-panel", crate::mcp_panel_available()),
-                item("Assistant", "assistant-panel", true),
-                item("Floating VU monitor", "monitor", true),
-                item("Sidebar", "sidebar", true),
-                item("Parent Window", "parent", parent),
-            ],
-        ),
+        menu("Window", {
+            let mut rows=vec![
+                ("Assistant","assistant-panel",true),("Close Subwindows","root",parent),
+                ("Dock","toggle-dock",true),("Document Toolbar","document-toolbar",true),
+                ("Floating VU monitor","monitor",true),("JavaScript Console","javascript",true),
+                ("MCP","mcp-panel",crate::mcp_panel_available()),("Menu","menu",true),("Parent Window","parent",parent),
+                ("Pd Window","console",true),("Sidebar","sidebar",true),("Source","source-panel",true),("Statusbar","statusbar",true),
+            ];
+            rows.sort_by_key(|row|row.0.to_lowercase());
+            rows.into_iter().map(|(label,command,enabled)|item(label,command,enabled).checked(shown.iter().any(|(key,value)|*key==command&&*value))).collect()
+        }),
         menu(
             "Media",
             vec![
@@ -350,6 +348,7 @@ fn pd_menus(state: (bool, bool, bool, bool, bool)) -> Vec<OwnedMenu> {
         menu(
             "Help",
             vec![
+                item("Catalog", "catalog-view", true).checked(shown.iter().any(|(key,value)|*key=="catalog-view"&&*value)),
                 item("HTML Manual…", "manual", true),
                 item("List of Objects…", "objects", true),
                 item("puredata.info", "website", true),
@@ -364,9 +363,12 @@ pub struct Workspace {
     monitor:Entity<crate::monitor::VuMonitor>,
     monitor_visible:bool,
     menu_visible:bool,
+    pub(crate) window_mode:crate::window_mode::WindowMode,
+    document_header_visible:Rc<std::cell::Cell<bool>>,
     menu_extensions:Vec<OwnedMenu>,
     editor: Entity<Editor>,
-    menu_bar: Entity<gpui_kit::component::menu::AppMenuBar>,
+    menu_bar: Entity<crate::menu_bar::PdMenuBar>,
+    window_menu_state: Vec<(&'static str,bool)>,
     menu_state: (bool, bool, bool, bool, bool),
     help_catalog:Entity<crate::help_catalog::HelpCatalog>,
     help_catalog_open:bool,
@@ -414,15 +416,38 @@ impl Workspace {
             cx.notify();Ok(serde_json::json!({"source":source,"run_requested":request.run,"output":panel.output.iter().chain(panel.editor.read(cx).script_logs.iter()).cloned().collect::<Vec<_>>()}).to_string())
         })
     }
-    pub(crate) fn shell_chrome(&self,cx:&App)->String{serde_json::json!({"menu_visible":self.menu_visible,"toolbar_visible":self.editor.read(cx).toolbar_visible,"statusbar_visible":self.statusbar_visible,"dock_visible":self.dock_visible,"sidebar_visible":self.sidebar.visible,"sidebar_width":if self.sidebar.visible{self.sidebar.width}else{0.},"sidebar_expanded_width":self.sidebar.width}).to_string()}
+    pub(crate) fn shell_chrome(&self,cx:&App)->String{serde_json::json!({"menu_visible":self.menu_visible,"document_header_visible":self.document_header_visible.get(),"fullwindow":self.window_mode.enabled,"fullwindow_controls":self.window_mode.controls,"toolbar_visible":self.editor.read(cx).toolbar_visible,"statusbar_visible":self.statusbar_visible,"dock_visible":self.dock_visible,"sidebar_visible":self.sidebar.visible,"sidebar_width":if self.sidebar.visible{self.sidebar.width}else{0.},"sidebar_expanded_width":self.sidebar.width}).to_string()}
+    fn begin_window_control(&mut self,id:&'static str,position:Point<Pixels>,window:&mut Window,cx:&mut Context<Self>){
+        self.window_mode.start_control(id,[f32::from(position.x),f32::from(position.y)],window);
+        {
+            let generation=self.window_mode.control_generation;let handle=window.window_handle();let owner=cx.entity().downgrade();
+            cx.spawn(async move|_,cx|{loop{
+                cx.background_executor().timer(std::time::Duration::from_millis(8)).await;
+                let active=cx.update(|cx|handle.update(cx,|_,window,cx|owner.update(cx,|workspace,cx|{
+                    if workspace.window_mode.control_generation!=generation{return false;}
+                    #[cfg(target_os="windows")]
+                    let dragging=workspace.window_mode.poll_control_drag(window);
+                    #[cfg(not(target_os="windows"))]
+                    let dragging=false;
+                    let holding=workspace.window_mode.poll_hold(web_time::Instant::now());
+                    cx.notify();dragging||holding
+                }))).ok().and_then(Result::ok).unwrap_or(false);
+                if !active{break;}
+            }}).detach();
+        }
+        cx.notify();
+    }
+    pub(crate) fn fullwindow_command(&mut self,argument:&str,window:&mut Window,cx:&mut Context<Self>)->Result<String,String>{let result=self.window_mode.command(argument,window);cx.notify();result}
     pub(crate) fn sidebar_command(&mut self,argument:&str,cx:&mut Context<Self>)->Result<String,String>{if !argument.is_empty(){self.sidebar.apply(argument)?;cx.notify();}let mut state=serde_json::to_value(&self.sidebar).map_err(|e|e.to_string())?;state["selected"]=serde_json::json!(self.toc_selected);state["path"]=serde_json::json!(self.toc_path);Ok(state.to_string())}
     pub(crate) fn status_command(&mut self,argument:&str,cx:&mut Context<Self>)->Result<String,String>{if !argument.is_empty(){self.status.apply(argument)?;cx.notify();}let mut state=serde_json::to_value(&self.status).map_err(|e|e.to_string())?;state["pd_status"]=serde_json::json!(self.editor.read(cx).audio);Ok(state.to_string())}
-    pub(crate) fn chrome_command(&mut self,argument:&str,cx:&mut Context<Self>)->Result<String,String>{
+    pub(crate) fn chrome_command(&mut self,argument:&str,window:&mut Window,cx:&mut Context<Self>)->Result<String,String>{
         if argument.is_empty(){return Ok(self.shell_chrome(cx));}
-        #[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct Request{menu_visible:Option<bool>,sidebar_visible:Option<bool>,sidebar_width:Option<f32>,toolbar_visible:Option<bool>,statusbar_visible:Option<bool>,dock_visible:Option<bool>}
+        #[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct Request{fullwindow:Option<bool>,fullwindow_controls:Option<bool>,menu_visible:Option<bool>,document_header_visible:Option<bool>,sidebar_visible:Option<bool>,sidebar_width:Option<f32>,toolbar_visible:Option<bool>,statusbar_visible:Option<bool>,dock_visible:Option<bool>}
         let r:Request=serde_json::from_str(argument).map_err(|e|e.to_string())?;
         let mut sidebar=self.sidebar.clone();let mut options=serde_json::Map::new();if let Some(v)=r.sidebar_visible{options.insert("visible".into(),v.into());}if let Some(v)=r.sidebar_width{options.insert("width".into(),serde_json::json!(v));}sidebar.apply(&serde_json::Value::Object(options).to_string())?;
+        self.window_mode.apply(r.fullwindow,r.fullwindow_controls,window)?;
         if let Some(v)=r.toolbar_visible{self.editor.update(cx,|e,cx|{e.toolbar_visible=v;cx.notify();});}if let Some(v)=r.statusbar_visible{self.statusbar_visible=v;}if let Some(v)=r.dock_visible{self.dock_visible=v;}
+        if let Some(v)=r.document_header_visible{self.document_header_visible.set(v);self.dock.update(cx,|_,cx|cx.notify());}
         self.sidebar=sidebar;if let Some(v)=r.menu_visible{self.menu_visible=v;}cx.notify();Ok(self.shell_chrome(cx))
     }
     pub(crate) fn agent_pointer_command(&mut self,argument:&str,cx:&mut Context<Self>)->Result<String,String>{
@@ -528,14 +553,15 @@ impl Workspace {
             if r.panel.as_deref().is_some_and(|p|!matches!(p,"source"|"pd"|"javascript"|"mcp"|"assistant")){return Err("Dock panel must be source, pd, javascript, mcp or assistant".into());}
             if r.panel.as_deref()==Some("mcp")&&!self.assistant_panel.read(cx).enabled(){return Err("MCP is not enabled".into());}
             if r.panel.as_deref()==Some("assistant"){self.dock_height=self.dock_height.max(320.);}
+            if r.panel.as_deref()==Some("pd"){self.console.update(cx,|panel,cx|{panel.requested=r.open.unwrap_or(true);cx.notify();});}
             if r.panel.as_deref()==Some("javascript"){self.script.update(cx,|panel,cx|{panel.requested=true;cx.notify();});}
             if r.panel.is_some(){self.help_catalog_open=false;}
             self.pending_dock=Some((r.panel,if r.toggle{!self.dock_open}else{r.open.unwrap_or(true)}));cx.notify();
         }
-        Ok(serde_json::json!({"open":self.pending_dock.as_ref().map(|r|r.1).unwrap_or(self.dock_open),"selected_panel":self.pending_dock.as_ref().and_then(|r|r.0.as_ref()).unwrap_or(&self.dock_selected),"animation_progress":self.dock_progress,"visible_height":self.dock_progress*self.dock_height,"tail":{"pd_scroll_y":self.console.read(cx).output.read(cx).scroll_y_f64(),"javascript_scroll_y":self.script.read(cx).output_text.read(cx).scroll_y_f64()},"panels":{"assistant":true,"mcp":self.assistant_panel.read(cx).enabled(),"source":true,"pd":!self.editor.read(cx).logs.is_empty(),"javascript":self.script.read(cx).visible(cx)}}).to_string())
+        Ok(serde_json::json!({"open":self.pending_dock.as_ref().map(|r|r.1).unwrap_or(self.dock_open),"selected_panel":self.pending_dock.as_ref().and_then(|r|r.0.as_ref()).unwrap_or(&self.dock_selected),"animation_progress":self.dock_progress,"visible_height":self.dock_progress*self.dock_height,"tail":{"pd_scroll_y":self.console.read(cx).output.read(cx).scroll_y_f64(),"javascript_scroll_y":self.script.read(cx).output_text.read(cx).scroll_y_f64()},"panels":{"assistant":true,"mcp":self.assistant_panel.read(cx).enabled(),"source":true,"pd":self.console.read(cx).visible(cx),"javascript":self.script.read(cx).visible(cx)}}).to_string())
     }
     pub(crate) fn configure_canvas_view(&mut self,view:&str,cx:&mut Context<Self>)->Result<(),String>{self.editor.update(cx,|editor,cx|editor.command("canvas-view",view,cx)).map(|_|())}
-    pub fn menu_bar(&self)->Entity<gpui_kit::component::menu::AppMenuBar>{self.menu_bar.clone()}
+    pub fn menu_bar(&self)->Entity<crate::menu_bar::PdMenuBar>{self.menu_bar.clone()}
     /// Initial layout supplied by a standalone shell application.
     pub(crate) fn configure_shell_chrome(&mut self,menu_visible:bool,sidebar_visible:bool,cx:&mut Context<Self>){
         self.menu_visible=menu_visible;self.sidebar.visible=sidebar_visible;cx.notify();
@@ -543,16 +569,32 @@ impl Workspace {
     /// Let an embedding application hoist the menu without duplicating Pd menus.
     pub fn configure_menu(&mut self,visible:bool,extensions:Vec<OwnedMenu>,cx:&mut Context<Self>){
         self.menu_visible=visible;self.menu_extensions=extensions;
-        let mut menus=pd_menus(self.menu_state);menus.extend(self.menu_extensions.clone());
+        let mut menus=pd_menus(self.menu_state,&self.window_menu_state(cx));menus.extend(self.menu_extensions.clone());
         gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus);
         self.menu_bar.update(cx,|bar,cx|bar.reload(cx));cx.notify();
     }
+    fn window_menu_state(&self,cx:&App)->Vec<(&'static str,bool)>{
+        let open=self.dock_visible&&self.pending_dock.as_ref().map(|p|p.1).unwrap_or(self.dock_open);
+        let selected=self.pending_dock.as_ref().and_then(|p|p.0.as_deref()).unwrap_or(&self.dock_selected);
+        vec![("assistant-panel",open&&selected=="assistant"),("source-panel",open&&selected=="source"),("console",open&&selected=="pd"),("javascript",open&&selected=="javascript"),("mcp-panel",open&&selected=="mcp"),("toggle-dock",open),("document-toolbar",self.editor.read(cx).toolbar_visible),("monitor",self.monitor_visible),("sidebar",self.sidebar.visible),("menu",self.menu_visible),("statusbar",self.statusbar_visible),("catalog-view",self.help_catalog_open)]
+    }
     pub fn menu_action(&mut self,action:&PdMenuAction,window:&mut Window,cx:&mut Context<Self>){
-        if action.command=="assistant-panel"{let _=self.dock_command("{\"panel\":\"assistant\"}",cx);return;}
-        if action.command=="mcp-panel"{let _=self.dock_command("{\"panel\":\"mcp\"}",cx);return;}
-        if action.command=="source-panel"{let _=self.dock_command("{\"panel\":\"source\"}",cx);return;}
-        if action.command=="toggle-dock"{let _=self.dock_command("{\"toggle\":true}",cx);return;}
-        if matches!(action.command.as_str(),"console"|"javascript"){let _=self.dock_command(if action.command=="javascript"{"{\"panel\":\"javascript\"}"}else{"{\"panel\":\"pd\"}"},cx);return;}
+        if action.command=="catalog-view"{
+            if self.help_catalog_open{
+                self.help_catalog_open=false;
+                #[cfg(target_family="wasm")]
+                let _=self.editor.read(cx).host_bridge.dispatch("help-catalog-view","false");
+            }else{self.help_back(cx);}
+            cx.notify();return;
+        }
+        if action.command=="document-toolbar"{self.editor.update(cx,|e,cx|{e.toolbar_visible=!e.toolbar_visible;cx.notify();});return;}
+        let panel=match action.command.as_str(){"assistant-panel"=>Some("assistant"),"mcp-panel"=>Some("mcp"),"source-panel"=>Some("source"),"console"=>Some("pd"),"javascript"=>Some("javascript"),_=>None};
+        if let Some(panel)=panel{
+            let open=!(self.dock_visible&&self.dock_open&&self.dock_selected==panel);
+            if open{self.dock_visible=true;}else{self.dock.update(cx,|dock,cx|dock.set_zoomed_out(window,cx));}
+            let _=self.dock_command(&serde_json::json!({"panel":panel,"open":open}).to_string(),cx);return;
+        }
+        if action.command=="toggle-dock"{let open=!(self.dock_visible&&self.dock_open);if open{self.dock_visible=true;}else{self.dock.update(cx,|dock,cx|dock.set_zoomed_out(window,cx));}let _=self.dock_command(&serde_json::json!({"open":open}).to_string(),cx);return;}
         if action.command=="quit"{
             #[cfg(not(target_family="wasm"))]
             cx.quit();
@@ -560,6 +602,8 @@ impl Workspace {
             window.remove_window();
             return;
         }
+        if action.command=="statusbar"{self.statusbar_visible=!self.statusbar_visible;cx.notify();return;}
+        if action.command=="menu"{self.menu_visible=!self.menu_visible;self.window_mode.control_menu=None;cx.notify();return;}
         if action.command=="sidebar"{self.sidebar.visible=!self.sidebar.visible;cx.notify();return;}
         if action.command=="monitor"{self.monitor_visible=!self.monitor_visible;cx.notify();return;}
         self.editor.update(cx,|editor,cx|editor.menu_action(&action.command,window,cx));
@@ -746,12 +790,17 @@ impl Workspace {
             }}).is_err(){break;}
         }}).detach();
         let menu_state = editor.read(cx).menu_state();
-        gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(pd_menus(menu_state));
-        let menu_bar = gpui_kit::component::menu::AppMenuBar::new(cx);
+        gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(pd_menus(menu_state,&[]));
+        let focus=cx.focus_handle();
+        let menu_bar = crate::menu_bar::PdMenuBar::new(cx.entity().downgrade(),focus.clone(),cx);
         let ui_targets=help_catalog.read(cx).targets.clone();
-        let (dock, skin) = DockSkin::dock_area("pd-dock", Some(1), window, cx);
+        let document_header_visible=Rc::new(std::cell::Cell::new(true));
+        let mut skin=None;
+        let dock=cx.new(|cx|{let s=DockSkin::new(cx);skin=Some(s.clone());DockArea::new("pd-dock",Some(1),window,cx).with_renderer(crate::document_chrome::DocumentChrome::new(s,document_header_visible.clone()))});
+        let skin=skin.expect("Dock skin constructed");
         skin.set_collapsed_tab_bar_visible(false,cx);
         let console = cx.new(|cx| Console {
+            requested:false,console_generation:editor.read(cx).console_generation,
             editor: editor.clone(),
             output:cx.new(|cx|TextareaState::new(window,cx).rows(10)),group:None,zoomed:false,tail_revision:0,
             focus: cx.focus_handle(),
@@ -778,7 +827,7 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
             let state = editor.read(cx).menu_state();
             if workspace.menu_state != state {
                 workspace.menu_state = state;
-                let mut menus=pd_menus(state);menus.extend(workspace.menu_extensions.clone());
+                let mut menus=pd_menus(state,&workspace.window_menu_state(cx));menus.extend(workspace.menu_extensions.clone());
                 gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus);
                 workspace.menu_bar.update(cx, |bar, cx| bar.reload(cx));
             }
@@ -787,7 +836,7 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
         .detach();
         cx.observe(&editor, {
             let console = console.clone();
-            move |_, _, cx| console.update(cx, |_, cx| cx.notify())
+            move |_, editor, cx| console.update(cx, |panel, cx| {let generation=editor.read(cx).console_generation;if panel.console_generation!=generation{panel.console_generation=generation;panel.requested=false;}cx.notify();})
         })
         .detach();
         dock.update(cx, |d, cx| {
@@ -808,11 +857,12 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
             }
         });
         Self {
-            focus:cx.focus_handle(),rendered_help_catalog_open:false,
+            focus,rendered_help_catalog_open:false,
             monitor,monitor_visible:false,
-            menu_visible:true,menu_extensions:Vec::new(),
+            window_mode:Default::default(),document_header_visible,menu_visible:true,menu_extensions:Vec::new(),
             editor,
             menu_bar,
+            window_menu_state:vec![],
             menu_state,help_search,help_catalog,help_catalog_open:false,help_playback:Default::default(),help_pending:None,help_audition:None,last_help_result:None,
             dock,
             _skin: skin,
@@ -826,6 +876,13 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
 }
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown=self.window_menu_state(cx);
+        if self.window_menu_state!=shown{
+            self.window_menu_state=shown.clone();
+            let mut menus=pd_menus(self.menu_state,&shown);menus.extend(self.menu_extensions.clone());
+            gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(menus);
+            self.menu_bar.update(cx,|bar,cx|bar.reload(cx));
+        }
         self.window_size=[f32::from(window.viewport_size().width),f32::from(window.viewport_size().height)];
         let demo_height=self.editor.read(cx).agent_canvas_height();
         if demo_height.is_none(){if let Some(height)=self.demo_dock_restore.take(){self.dock_height=height;self.pending_dock=Some((None,true));}}
@@ -840,7 +897,7 @@ impl Render for Workspace {
         self.last_pd_output=pd_stamp;self.last_js_output=js_stamp;
         if self.pending_dock.is_none(){
             if pd_new||js_new{self.pending_dock=Some((Some(if pd_new{"pd"}else{"javascript"}.into()),true));}
-            else if had_output&&!has_output{self.pending_dock=Some((None,false));}
+            else if had_output&&!has_output&&!(self.dock_selected=="pd"&&self.console.read(cx).requested){self.pending_dock=Some((None,false));}
         }
         if let Some((panel,open))=self.pending_dock.take(){
             self.dock_open=open;if let Some(panel)=panel.as_ref(){self.dock_selected=panel.clone();}
@@ -895,7 +952,7 @@ impl Render for Workspace {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .when(self.menu_visible,|view|view.child(div().flex_shrink_0().child(self.menu_bar.clone())))
+            .when(self.menu_visible&&self.window_mode.control_menu!=Some("fullwindow-maximize"),|view|view.child(div().flex_shrink_0().child(self.menu_bar.clone())))
             .child(
                 div()
                     .h_flex()
@@ -968,6 +1025,29 @@ impl Render for Workspace {
                             .when(self.help_catalog_open,|view|view.child(self.help_catalog.clone())).when(!self.help_catalog_open,|view|view.when(self.help_playback.active,|view|view.child(self.help_toolbar(cx))).child(div().v_flex().flex_1().min_h_0().overflow_hidden().child(div().v_flex().flex_1().min_h_0().mb(px(-dock_clip)).child(self.dock.clone())))),
                     ),
             )
+            .when(self.window_mode.enabled&&self.window_mode.controls&&crate::window_mode::WindowMode::controls_available(),|view|view.child(div().id("fullwindow-controls").absolute().top_0().right_0().w(px(104.)).h(px(28.)).h_flex().items_center().bg(rgba(0xffffffcc))
+                .child(div().id("fullwindow-drag").w(px(20.)).h(px(28.)).cursor_move().window_control_area(WindowControlArea::Drag).on_mouse_down(MouseButton::Left,|_,window,cx|{cx.stop_propagation();crate::window_mode::WindowMode::move_window(window);}))
+                .children([("fullwindow-minimize",IconName::WindowMinimize),("fullwindow-maximize",if window.is_maximized(){IconName::WindowRestore}else{IconName::WindowMaximize}),("fullwindow-close",IconName::WindowClose)].into_iter().map(|(id,icon)|{
+                    div().id(id).role(Role::Button).aria_label(match id{"fullwindow-minimize"=>"Minimize","fullwindow-maximize"=>if window.is_maximized(){"Restore"}else{"Maximize"},_=>"Close"}).w(px(28.)).h(px(28.)).flex().items_center().justify_center().cursor_pointer().rounded_sm().hover(|style|style.bg(rgba(0x00000018)))
+                        .on_mouse_down(MouseButton::Left,cx.listener(move|this,event:&MouseDownEvent,window,cx|{this.begin_window_control(id,event.position,window,cx);cx.stop_propagation();}))
+                        .on_click(cx.listener(move|this,_,window,cx|{cx.stop_propagation();if this.window_mode.click_control(){match id{"fullwindow-minimize"=>window.minimize_window(),"fullwindow-maximize"=>crate::window_mode::WindowMode::toggle_maximize(window),_=>window.remove_window()}}}))
+                        .child(Icon::new(icon).small())
+                }))))
+            .when(self.window_mode.enabled&&self.window_mode.controls,|view|view.when_some(self.window_mode.control_menu,|view,id|{
+                view.child(div().id("fullwindow-hold-menu").on_mouse_down_out(cx.listener(|this,event:&MouseDownEvent,_,cx|{
+                    if f32::from(event.position.y)>30.||f32::from(event.position.x)<this.window_size[0]-104.{this.window_mode.control_menu=None;cx.notify();}
+                })).absolute().top(px(30.)).right(px(4.)).bg(cx.theme().background).border_1().border_color(cx.theme().border).rounded_md().shadow_md().p_1()
+                    .when(id=="fullwindow-maximize",|menu|menu.child(self.menu_bar.clone()))
+                    .when(id=="fullwindow-minimize",|menu|menu.child(Button::new("window-zoom-out").label("Zoom Out").on_click(cx.listener(|this,_,window,cx|{
+                        this.window_mode.control_menu=None;
+                        this.dock.update(cx,|dock,cx|dock.set_zoomed_out(window,cx));
+                        this.dock_visible=false;
+                        let _=this.dock_command("{\"open\":false}",cx);
+                        this.editor.update(cx,|editor,cx|editor.menu_action("zoom-out",window,cx));cx.notify();
+                    }))))
+                    .when(id=="fullwindow-close",|menu|menu.child(Button::new("window-quit").label("Quit").on_click(cx.listener(|_,_,_,cx|cx.quit()))))
+                )
+            }))
             .when(self.statusbar_visible&&(crate::speech::state()["speaking"]==true||self.status.visible||self.window_pointer.is_some()||self.editor.read(cx).agent_pointer_state()["active"]==true),|page|{
                 let color=match self.status.level{crate::workspace_ui::StatusLevel::Error=>0xb91c1c,crate::workspace_ui::StatusLevel::Warning=>0xa16207,crate::workspace_ui::StatusLevel::Success=>0x15803d,_=>0x64748b};
                 page.child(div().id("pd-status-bar").h(px(24.)).flex_shrink_0().h_flex().items_center().gap_2().px_2().border_t_1().border_color(cx.theme().border).text_size(px(11.)).text_color(rgb(color))
@@ -985,9 +1065,9 @@ impl Render for Workspace {
                 #[cfg(not(target_family="wasm"))] {
                     let weak=owner.clone();window.on_key_event(move|_:&KeyDownEvent,phase,_,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,_|crate::control::capture_input(w.editor.entity_id(),"keyboard"));}});
                     let weak=owner.clone();window.on_mouse_event(move|_:&ScrollEvent,phase,_,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,_|crate::control::capture_input(w.editor.entity_id(),"scroll"));}});
-                    let weak=owner.clone();window.on_mouse_event(move|event:&MouseMoveEvent,phase,_,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,cx|w.capture_user_pointer(event.position,event.pressed_button.is_some(),cx));}});
+                    let weak=owner.clone();window.on_mouse_event(move|event:&MouseMoveEvent,phase,window,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,cx|{w.window_mode.drag_control([f32::from(event.position.x),f32::from(event.position.y)],event.pressed_button==Some(MouseButton::Left),window);w.capture_user_pointer(event.position,event.pressed_button.is_some(),cx);});}});
                     let weak=owner.clone();window.on_mouse_event(move|event:&MouseDownEvent,phase,_,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,cx|w.capture_user_pointer(event.position,true,cx));}});
-                    let weak=owner.clone();window.on_mouse_event(move|event:&MouseUpEvent,phase,_,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,cx|w.capture_user_pointer(event.position,false,cx));}});
+                    let weak=owner.clone();window.on_mouse_event(move|event:&MouseUpEvent,phase,_,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,cx|{if event.button==MouseButton::Left{w.window_mode.release_control();}w.capture_user_pointer(event.position,false,cx);});}});
                     let weak=owner.clone();window.on_mouse_event(move|_:&MouseExitEvent,phase,_,cx|{if phase==DispatchPhase::Capture&&crate::control::assist_status()["recording"]==true{let _=weak.update(cx,|w,cx|{w.user_pointer=None;crate::control::capture_user_pointer(w.editor.entity_id(),"{\"visible\":false}");cx.notify();});}});
                 }
                 #[cfg(target_family="wasm")] let _=&owner;

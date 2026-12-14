@@ -301,3 +301,14 @@ Read aloud defaults on and initializes a device voice lazily. Each spoken passag
 For the native embedded assistant use `assistant` with `{action:"ask",prompt:"..."}`, then inspect the `chat` state with an empty argument. `send` queues the external-client inbox and does not start the native model. `just record-assist-native filename.mp4 "prompt"` uses the native ask path and saves the full prompt and replay timeline.
 
 Narration comments now use plain spoken text without a label. Their editor color is the virtual-pointer blue (#2563eb), assigned by narration-comment events/object IDs. Native no-wait recording recipes preserve raw video and activity, write an edit map, and retime the assist; keyboard and scroll activity are included without storing typed text.
+
+Document header visibility: `chrome` accepts `{"document_header_visible":false}`
+to hide the patch-name/description/three-dot strip. Set it to `true` to restore.
+JavaScript uses `pd.chrome({document_header_visible:false})`; query with
+`pd.chrome()`. This is separate from the native window title bar and toolbar.
+
+`fullwindow` controls borderless windowed mode independently of `fullscreen`.
+Use `{"enabled":true,"fullwindow_controls":true}` or query with an empty
+argument. `chrome` accepts `{"fullwindow":true,"fullwindow_controls":false}`.
+Desktop controls float at the top right; no title/menu strip is added. See the
+[workspace guide](workspace-ui.md#full-window-mode) for shell integration.

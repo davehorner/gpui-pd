@@ -67,6 +67,7 @@ def native_editor(app, *, allow_model=False):
                         status=json.loads(command('assist'))
                         if status['playing'] or status['recording']:raise RuntimeError('The editor is already playing/recording an assist')
                         command.native_pid=child.pid
+                        command.native_process=child
                         command.endpoint=json.loads(info.read_text())["url"]
                         ready=True
                         print(f'Native editor ready ({workspace}); model backend {"enabled" if allow_model else "disabled"}. Logs: {directory}',flush=True)

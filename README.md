@@ -18,6 +18,16 @@ Its filtered playlist records WAV audio, console messages and scoped test result
 updating searchable metadata as each audition finishes. See the
 [Help catalog and capture guide](docs/help-library.md).
 
+## Fullwindow and workspace controls (0.1.6)
+
+Shell apps can start in borderless fullwindow mode with draggable window controls.
+Document headers, menus, toolbars and docks are controllable through MCP and
+JavaScript. Window menu entries show visibility and toggle their panels. See
+[workspace controls](docs/workspace-ui.md).
+
+This release uses published gpui-pre 0.3.16. Its known accessibility prepaint retry
+issue remains until a new snapshot includes upstream GPUI PR #423.
+
 ## Assistant and offline tours (0.1.5)
 
 The editor now has separate Assistant and MCP docks, contextual tours with a

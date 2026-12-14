@@ -15,6 +15,10 @@ pub use pd_runtime::{live, model, vu, gop};
 mod scripting;
 mod shortcuts;
 mod workspace;
+mod menu_bar;
+pub use menu_bar::PdMenuBar;
+mod document_chrome;
+mod window_mode;
 mod workspace_ui;
 mod mcp_panel;
 mod assistant_panel;
@@ -143,6 +147,10 @@ gpui_kit::assets::icon_assets!(
         Ellipsis,
         Maximize,
         Minimize,
+        WindowMinimize,
+        WindowMaximize,
+        WindowRestore,
+        WindowClose,
         PanelBottom,
         PanelBottomOpen,
         PanelLeft,
@@ -231,7 +239,15 @@ fn launch(cx: &mut App) {
             EDITOR.with(|e| *e.borrow_mut() = Some(editor.clone()));
             let workspace=cx.new(|cx| Workspace::new(editor, window, cx));
             #[cfg(not(target_family="wasm"))]
-            {let workspace=workspace.downgrade();cx.defer(move|cx|{let _=workspace.update(cx,|workspace,cx|workspace.help_command("{\"action\":\"random\"}",cx));});}
+            {let workspace=workspace.downgrade();cx.defer(move|cx|{
+                // Startup opens one bundled upstream example; timed catalog playback is opt-in.
+                let examples=library::examples().into_iter().filter(|e|e.path.starts_with("doc/3.audio.examples/")).collect::<Vec<_>>();
+                if !examples.is_empty(){
+                    let seed=web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap_or_default().as_nanos() as usize;
+                    let id=examples[seed%examples.len()].id.clone();
+                    let _=workspace.update(cx,|workspace,cx|workspace.host_command("example",&id,cx));
+                }
+            });}
             workspace
         },
     )

@@ -15,6 +15,7 @@
     fit:()=>JSON.parse(command('canvas-view','fit')), unfit:()=>JSON.parse(command('canvas-view','unfit')), canvasView:()=>JSON.parse(command('canvas-view','')),
     setStatus: (text,options={}) => JSON.parse(command('status',JSON.stringify({...options,text,progress:options.progress??null}))),
     dock: options => JSON.parse(command('dock',options===undefined?'':JSON.stringify(options))),
+    fullwindow: options => JSON.parse(command('fullwindow',options===undefined?'':JSON.stringify(options))),
     fullscreen: enabled => JSON.parse(command('fullscreen',enabled===undefined?'':JSON.stringify(enabled))),
     command, print, source: () => command('source'), snapshot: () => JSON.parse(command('snapshot')), current: () => JSON.parse(command('current')),
     load: source => command('load', source), start: () => command('start'), stop: () => command('stop'),

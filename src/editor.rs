@@ -672,7 +672,11 @@ impl Editor {
                 let edit:Edit=serde_json::from_str(argument).map_err(|e|e.to_string())?;
                 if edit.index>=self.current().nodes.len()||edit.text.contains([';','\n','\r']){return Err("Invalid object edit".into());}
                 self.checkpoint();self.current_mut().set_object_text(edit.index,&edit.text)?;self.sync_live();
-                let result=self.reference(&serde_json::json!({"objects":[edit.index]}).to_string());cx.notify();return result;
+                // Ordinary scripts may edit objects without starting an assistant reference.
+                // Refresh an existing explicit reference without highlighting the edited object.
+                let ids=self.agent_scene.objects.iter().map(|o|o.id).collect::<Vec<_>>();
+                if !ids.is_empty(){self.reference(&serde_json::json!({"ids":ids}).to_string())?;}
+                let result=self.reference("");cx.notify();return result;
             },
             "agent-pointer"=>{if argument=="state"{return Ok(self.agent_pointer_state().to_string());}if argument.is_empty(){if let Some((x,y,_))=self.agent_pointer{self.agent_reveal=Some((x,y,web_time::Instant::now()+std::time::Duration::from_millis(750)));}self.agent_pointer=None;self.agent_scene=Default::default();self.agent_wire=None;}else{#[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct Pointer{x:f32,y:f32,#[serde(default)]pressed:bool}let p:Pointer=serde_json::from_str(argument).map_err(|e|e.to_string())?;if !p.x.is_finite()||!p.y.is_finite(){return Err("Pointer coordinates must be finite".into());}self.agent_pointer=Some((p.x,p.y,p.pressed));}cx.notify();return Ok(self.agent_pointer_state().to_string());},
             "canvas-gesture"=>{
@@ -2052,21 +2056,11 @@ impl Render for Editor {
                 }))
             }))
             .child(div().text_xs().child(format!("{} selected | {:.0}%",self.selection.len(),zoom*100.)))))
-        .when(!source_lines.is_empty(),|d|d.child(div().id("agent-source-lines").flex_shrink_0().min_w_0().h(px((24.+source_lines.len() as f32*16.).min(144.))).overflow_scroll().px_2().py_1().bg(rgb(0xfff8cc)).font_family("JetBrains Mono").text_size(px(11.)).line_height(relative(1.4)).text_color(rgb(0x463c00))
-            .child(format!("Pd source - {}",agent_scene.file))
-            .children(source_lines.iter().enumerate().map(|(index,line)|{
-                let number=line.line;let links=source_links.clone();
-                div().id(("agent-source-row",index)).h_flex().gap_2().h(px(16.)).whitespace_nowrap()
-                    .child(div().when(number.is_some(),|d|d.cursor_pointer().underline().text_color(rgb(0x2255bb)))
-                        .on_prepaint(move|bounds,_,_|{if let Some(number)=number{links.borrow_mut().insert(number,[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]);}})
-                        .on_mouse_down(MouseButton::Left,move|_,_,cx|{if let Some(number)=number{cx.stop_propagation();cx.defer(move|cx|{let _=crate::control::execute("editor","source-line",&number.to_string(),cx);});}})
-                        .child(number.map(|n|format!("L{n}")).unwrap_or_else(||if line.text.starts_with("Pending:"){ "Pending".into()}else{"GOP".into()})))
-                    .child(line.text.clone())
-            }))))
         .when(self.show_find,|d|d.child(div().h_flex().gap_2().px_2().py_1()
             .on_key_down(cx.listener(|e,ev:&KeyDownEvent,w,cx|{if ev.keystroke.key=="enter"{e.find_next(w,cx);cx.stop_propagation();}else if ev.keystroke.key=="escape"{e.show_find=false;e.focus.focus(w,cx);cx.stop_propagation();cx.notify();}}))
             .child(Input::new(&self.find_input).w(px(230.)))
             .child(Button::new("find-next").label("Find next | Ctrl+G").small().on_click(cx.listener(|e,_,w,cx|e.find_next(w,cx))))))
+        .child(div().relative().v_flex().flex_1().min_h_0().min_w_0()
         .child(div().id(SharedString::from(format!("pd-scroll-{}-{:?}",self.patch.ids.first().copied().unwrap_or(0),self.path))).on_prepaint(move|bounds,window,_|{
 
             #[cfg(not(target_family="wasm"))]
@@ -2138,6 +2132,18 @@ impl Render for Editor {
                 if let Some(w)=&widget{if w.name=="vu"&&w.draw_scale{for &(step,text)in crate::vu::SCALE{labels.push(div().absolute().whitespace_nowrap().left(px((node.x+w.width+5.)*zoom)).top(px((node.y+w.height-step as f32*w.height/40.-5.)*zoom)).font_family("JetBrains Mono").text_size(px(9.*zoom)).text_color(rgb(w.label_color)).child(text).into_any_element());}}}
                 if let Some(w)=widget{if !w.label.is_empty(){labels.push(div().absolute().whitespace_nowrap().left(px((node.x+w.label_x)*zoom)).top(px((node.y+w.label_y-w.font_size/2.-1.)*zoom)).line_height(relative(1.)).font_family(widget_font(w.font_style)).text_size(px(w.font_size*zoom)).text_color(rgb(w.label_color)).child(w.label).into_any_element());}}labels
             }))))
+        .when(!source_lines.is_empty(),|d|d.child(div().id("agent-source-lines").absolute().top_0().left_0().right_0().min_w_0().h(px((24.+source_lines.len() as f32*16.).min(144.))).overflow_scroll().px_2().py_1().bg(rgba(0xfff8cc80)).font_family("JetBrains Mono").text_size(px(11.)).line_height(relative(1.4)).text_color(rgb(0x463c00))
+            .child(format!("Pd source - {}",agent_scene.file))
+            .children(source_lines.iter().enumerate().map(|(index,line)|{
+                let number=line.line;let links=source_links.clone();
+                div().id(("agent-source-row",index)).h_flex().gap_2().h(px(16.)).whitespace_nowrap()
+                    .child(div().when(number.is_some(),|d|d.cursor_pointer().underline().text_color(rgb(0x2255bb)))
+                        .on_prepaint(move|bounds,_,_|{if let Some(number)=number{links.borrow_mut().insert(number,[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]);}})
+                        .on_mouse_down(MouseButton::Left,move|_,_,cx|{if let Some(number)=number{cx.stop_propagation();cx.defer(move|cx|{let _=crate::control::execute("editor","source-line",&number.to_string(),cx);});}})
+                        .child(number.map(|n|format!("L{n}")).unwrap_or_else(||if line.text.starts_with("Pending:"){ "Pending".into()}else{"GOP".into()})))
+                    .child(line.text.clone())
+            }))))
+        )
         .when(!error_messages.is_empty(),|d|d.child(div().id("pd-error-overlay").absolute().left_2().right_2().bottom_2().p_2().rounded_md().border_1().border_color(rgb(0xe8a5a5)).bg(rgba(0xfff0f0f5)).text_color(rgb(0x8b1515)).text_size(px(12.)).shadow_md()
             .on_prepaint(move|bounds,window,_|{let rect=Some([f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]);if error_bounds.get()!=rect{error_bounds.set(rect);window.request_animation_frame();}})
             .on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation())

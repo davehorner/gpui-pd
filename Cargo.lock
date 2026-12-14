@@ -3806,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pd"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3822,6 +3822,7 @@ dependencies = [
  "lector-tts",
  "pd-runtime",
  "quickjs-jit",
+ "raw-window-handle",
  "rmcp",
  "serde",
  "serde_json",
@@ -3832,6 +3833,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "windows-capture",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

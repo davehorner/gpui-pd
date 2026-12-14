@@ -133,3 +133,55 @@ than performing an unseen edit.
 Pd runtime errors appear in a dismissible overlay at the bottom of the document viewport. The overlay does not resize the patch or automatically open the console dock. Messages remain available in the Pd console after dismissal. Repeated errors are counted; new errors show the overlay again. The virtual pointer pans targets above the overlay. `console` with argument `state` reports lines, generation/revision and overlay/dismiss bounds; `dismiss` hides only the overlay. Assistant turns watch the same console and append new errors to the chat and tool responses.
 
 Source-reference line numbers are links: clicking L21 opens the Source dock, selects that exact UTF-8 source line and scrolls it into view. JavaScript can call `pd.sourceLine(21)`; MCP uses action `source-line`, argument `21` (or `state` to inspect selection and measured link bounds). Empty reference records are hidden, and the strip height follows its displayed rows. Assist Pause stops speech and movement while retaining yellow highlights and source references; Stop clears them.
+
+## Document header visibility
+
+The document header contains the patch name, description, unsaved marker and
+three-dot menu. It starts visible. Hide or restore it independently of the
+window title bar, editor toolbar and console dock:
+
+```javascript
+pd.chrome({document_header_visible: false});
+pd.chrome({document_header_visible: true});
+pd.chrome(); // Includes document_header_visible.
+```
+
+MCP uses `pd_command` with action `chrome` and argument
+`{"document_header_visible":false}` (or `true` to restore it). Hiding the header
+reclaims its space for the patch without hiding the console dock tab bars.
+
+## Full-window mode
+
+Full-window mode removes the native title bar while keeping the window at its
+current size and position. It is independent of fullscreen and document-header
+visibility. Window resizing remains available.
+
+```javascript
+pd.fullwindow({enabled: true, fullwindow_controls: true});
+pd.chrome({fullwindow: true, fullwindow_controls: false});
+pd.fullwindow(false); // Restore the title bar.
+```
+
+When enabled, `fullwindow_controls` places minimize, maximize/restore and close
+buttons at the top right, with a small drag area to their left, without adding
+a title/menu strip. The buttons are available in native desktop hosts. Browser
+and Android hosts already render into their application viewport; they cannot
+remove browser chrome or offer desktop OS window buttons. Use fullscreen for
+browser/Android immersive mode. Exit fullscreen before changing full-window mode.
+
+MCP uses action `fullwindow` with the same JSON (or a boolean); an empty argument
+queries enabled state, control availability, fullscreen and maximized state.
+Action `chrome` also accepts `fullwindow` and `fullwindow_controls`.
+
+Native shell apps that draw a title bar should use `PdTitleBar(id, title)` from
+`gpui-component` instead of `TitleBar`. Render it after mounting the library.
+It observes the Pd workspace and automatically disappears in full-window mode.
+The shell module supports `command(id, 'fullwindow', JSON.stringify(options))`.
+
+Standalone app manifests may set `fullwindow`, `fullwindow_controls` and
+`document_header_visible` as booleans. The shell applies these before the
+workspace is shown. Dragging any floating window control moves the window;
+a normal click keeps its minimize, maximize/restore or close action.
+
+
+Hold a fullwindow minimize, maximize, or close control still for three seconds to toggle its menu. Movement restarts the three-second hold timer, including during dragging; releasing after a hold does not activate the window button. Minimize offers Zoom Out (reduce patch zoom and hide the dock), Maximize exposes the existing application menus horizontally, and Close offers Quit. Click outside to dismiss.

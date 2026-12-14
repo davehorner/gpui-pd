@@ -1,6 +1,6 @@
 [package]
 name = "gpui-pd"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 rust-version = "1.100"
 authors = ["David Horner"]
@@ -119,6 +119,8 @@ required-features = ["native-host"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-capture = { version = "=1.5.0", optional = true }
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi"] }
 
 [[bin]]
 name = "gpui-pd-capture"

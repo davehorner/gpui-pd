@@ -75,7 +75,10 @@ pub(crate) fn execute(
             let enabled=if argument.is_empty(){None}else{let value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;Some(value.as_bool().or_else(||value.get("enabled").and_then(|v|v.as_bool())).ok_or("fullscreen expects true, false, or {enabled:boolean}")?)};
             endpoint.window.update(cx,|_,window,_|{if enabled.is_some_and(|v|v!=window.is_fullscreen()){window.toggle_fullscreen();}serde_json::json!({"enabled":window.is_fullscreen(),"backend":"native"}).to_string()}).map_err(|e|e.to_string())
         },
-        "chrome"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.chrome_command(argument,cx)),
+        "fullwindow"|"chrome"=>{
+            let workspace=endpoint.workspace.upgrade().ok_or("Workspace has closed")?;
+            endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|if action=="fullwindow"{w.fullwindow_command(argument,window,cx)}else{w.chrome_command(argument,window,cx)})).map_err(|e|e.to_string())?
+        },
         "sidebar"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.sidebar_command(argument,cx)),
         "status"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.status_command(argument,cx)),
         "dock"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.dock_command(argument,cx)),

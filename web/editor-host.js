@@ -303,6 +303,7 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
     }catch(error){event.preventDefault();event.stopImmediatePropagation();log(`Clipboard: ${error.message??error}`);}
   },true);
   globalThis.pd=Object.freeze({command,
+    fullwindow:options=>JSON.parse(command('fullwindow',options===undefined?'':JSON.stringify(options))),
     fullscreen:async enabled=>JSON.parse(await command('fullscreen',enabled===undefined?'':JSON.stringify(enabled))),
     chrome:options=>JSON.parse(command('chrome',options===undefined?'':JSON.stringify(options))),
     sidebar:options=>JSON.parse(command('sidebar',options===undefined?'':JSON.stringify(typeof options==='boolean'?{visible:options}:options))),

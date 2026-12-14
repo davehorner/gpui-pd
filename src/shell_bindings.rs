@@ -13,6 +13,7 @@ struct Session {
     bytes: Vec<u8>,
     workspace: Option<Entity<crate::Workspace>>,
     pending: Vec<(String, String)>,
+    titlebar: Option<Entity<PdShellTitleBar>>,
 }
 thread_local! {static SESSIONS:RefCell<HashMap<String,Session>>=RefCell::new(HashMap::new());}
 
@@ -55,6 +56,27 @@ fn validate_library(manifest: &str, bytes: &[u8]) -> Result<Vec<crate::library::
 }
 
 struct PdMaterializer;
+struct PdShellTitleBar { id:String, title:String }
+impl Render for PdShellTitleBar {
+    fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+        let fullwindow=SESSIONS.with(|sessions|sessions.borrow().get(&self.id).and_then(|s|s.workspace.clone())).is_some_and(|w|w.read(cx).window_mode.enabled);
+        if fullwindow {Empty.into_any_element()}else{gpui_kit::component::TitleBar::new().child(div().text_size(px(13.)).child(self.title.clone())).into_any_element()}
+    }
+}
+struct PdTitleBarMaterializer;
+impl ComponentMaterializer for PdTitleBarMaterializer {
+    fn materialize(&self,mut request:MaterializeRequest<'_>)->gpui_shell::anyhow::Result<AnyElement>{
+        let (id,title)=request.payload().downcast_ref::<(String,String)>().ok_or_else(||gpui_shell::anyhow::anyhow!("Invalid PdTitleBar"))?.clone();
+        let bar=request.with_window_app(|_,cx|{
+            let existing=SESSIONS.with(|s|s.borrow().get(&id).and_then(|s|s.titlebar.clone()));
+            if let Some(bar)=existing{return Ok(bar);}
+            let bar=cx.new(|_|PdShellTitleBar{id:id.clone(),title});
+            SESSIONS.with(|s|{let mut s=s.borrow_mut();let session=s.get_mut(&id).ok_or_else(||gpui_shell::anyhow::anyhow!("Mount the Pd library before rendering PdTitleBar"))?;session.titlebar=Some(bar.clone());Ok::<_,gpui_shell::anyhow::Error>(())})?;
+            Ok(bar)
+        })?;
+        request.finish(div().flex_shrink_0().child(bar))
+    }
+}
 impl ComponentMaterializer for PdMaterializer {
     fn materialize(
         &self,
@@ -105,6 +127,8 @@ impl ComponentMaterializer for PdMaterializer {
             workspace.update(cx,|workspace,cx|workspace.configure_shell_chrome(
                 options["menu_visible"].as_bool().unwrap_or(true),
                 options["sidebar_visible"].as_bool().unwrap_or(true),cx));
+            let chrome=serde_json::json!({"fullwindow":options["fullwindow"].as_bool().unwrap_or(false),"fullwindow_controls":options["fullwindow_controls"].as_bool().unwrap_or(true),"document_header_visible":options["document_header_visible"].as_bool().unwrap_or(true)});
+            workspace.update(cx,|workspace,cx|workspace.chrome_command(&chrome.to_string(),window,cx)).map_err(gpui_shell::anyhow::Error::msg)?;
             if let Some(view)=options["canvas_view"].as_str(){workspace.update(cx,|workspace,cx|workspace.configure_canvas_view(view,cx)).map_err(gpui_shell::anyhow::Error::msg)?;}
             if let Some(source)=options["onload_source"].as_str(){workspace.update(cx,|w,cx|w.set_onload_source(source.to_owned(),cx));}
             crate::control::alias(&id);
@@ -115,6 +139,9 @@ impl ComponentMaterializer for PdMaterializer {
                 session.workspace = Some(workspace.clone());
                 std::mem::take(&mut session.pending)
             });
+            if let Some(bar)=SESSIONS.with(|s|s.borrow().get(&id).and_then(|s|s.titlebar.clone())){
+                bar.update(cx,|_,cx|{cx.observe(&workspace,|_,_,cx|cx.notify()).detach();cx.notify();});
+            }
             for (command, argument) in pending {
                 workspace
                     .read(cx)
@@ -129,6 +156,12 @@ impl ComponentMaterializer for PdMaterializer {
 
 /// Register the `PdWorkspace(id)` component and the `gpui-pd` JavaScript module.
 pub fn register(registry: &mut gpui_shell::ComponentRegistry) -> Result<(), String> {
+    registry.register(ComponentDescriptor::new("PdTitleBar",Arc::new(PdTitleBarMaterializer))
+        .with_constructors(vec![ConstructorDescriptor::new("PdTitleBar",vec![ArgumentDescriptor::new("id",ArgumentSchema::String),ArgumentDescriptor::new("title",ArgumentSchema::String)],|args|match args{
+            [ComponentArgument::String(id),ComponentArgument::String(title)] if valid_id(id)=>Ok(ComponentPayload::new((id.clone(),title.clone()))),
+            _=>Err("PdTitleBar expects a workspace ID and title".into()),
+        })]).with_documentation("Shell title bar that hides when its Pd workspace enables fullwindow."))
+        .map_err(|e|e.to_string())?;
     registry.register(ComponentDescriptor::new("PdWorkspace",Arc::new(PdMaterializer))
         .with_constructors(vec![ConstructorDescriptor::new("PdWorkspace",vec![ArgumentDescriptor::new("id",ArgumentSchema::String)],|args|match args{
             [ComponentArgument::String(id)] if valid_id(id)=>Ok(ComponentPayload::new(id.clone())),
@@ -153,7 +186,7 @@ pub fn register(registry: &mut gpui_shell::ComponentRegistry) -> Result<(), Stri
                 if sessions.len()>=32&&!sessions.contains_key(&id){return Err(HostError::new("Too many Pd workspaces"));}
                 if let Some(session)=sessions.get(&id){if session.manifest==manifest&&session.bytes==bytes{return Ok(HostValue::from("mounted"));}
                     if session.workspace.is_some(){return Err(HostError::new("Use a new editor ID for a different library"));}}
-                sessions.insert(id,Session{manifest,bytes,workspace:None,pending:vec![]});Ok(HostValue::from("mounted"))})
+                sessions.insert(id,Session{manifest,bytes,workspace:None,pending:vec![],titlebar:None});Ok(HostValue::from("mounted"))})
         })
         .function("dispatch",|args|{
             let id=args.string(0)?.to_owned();let command=args.string(1)?.to_owned();let argument=args.string(2)?.to_owned();
@@ -172,7 +205,7 @@ pub fn register(registry: &mut gpui_shell::ComponentRegistry) -> Result<(), Stri
         .function("command",|args|{
             let id=args.string(0)?;let name=args.string(1)?;let argument=args.string(2)?;
             let workspace=SESSIONS.with(|sessions|sessions.borrow().get(id).and_then(|s|s.workspace.clone())).ok_or_else(||HostError::new("Editor is not mounted yet"))?;
-            gpui_shell::with_current_app(|cx|if crate::assist::allowed(name)||matches!(name,"assist"|"sidebar"|"status"|"chrome"|"dock"){crate::control::execute(&id,name,argument,cx)}else{workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})}).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
+            gpui_shell::with_current_app(|cx|if crate::assist::allowed(name)||matches!(name,"assist"|"sidebar"|"status"|"chrome"|"dock"|"fullwindow"|"fullscreen"){crate::control::execute(&id,name,argument,cx)}else{workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})}).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
         })).map_err(|e|e.to_string())
 }
 
