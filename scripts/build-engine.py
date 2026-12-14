@@ -96,6 +96,7 @@ if args.disable_threaded_streaming:
         sound=replace_body(sound,name,'    pd_error(x, "writesf~: recording is not enabled in this browser prototype");')
     sound=replace_body(sound,'writesf_stop','    x->x_state = STATE_IDLE;')
     sound=replace_body(sound,'writesf_free','    pthread_cond_destroy(&x->x_requestcondition);\n    pthread_cond_destroy(&x->x_answercondition);\n    pthread_mutex_destroy(&x->x_mutex);\n    freebytes(x->x_buf, x->x_bufsize);')
+sound+='\n'+(root/'crates/pd-engine-sys/src/soundfile_decode.h').read_text(encoding='utf-8')
 (compat/'d_soundfile.c').write_text(sound,encoding='utf-8')
 files=[compat/'d_soundfile.c' if f.name=='d_soundfile.c' else f for f in files]
 files.append(source/'extra/bob~/bob~.c')
@@ -121,7 +122,7 @@ if args.extensions=='all':
         path=Path(name)
         if 'else-source' in path.parts and 'Shared' not in path.parts and any('else-source' in f.parts and 'Shared' not in f.parts and f.name==path.name for f in files):continue
         if any(part in ['else-source','cyclone-source'] for part in path.parts) or str(path).startswith(str(crate/'src/else')) or path==crate/'vendor/else/setup.c' or path==source/'extra/sigmund~/sigmund~.c':files.append(path)
-        elif str(path).startswith(str(crate/'src/cyclone')):files.append(path)
+        elif str(path).startswith(str(crate/'src/cyclone')) or path==crate/'src/gstreamer_media.c':files.append(path)
     files += [Path(name) for name in exported.get('cpp',{}).get('files',[])]
     includes=[crate/'src/else',crate/'src/cyclone',crate/'vendor/else/Source/Shared',crate/'vendor/cyclone/shared',generated/'plaits-source']
     includes += [generated/'else-source/Source/Shared',generated/'cyclone-source']

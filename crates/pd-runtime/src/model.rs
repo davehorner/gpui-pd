@@ -34,6 +34,8 @@ pub struct Patch {
     pub extra: Vec<String>,
     #[serde(default)]
     pub ids: Vec<u32>,
+    #[serde(default)]
+    pub scalar_layouts: BTreeMap<String, [Option<usize>; 2]>,
 }
 // Runtime identities are not part of a Pd document's saved contents.
 impl PartialEq for Patch {
@@ -151,6 +153,16 @@ impl Node {
                 w.width=(number(&a,1,6.).clamp(1.,32.)+1.)*number(&a,2,12.).clamp(8.,100.)*0.6+8.;w.height=number(&a,2,12.).clamp(8.,100.)+6.;
                 w.font_size=number(&a,2,12.);w.background=color(&a,4,0xc0c0c4);w.foreground=color(&a,5,0x440008);w.initial=number(&a,9,0.);w.low=number(&a,7,-1e37);w.high=number(&a,8,1e37);if w.low==w.high{w.low=-1e37;w.high=1e37;}
                 return Some(w);
+            }
+            "circle"=>{
+                w.width=number(&a,1,127.).max(12.);w.height=w.width;w.low=number(&a,2,-1.);w.high=number(&a,3,1.);
+                w.background=((number(&a,10,255.).clamp(0.,255.)as u32)<<16)|((number(&a,11,255.).clamp(0.,255.)as u32)<<8)|(number(&a,12,255.).clamp(0.,255.)as u32);
+                w.foreground=((number(&a,13,0.).clamp(0.,255.)as u32)<<16)|((number(&a,14,0.).clamp(0.,255.)as u32)<<8)|(number(&a,15,0.).clamp(0.,255.)as u32);return Some(w);
+            }
+            "slider2d"=>{
+                w.width=number(&a,1,127.).max(12.);w.height=number(&a,2,127.).max(12.);
+                let rgb=|i|((number(&a,i,255.).clamp(0.,255.)as u32)<<16)|((number(&a,i+1,255.).clamp(0.,255.)as u32)<<8)|(number(&a,i+2,255.).clamp(0.,255.)as u32);
+                w.background=rgb(8);w.foreground=if a.len()>13{rgb(11)}else{0};return Some(w);
             }
             "pad"=>{w.width=number(&a,1,127.).max(12.);w.height=number(&a,2,127.).max(12.);let r=number(&a,3,255.).clamp(0.,255.)as u32;let g=number(&a,4,255.).clamp(0.,255.)as u32;let b=number(&a,5,255.).clamp(0.,255.)as u32;w.background=(r<<16)|(g<<8)|b;return Some(w);}
             "keyboard"=>{
@@ -277,7 +289,7 @@ impl Node {
                 (1, if count == 0 { 2 } else { count })
             }
             "keyboard" => (2, 1),
-            "pad" => (1, 1),
+            "pad" | "slider2d" | "circle" => (1, 1),
             "cnv" => (0, 0),
             "vu" => (2, 2),
             "dac~" => (2, 0),
@@ -383,7 +395,7 @@ impl Patch {
                 self.wires.retain(|w| w.from != index && w.to != index);
             }
         } else {
-            node.text = text.into();
+            node.text = if node.kind=="text" {escape_comment_commas(text)}else{text.into()};
         }
         Ok(())
     }
@@ -398,6 +410,7 @@ impl Patch {
             trailing: BTreeMap::new(),
             extra: vec![],
             ids: vec![],
+            scalar_layouts: BTreeMap::new(),
         }
     }
     pub fn parse(source: &str) -> Result<Self, String> {
@@ -451,7 +464,14 @@ impl Patch {
                 continue;
             }
             match a.as_slice() {
-                ["#X","scalar",template,x,y,rest @ ..]=>p.nodes.push(Node{kind:"scalar".into(),x:coordinate(x)?,y:coordinate(y)?,text:format!("{template} {x} {y} {}",rest.join(" "))}),
+                ["#X","scalar",template,values @ ..]=>{
+                    let declaration=records.iter().find_map(|r|{let a=atoms(r);(a.first().is_some_and(|v|v=="#N")&&a.get(1).is_some_and(|v|v=="struct")&&a.get(2).is_some_and(|v|v==template)).then_some(a)});
+                    let layout=if let Some(a)=declaration{let fields=a[3..].chunks_exact(2).map(|f|f[1].as_str()).collect::<Vec<_>>();[fields.iter().position(|v|*v=="x"),fields.iter().position(|v|*v=="y")]}
+                        else{[0,1].map(|i|values.get(i).and_then(|s|s.parse::<f32>().ok()).filter(|v|v.is_finite()).map(|_|i))};
+                    let xy=layout.map(|i|i.map(|i|values.get(i).ok_or("Missing scalar field".to_owned()).and_then(|v|coordinate(v))).transpose().map(|v|v.unwrap_or(0.)));
+                    p.scalar_layouts.insert((*template).into(),layout);
+                    p.nodes.push(Node{kind:"scalar".into(),x:xy[0].clone()?,y:xy[1].clone()?,text:format!("{template} {}",values.join(" "))});
+                },
                 [
                     "#X",
                     kind @ ("obj" | "msg" | "text" | "floatatom" | "symbolatom" | "listbox"),
@@ -562,7 +582,7 @@ impl Patch {
                 s.push_str(&child.serialize(runtime, &next));
             }
             match n.kind.as_str() {
-                "scalar"=>{let a=atoms(&n.text);s.push_str(&format!("#X scalar {} {} {} {};\n",a[0],n.x,n.y,a[3..].join(" ")));},
+                "scalar"=>{let mut a=atoms(&n.text);let layout=self.scalar_layouts.get(&a[0]).copied().unwrap_or_else(||[1,2].map(|i|a.get(i).and_then(|v|v.parse::<f32>().ok()).map(|_|i-1)));for(axis,index)in layout.into_iter().enumerate(){if let Some(i)=index{if let Some(value)=a.get_mut(i+1){*value=if axis==0{n.x}else{n.y}.to_string();}}}s.push_str(&format!("#X scalar {};\n",a.join(" ")));},
                 "array" | "declare" => s.push_str(&format!("#X {} {};\n", n.kind, n.text)),
                 _ => s.push_str(&format!("#X {} {} {} {};\n", n.kind, n.x, n.y, n.text)),
             }
@@ -795,6 +815,13 @@ impl Patch {
             .collect();
     }
 }
+// Commas in programmatically edited comments are literal punctuation, not
+// Pd message separators. Keep already escaped source text unchanged.
+fn escape_comment_commas(text:&str)->String {
+    let mut result=String::with_capacity(text.len());let mut escaped=false;
+    for c in text.chars(){if c==','&&!escaped{result.push('\\');}result.push(c);escaped=c=='\\'&&!escaped;}
+    result
+}
 fn coordinate(s: &str) -> Result<f32, String> {
     s.parse::<f32>()
         .ok()
@@ -847,6 +874,13 @@ fn records(source: &str) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test] fn edited_comments_escape_commas_idempotently(){
+        let mut p=Patch::parse("#N canvas 0 0 400 300 12;#X text 20 20 placeholder;").unwrap();
+        p.set_object_text(0,"DATA ROCKET, layered polygon artwork").unwrap();
+        assert_eq!(p.nodes[0].text,r"DATA ROCKET\, layered polygon artwork");
+        let source=p.source();let encoded=p.nodes[0].text.clone();p.set_object_text(0,&encoded).unwrap();assert_eq!(p.source(),source);
+        assert_eq!(Patch::parse(&source).unwrap(),p);
+    }
     #[test]
     fn escaped_trailing_space_is_preserved_in_messages(){
         let source="#N canvas 0 0 400 300 12;#X msg 20 20 symbol \\ ;#X text 20 80 last;";
@@ -903,6 +937,19 @@ mod tests {
         let source="#N struct triangle float x float y;#N canvas 0 0 400 300 12;#X scalar triangle 140 155 \\;;#X obj 0 0 struct triangle float x float y;#X obj 0 20 filledpolygon 350 220 4 0 0 20 -40 40 0;";
         let patch=Patch::parse(source).unwrap();assert_eq!(patch.preamble.len(),1);assert_eq!(patch.nodes[0].kind,"scalar");
         assert!(patch.source().starts_with("#N struct triangle"));assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+    }
+    #[test]
+    fn scalars_without_xy_fields_preserve_their_payload(){
+        let source="#N struct polygon float color;#N canvas 0 0 400 300 12;#N canvas 0 0 200 200 display 0;#X scalar polygon 506 \\;;#X restore 20 20 pd display;";
+        let patch=Patch::parse(source).unwrap();let child=&patch.children[&0];
+        assert_eq!((child.nodes[0].x,child.nodes[0].y),(0.,0.));
+        assert!(patch.source().contains("#X scalar polygon 506 \\;;"));
+        assert_eq!(Patch::parse(&patch.source()).unwrap(),patch);
+    }
+    #[test]
+    fn escaped_invisible_array_symbols_keep_the_size_in_its_own_atom(){
+        let patch=Patch::parse("#N canvas 0 0 400 300 12;#X array \\ \u{a0}\\ \u{a0} 441 float 1;").unwrap();
+        assert_eq!(patch.data[&0].len(),441);
     }
     #[test]
     fn legacy_comment_decode_keeps_original_bytes_outside_the_model(){

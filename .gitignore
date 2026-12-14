@@ -36,3 +36,9 @@ __pycache__/
 /patches/help-metadata.json
 /patches/pd-help.json
 /patches/pd-help-search.json
+
+# Local assist replay fixture (not for publication).
+/tour.assist.json
+
+# Local build/test logs.
+/target-*.log

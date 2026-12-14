@@ -32,3 +32,10 @@ test('connection is opt-in and rejects weak credentials/invalid IDs',()=>{
   assert.throws(()=>connectMcpBridge({...options(()=>''),token:'short'}),/token/);
   assert.throws(()=>connectMcpBridge({...options(()=>''),id:'../x'}),/ID/);
 });
+
+
+test('bridge forwards portable assist controls without interpreting their timeline',async()=>{
+  const calls=[];const bridge=connectMcpBridge(options((action,argument)=>{calls.push([action,JSON.parse(argument)]);return '{"playing":true}';}));
+  const socket=Socket.instances.at(-1);socket.request({id:'assist',action:'assist',argument:JSON.stringify({action:'play'}),expiresAt:Date.now()+10000});
+  await settle();assert.deepEqual(calls,[['assist',{action:'play'}]]);assert.equal(JSON.parse(socket.sent[0].result).playing,true);bridge.disconnect();
+});

@@ -7,6 +7,7 @@ struct Audio{state:Arc<Mutex<State>>,_stop:mpsc::Sender<()>}
 type FileDialog=Box<dyn Fn(&str,&str)->Result<PathBuf,String>>;
 pub struct NativeHost{
     help_results:RefCell<Vec<serde_json::Value>>,
+    help_enabled:bool,
     storage:PathBuf,directory:RefCell<PathBuf>,audio:RefCell<Option<Audio>>,
     events:RefCell<Vec<(String,String)>>,examples:RefCell<Vec<Example>>,example:RefCell<Option<Example>>,
     dialog:Option<FileDialog>,pending:RefCell<Option<PathBuf>>,
@@ -23,7 +24,7 @@ impl NativeHost{
         let _=help_enabled; // Compiling help-none overrides runtime enablement.
         std::fs::create_dir_all(&storage).map_err(|e|e.to_string())?;
         let help_results=crate::help_audition::read_results(&crate::help_audition::result_directory(&storage));
-        let host=Self{help_results:RefCell::new(help_results),directory:RefCell::new(storage.clone()),storage,audio:RefCell::new(None),events:RefCell::new(vec![]),examples:RefCell::new(vec![]),example:RefCell::new(None),dialog:None,pending:RefCell::new(None),output_volume:Cell::new(0.4),output_muted:Cell::new(false),loading:Cell::new(false),reported_dsp:Cell::new(None)};
+        let host=Self{help_enabled,help_results:RefCell::new(help_results),directory:RefCell::new(storage.clone()),storage,audio:RefCell::new(None),events:RefCell::new(vec![]),examples:RefCell::new(vec![]),example:RefCell::new(None),dialog:None,pending:RefCell::new(None),output_volume:Cell::new(0.4),output_muted:Cell::new(false),loading:Cell::new(false),reported_dsp:Cell::new(None)};
         #[cfg(feature="bundled-library")]
         host.mount(include_str!("../public/library/core-manifest.json"),include_bytes!("../public/library/core-assets.bin"))?;
         #[cfg(not(feature="bundled-library"))]
@@ -134,6 +135,10 @@ impl EditorHost for NativeHost{
                     let help=crate::help_assets::load_for(&example)?;self.mount(&help.manifest.to_string(),&help.bytes)?;
                 }
                 let path=self.storage.join("pd").join(&example.path);let bytes=std::fs::read(&path).map_err(|e|e.to_string())?;let source=crate::model::decode_source(&bytes).into_owned();
+                #[cfg(not(feature="help-none"))]
+                if self.help_enabled&&crate::companions::needs_else_audio(&source,|name|path.parent().unwrap().join(name).is_file()||self.storage.join("pd/extensions/else/Documentation/Extra-files/audio").join(name).is_file()){
+                    let help=crate::help_assets::load_library("else")?;self.mount(&help.manifest.to_string(),&help.bytes)?;
+                }
                 *self.directory.borrow_mut()=path.parent().unwrap().to_owned();*self.example.borrow_mut()=Some(example.clone());
                 self.loading.set(true);
                 self.event("load",source);self.event("sample-info",serde_json::json!({"id":example.id,"name":path.file_name().unwrap().to_string_lossy(),"description":example.description}).to_string());

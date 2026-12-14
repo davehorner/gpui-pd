@@ -14,12 +14,39 @@ engine build remains vanilla; GStreamer is not part of the WASM build.
 
 ## Source and licensing boundary
 
-The explicit allowlist contains 657 files (323 C sources, 184 abstractions, 108 headers, 41 C++ implementation files and one C++ Pd wrapper), combining ELSE v1.0-rc1 with reviewed files from revision
+The explicit allowlist contains 658 files (324 C sources, 184 abstractions, 108 headers, 41 C++ implementation files and one C++ Pd wrapper), combining ELSE v1.0-rc1 with reviewed files from revision
 `5ccb4d0b0771473c14f8d0f0ec39b1487c13eb4c`.
 Each source is pinned by SHA-256 in
 `crates/pd-engine-sys/vendor/else/manifest.json` with the license basis and original WTFPL, BSD or public-domain notices
 recorded per file. Run `python scripts/generate-else.py` to verify
 the allowlist, source hashes and restricted-license markers.
+
+`wt2d~` is pinned separately to `2ae1fe17a822a61b78ea4f6fe57080201692f96a`.
+The generated build copy corrects rectangular-grid indexing and its `n` message
+signature; the reviewed upstream source remains unchanged. The embedded
+`slider2d` implementation supports coordinate lists, silent `set`, reversed
+ranges, drag/jump input and live crosshair feedback without Tcl/Tk or Lua.
+`circle` shares that input/state bridge and adds circular clipping, separate
+inside/outside colors, and Cartesian/polar display modes. Both controls expose
+pointer interactions through MCP. Runtime snapshots preserve valid UTF-8 and
+escape legacy Latin-1 symbol bytes, including `graph~`'s invisible array names.
+`sfload` is available with `ext-else` even without GStreamer, using Pd's own
+WAV/AIFF/CAF/NeXT file readers. The optional native GStreamer decoder adds its
+supported compressed formats. Loading is synchronous; network download and
+background loading are not provided by this compatibility implementation.
+With runtime help enabled, lessons referencing missing `voice.wav` or
+`stereo.wav` resolve those shared companions lazily from the verified ELSE
+runtime pack. Existing files beside the lesson take precedence. This does not
+rewrite lesson patches or bundle help/media into downstream applications.
+The legacy `f2s~` and `float2sig~` build copies use an independent MIT
+multichannel ramp implementation, allowing `voices~` lists to drive polyphonic
+oscillators. Regression checks cover channel independence and file/slider
+feedback on the native and browser engines:
+
+```powershell
+cargo test -p pd-runtime --features native,ext-else,ext-cyclone --test wt2d
+node scripts/test-wt2d-engine.mjs
+```
 
 GPL-derived `fdn.rev~`, `pluck~`, `click`, and `separate` implementations are
 excluded. Independently authored MIT compatibility implementations replace

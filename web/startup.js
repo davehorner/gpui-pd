@@ -1,4 +1,8 @@
 const helpFilterKeys=['library','sound','status','controls','console','interaction','audition','platform','files'];
+export function exampleLinkValue(example,examples){
+  const name=example.path.split('/').at(-1);
+  return examples.filter(e=>e.path.split('/').at(-1)===name).length>1?example.path:name;
+}
 export function parseHelpRoute(href){
   const p=new URL(href).searchParams;
   const raw=p.get('duration'),duration=raw===null?5:Number(raw);

@@ -49,8 +49,9 @@ export async function createHelpLibrary({enabled=true,release,fetcher=fetch,cach
   if(new Set(manager.examples.map(e=>e.id)).size!==manager.examples.length||manager.examples.some(e=>!e.id||!e.name||!e.path))throw Error('Invalid named help IDs');
   const ids=new Set(manager.examples.map(e=>e.id));manager.metadata={...catalog.metadata,entries:catalog.metadata.entries.filter(e=>ids.has(e.id))};
   const entries=new Map(manager.metadata.entries.map(e=>[e.id,e])),loaded=new Set(),pending=new Map(),mounted=new Map();
-  manager.ensure=async example=>{
-    const item=manager.examples.find(e=>e.id===example.id);if(!item||loaded.has(item.library))return false;
+  manager.ensure=async (example,{source='',files=[]}={})=>{
+    let item=manager.examples.find(e=>e.id===example.id);
+    if(!item&&needsElseAudio(source,name=>files.some(f=>f.path==='/pd/'+example.path.slice(0,example.path.lastIndexOf('/')+1)+name)))item={library:'else'};if(!item||loaded.has(item.library))return false;
     if(pending.has(item.library)){await pending.get(item.library);return true;}
     const task=(async()=>{
       const bytes=await obtain(release.packs[item.library],fetcher,cache,onProgress);
@@ -67,4 +68,8 @@ export async function createHelpLibrary({enabled=true,release,fetcher=fetch,cach
     })();pending.set(item.library,task);try{await task;return true;}finally{pending.delete(item.library);}
   };
   return manager;
+}
+
+export function needsElseAudio(source,exists=()=>false){
+  return ['voice.wav','stereo.wav'].some(name=>!exists(name)&&source.split(/[\s;]+/).includes(name));
 }

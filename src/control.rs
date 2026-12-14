@@ -3,19 +3,23 @@ use gpui_kit::*;
 use std::{cell::RefCell, collections::BTreeMap};
 #[derive(Clone)]
 struct Endpoint {
+    window:AnyWindowHandle,
     workspace:WeakEntity<crate::Workspace>,
     editor: WeakEntity<crate::Editor>,
     examples: Vec<crate::library::Example>,
+    assist:std::rc::Rc<RefCell<crate::assist::Session>>,
 }
 thread_local! { static ENDPOINTS: RefCell<BTreeMap<String,Endpoint>>=RefCell::new(BTreeMap::new()); }
-pub(crate) fn register(editor: &Entity<crate::Editor>, examples: &[crate::library::Example], workspace:WeakEntity<crate::Workspace>) {
+pub(crate) fn register(editor: &Entity<crate::Editor>, examples: &[crate::library::Example], workspace:WeakEntity<crate::Workspace>,window:AnyWindowHandle) {
     ENDPOINTS.with(|entries| {
         entries.borrow_mut().insert(
             "editor".into(),
             Endpoint {
+                window,
                 workspace,
                 editor: editor.downgrade(),
                 examples: examples.to_vec(),
+                assist:Default::default(),
             },
         )
     });
@@ -42,14 +46,32 @@ pub(crate) fn execute(
         .with(|entries| entries.borrow().get(id).cloned())
         .ok_or("Unknown workspace")?;
     let editor = endpoint.editor.upgrade().ok_or("Editor has closed")?;
-    match action {
+    if action=="assist" {return assist_command(id,&endpoint,argument,cx)}
+    let result=match action {
+        "new"=>{if let Some(workspace)=endpoint.workspace.upgrade(){workspace.update(cx,|w,cx|w.leave_help(cx));}editor.update(cx,|e,cx|e.command("new","",cx))},
+        "speech"=>{let result=crate::speech::command(argument);if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}result},
+        "narrate"=>crate::speech::command(&serde_json::json!({"action":"speak","text":argument}).to_string()),
+        "assistant-stop"=>{endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.stop_assistant(cx));Ok("stopped".into())},
+        "agent-pointer"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.agent_pointer_command(argument,cx)),
+        "catalog"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.catalog_command(argument,cx)),
+        "capture-view"=>{let visible=endpoint.workspace.upgrade().ok_or("Workspace has closed")?.read(cx).document_view_visible(cx);let view=editor.update(cx,|editor,cx|editor.command("canvas-view","",cx))?;let mut view:serde_json::Value=serde_json::from_str(&view).map_err(|e|e.to_string())?;view["document_visible"]=visible.into();Ok(view.to_string())},
+        "screenshot"=>{
+            let options:serde_json::Value=if argument.is_empty(){serde_json::json!({})}else{serde_json::from_str(argument).map_err(|e|e.to_string())?};
+            if options["target"]!="window"&&!endpoint.workspace.upgrade().ok_or("Workspace has closed")?.read(cx).document_view_visible(cx){return Err("The Pd document is hidden by the catalog; use target window or open a patch first".into());}
+            #[cfg(all(feature="mcp",not(target_family="wasm")))]
+            {return endpoint.window.update(cx,|_,window,cx|{let arena=window.draw(cx);arena.clear(cx);window.refresh();let view=editor.update(cx,|editor,cx|editor.command("canvas-view","",cx))?;crate::capture::capture(window,serde_json::from_str(&view).map_err(|e|e.to_string())?,argument)}).map_err(|e|e.to_string())?;}
+            #[cfg(not(all(feature="mcp",not(target_family="wasm"))))]
+            {Err("Use the browser screenshot host bridge, or enable native mcp screenshot support".into())}
+        },
+        "source-line"=>endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.source_line_command(argument,cx)),
+        "assist-caption"=>endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.assist_caption(argument,cx)),
+        "assistant"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.assistant_command(argument,cx)),
+        "mcp-connection"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.mcp_connection(argument,cx)),
         "javascript"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.javascript_command(argument,cx)),
-        "chrome"=>{
-            if argument.is_empty(){return Ok(endpoint.workspace.upgrade().ok_or("Workspace has closed")?.read(cx).shell_chrome());}
-            let options:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;
-            endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.configure_shell_chrome(options["menu_visible"].as_bool().unwrap_or(true),options["sidebar_visible"].as_bool().unwrap_or(true),cx));
-            Ok(String::new())
-        }
+        "chrome"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.chrome_command(argument,cx)),
+        "sidebar"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.sidebar_command(argument,cx)),
+        "status"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.status_command(argument,cx)),
+        "dock"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.dock_command(argument,cx)),
         "help-metadata"=>{crate::help_catalog::set_host_metadata(argument)?;endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.refresh_help_metadata(cx));Ok(String::new())}
         "help"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.help_command(argument,cx)),
         "examples" => serde_json::to_string(&endpoint.examples).map_err(|e| e.to_string()),
@@ -59,5 +81,158 @@ pub(crate) fn execute(
             Ok("accepted".into())
         }
         _ => editor.update(cx, |editor, cx| editor.command(action, argument, cx)),
+    };
+    if result.is_ok(){endpoint.assist.borrow_mut().capture(action,argument);}
+    result
+}
+pub(crate) fn assist_status()->serde_json::Value {ENDPOINTS.with(|e|e.borrow().get("editor").map(|e|e.assist.borrow().status()).unwrap_or_else(||serde_json::json!({})))}
+pub(crate) fn assist_stop(){ENDPOINTS.with(|e|{if let Some(e)=e.borrow().get("editor"){e.assist.borrow_mut().stop();}})}
+fn assist_command(id:&str,endpoint:&Endpoint,argument:&str,cx:&mut App)->Result<String,String>{
+    let value:serde_json::Value=if argument.is_empty(){serde_json::json!({})}else{serde_json::from_str(argument).map_err(|e|e.to_string())?};
+    let action=value["action"].as_str().unwrap_or("status");
+    match action {
+        "status"=>{},
+        "model-wait"=>endpoint.assist.borrow_mut().model_wait(value["waiting"].as_bool().ok_or("waiting must be true or false")?),
+        "save"|"open"=>{
+            let data=if action=="save" {assist_command(id,endpoint,"{\"action\":\"export\"}",cx)?}else{String::new()};
+            #[cfg(target_family="wasm")]
+            endpoint.editor.upgrade().ok_or("Editor closed")?.read(cx).host_bridge.dispatch(if action=="save"{"assist-save"}else{"assist-open"},&data)?;
+            #[cfg(not(target_family="wasm"))]
+            endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.assist_file(action=="save",data,cx));
+        },
+        "record"=>{
+            let state:serde_json::Value=serde_json::from_str(&execute(id,"assist-state","",cx)?).map_err(|e|e.to_string())?;
+            let mut s=endpoint.assist.borrow_mut();
+            if s.playing_since.is_some()||s.animating{return Err("Stop replay before recording".into())}
+            let generation=s.generation.wrapping_add(1);let model_waiting=s.model_waiting;let now=web_time::Instant::now();
+            *s=crate::assist::Session{generation,recording:Some(crate::assist::Recording{format:"gpui-pd-assist".into(),version:1,title:value["title"].as_str().unwrap_or("Assist").into(),initial_patch:state["patch"].clone(),initial_speech:Some(crate::speech::state()["enabled"]==true),initial_next_id:state["next_id"].as_u64().unwrap_or(1) as u32,initial_path:serde_json::from_value(state["path"].clone()).map_err(|e|e.to_string())?,timing:Default::default(),duration_ms:0,events:vec![]}),include_model_wait:value["include_model_wait"].as_bool().unwrap_or(false),model_waiting,model_wait_since:if model_waiting{Some(now)}else{None},recording_since:Some(now),..Default::default()};
+        },
+        "stop"=>{endpoint.assist.borrow_mut().stop();let _=execute(id,"assistant-stop","",cx);},
+        "pause"=>{endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.pause_assist(cx));},
+        "export"=>{let mut s=endpoint.assist.borrow_mut();s.refresh_recording();return serde_json::to_string(s.recording.as_ref().ok_or("No assist recorded")?).map_err(|e|e.to_string());},
+        "load"=>{
+            let recording:crate::assist::Recording=serde_json::from_value(value["recording"].clone()).map_err(|e|e.to_string())?;recording.validate()?;
+            endpoint.assist.borrow_mut().stop();let _=execute(id,"assistant-stop","",cx);
+            let generation=endpoint.assist.borrow().generation.wrapping_add(1);
+            *endpoint.assist.borrow_mut()=crate::assist::Session{generation,recording:Some(recording),..Default::default()};
+        },
+        "perform"=>{
+            let initial_patch=if value["initial_patch"].is_null(){serde_json::from_str(&execute(id,"snapshot","",cx)?).map_err(|e|e.to_string())?}else{value["initial_patch"].clone()};
+            let events:Vec<crate::assist::Event>=serde_json::from_value(value["events"].clone()).map_err(|e|e.to_string())?;
+            let duration_ms=value["duration_ms"].as_u64().unwrap_or_else(||events.last().map(|e|e.at_ms).unwrap_or(0));
+            let recording=crate::assist::Recording{format:"gpui-pd-assist".into(),version:1,title:value["title"].as_str().unwrap_or("Performance").into(),initial_patch,initial_speech:Some(value["initial_speech"].as_bool().unwrap_or(crate::speech::state()["enabled"]==true)),initial_next_id:value["initial_next_id"].as_u64().unwrap_or(0) as u32,initial_path:serde_json::from_value(value["initial_path"].as_array().cloned().unwrap_or_default().into()).map_err(|e|e.to_string())?,timing:Default::default(),duration_ms,events};recording.validate()?;
+            assist_command(id,endpoint,&serde_json::json!({"action":"load","recording":recording}).to_string(),cx)?;
+            return assist_command(id,endpoint,"{\"action\":\"play\"}",cx)
+        },
+        "seek"=>{
+            let position=value["position_ms"].as_u64().ok_or("position_ms is required")?;
+            let (patch,events)={let s=endpoint.assist.borrow();if s.recording_since.is_some(){return Err("Stop recording before seeking".into())}let r=s.recording.as_ref().ok_or("No assist loaded")?;if position>r.duration_ms{return Err("Seek exceeds duration".into())} (restore_state(r)?,r.events.iter().take_while(|e|e.at_ms<=position).cloned().collect::<Vec<_>>())};
+            endpoint.assist.borrow_mut().stop();execute(id,"assistant-stop","",cx)?;
+            execute(id,"assist-restore",&patch,cx)?;
+            endpoint.assist.borrow_mut().applying=true;
+            let result=(||{for event in &events{if !matches!(event.action.as_str(),"speech"|"narrate"){execute(id,&event.action,&event.argument,cx)?;}}Ok::<_,String>(())})();
+            let mut s=endpoint.assist.borrow_mut();s.applying=false;s.position=position;s.next=events.len();result?;
+        },
+        "play"=>{
+            {let s=endpoint.assist.borrow();if s.recording_since.is_some(){return Err("Stop recording before replay".into())}if s.playing_since.is_some()||s.animating{return Ok(s.status().to_string())}}
+            let restart={let s=endpoint.assist.borrow();s.next==0||s.recording.as_ref().is_some_and(|r|s.position>=r.duration_ms)};
+            if restart {
+                let patch={let s=endpoint.assist.borrow();let r=s.recording.as_ref().ok_or("Load or record an assist first")?;r.validate()?;restore_state(r)?};
+                execute(id,"assist-restore",&patch,cx)?;
+                let enabled={let session=endpoint.assist.borrow();let recording=session.recording.as_ref().unwrap();recording.speech_enabled()};
+                execute(id,"speech",&serde_json::json!({"enabled":enabled}).to_string(),cx)?;
+                let mut s=endpoint.assist.borrow_mut();s.position=0;s.next=0;
+            }
+            endpoint.assist.borrow_mut().playing_since=Some(web_time::Instant::now());
+        },
+        _=>return Err("Expected status, record, stop, pause, export, load, play, seek or perform".into()),
     }
+    Ok(endpoint.assist.borrow().status().to_string())
+}
+pub(crate) fn assist_tick(cx:&mut App){
+    let endpoints:Vec<_>=ENDPOINTS.with(|e|e.borrow().iter().map(|(id,e)|(id.clone(),e.clone())).collect());
+    let mut seen=std::collections::BTreeSet::new();
+    for (id,endpoint) in endpoints {
+        if !seen.insert(std::rc::Rc::as_ptr(&endpoint.assist) as usize){continue}
+        if endpoint.assist.borrow().recording_since.is_some()||endpoint.assist.borrow().playing_since.is_some(){if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}}
+        if endpoint.assist.borrow().recording_since.is_some(){
+            if let Ok(caption)=execute(&id,"assist-caption","",cx){let mut s=endpoint.assist.borrow_mut();if s.last_caption!=caption{s.capture("assist-caption",&caption);s.last_caption=caption;}}
+        }
+        if endpoint.assist.borrow().animating{continue}
+        let events=endpoint.assist.borrow_mut().due();
+        for event in events {
+            let planned=if matches!(event.action.as_str(),"add"|"edit-object"|"delete"|"interact"|"connect"|"disconnect"|"enter"){
+                execute(&id,"assist-target",&serde_json::to_string(&event).unwrap(),cx).and_then(|s|serde_json::from_str::<serde_json::Value>(&s).map_err(|e|e.to_string()))
+            }else{Ok(serde_json::Value::Null)};
+            let result=match planned {
+                Ok(target) if !target.is_null()=>{animate_assist(&id,&endpoint,event,target,cx);Ok(())},
+                Ok(_)=>{endpoint.assist.borrow_mut().applying=true;let result=execute(&id,&event.action,&event.argument,cx);endpoint.assist.borrow_mut().applying=false;result.map(|_|())},
+                Err(error)=>Err(error),
+            };
+            if let Err(error)=result{let mut s=endpoint.assist.borrow_mut();s.stop();s.error=Some(error);break}
+        }
+    }
+}
+
+fn restore_state(r:&crate::assist::Recording)->Result<String,String>{
+    fn max_id(p:&crate::model::Patch)->u32 {p.ids.iter().copied().chain(p.children.values().map(max_id)).max().unwrap_or(0)}
+    let patch:crate::model::Patch=serde_json::from_value(r.initial_patch.clone()).map_err(|e|e.to_string())?;
+    let minimum=max_id(&patch).checked_add(1).ok_or("Patch object ID overflow")?;
+    Ok(serde_json::json!({"patch":patch,"path":r.initial_path,"next_id":r.initial_next_id.max(minimum)}).to_string())
+}
+
+fn animate_assist(id:&str,endpoint:&Endpoint,event:crate::assist::Event,target:serde_json::Value,cx:&mut App){
+    let state=execute(id,"agent-pointer","state",cx).ok().and_then(|s|serde_json::from_str::<serde_json::Value>(&s).ok()).unwrap_or_default();
+    let point=|v:&serde_json::Value|[v[0].as_f64().unwrap_or(0.),v[1].as_f64().unwrap_or(0.)];
+    let finish=point(if target["wire"].is_null(){&target["point"]}else{&target["to"]});
+    let start=[state["pointer"]["x"].as_f64().unwrap_or(finish[0]-40.),state["pointer"]["y"].as_f64().unwrap_or(finish[1]-24.)];
+    if state["visible"]==true&&state["pointer"]["pressed"]==true&&(start[0]-finish[0]).abs()<5.&&(start[1]-finish[1]).abs()<5.{
+        endpoint.assist.borrow_mut().applying=true;
+        let result=execute(id,&event.action,&event.argument,cx);
+        let mut s=endpoint.assist.borrow_mut();s.applying=false;if let Err(error)=result{s.stop();s.error=Some(error);}return
+    }
+    let generation={let mut s=endpoint.assist.borrow_mut();s.position=s.elapsed();s.playing_since=None;s.animating=true;s.generation};
+    let session=endpoint.assist.clone();let id=id.to_owned();
+    let Some(workspace)=endpoint.workspace.upgrade()else{return};
+    workspace.update(cx,|_,cx|{cx.spawn(async move|_,cx|{
+        let run=async {
+            let wire=!target["wire"].is_null();
+            let legs=if wire{vec![(point(&target["from"]),false,400u64),(finish,true,650u64)]}else{vec![(finish,false,400u64)]};
+            let mut previous=start;
+            for (leg,(destination,pressed,duration)) in legs.into_iter().enumerate(){
+                if wire&&leg==1{cx.update(|cx|execute(&id,"agent-wire",&target["wire"].to_string(),cx))?;}
+                let frames=duration/25;
+                for frame in 1..=frames{
+                    if session.borrow().generation!=generation{return Err("cancelled".to_string())}
+                    let t=frame as f64/frames as f64;let t=t*t*(3.-2.*t);
+                    let p=[previous[0]+(destination[0]-previous[0])*t,previous[1]+(destination[1]-previous[1])*t];
+                    cx.update(|cx|execute(&id,"agent-pointer",&serde_json::json!({"x":p[0],"y":p[1],"pressed":pressed}).to_string(),cx))?;
+                    cx.background_executor().timer(std::time::Duration::from_millis(25)).await;
+                }
+                previous=destination;
+            }
+            if session.borrow().generation!=generation{return Err("cancelled".to_string())}
+            let reference=if target["objects"].is_array(){serde_json::json!({"objects":target["objects"]})}else if target["ids"].is_array(){serde_json::json!({"ids":target["ids"]})}else{serde_json::json!({"x":finish[0],"y":finish[1]})};
+            cx.update(|cx|execute(&id,"agent-reference",&reference.to_string(),cx))?;
+            cx.update(|cx|execute(&id,"agent-pointer",&serde_json::json!({"x":finish[0],"y":finish[1],"pressed":true}).to_string(),cx))?;
+            // Wait for the pointer and automatic pan to be visible before committing.
+            for _ in 0..80 {
+                if session.borrow().generation!=generation{return Err("cancelled".to_string())}
+                let state=cx.update(|cx|execute(&id,"agent-pointer","state",cx))?;
+                if serde_json::from_str::<serde_json::Value>(&state).map_err(|e|e.to_string())?["visible"]==true{break}
+                cx.background_executor().timer(std::time::Duration::from_millis(25)).await;
+            }
+            cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+            if session.borrow().generation!=generation{return Err("cancelled".to_string())}
+            let state=cx.update(|cx|execute(&id,"agent-pointer","state",cx))?;
+            if serde_json::from_str::<serde_json::Value>(&state).map_err(|e|e.to_string())?["visible"]!=true{return Err("Assist target is hidden; reveal the document before replaying".into())}
+            session.borrow_mut().applying=true;
+            let result=cx.update(|cx|execute(&id,&event.action,&event.argument,cx));
+            session.borrow_mut().applying=false;result?;
+            cx.update(|cx|{let _=execute(&id,"agent-wire","clear",cx);execute(&id,"agent-pointer",&serde_json::json!({"x":finish[0],"y":finish[1],"pressed":false}).to_string(),cx)})?;
+            Ok::<_,String>(())
+        }.await;
+        let mut s=session.borrow_mut();
+        if s.generation==generation {s.animating=false;match run{Ok(())=>s.playing_since=Some(web_time::Instant::now()),Err(error)=>{s.stop();s.error=Some(error);}}}
+    }).detach();});
 }

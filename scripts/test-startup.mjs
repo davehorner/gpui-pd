@@ -11,6 +11,12 @@ test('times out without hiding unrelated startup failures',async()=>{
   await assert.rejects(waitForWorkspace({mcp_editor_command(){throw Error('GPU unavailable');}}),/GPU unavailable/);
 });
 import {parseHelpRoute,helpRouteUrl,resolveHelpExample} from '../web/startup.js';
+import {exampleLinkValue} from '../web/startup.js';
+test('example links retain the folder for duplicate lesson filenames',()=>{
+ const a={path:'app/Part.One/lesson.pd'},b={path:'app/Part.Two/lesson.pd'};
+ assert.equal(exampleLinkValue(a,[a,b]),a.path);
+ assert.equal(exampleLinkValue(a,[a]),'lesson.pd');
+});
 
 test('help routes distinguish patches, catalog and reproducible filtered playlists',()=>{
  const filters={query:'osc',library:'ELSE',sound:'on_load',platform:'wasm',status:'all'};

@@ -16,6 +16,9 @@ gpui-pd-shell dev -d path/to/javascript-app
 Application changes are JavaScript-only and hot-reload without Rust builds.
 The stock gpui-shell executable does not contain the Pd component.
 
+The [workspace UI API](workspace-ui.md) controls sidebar animation/width,
+the Pd status bar, and the Source/console dock from shell JavaScript or MCP.
+
 With the host's `mcp` feature enabled, a JavaScript app can expose its live
 workspaces through localhost MCP without an environment-based startup wrapper:
 

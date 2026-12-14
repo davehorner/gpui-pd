@@ -28,6 +28,11 @@ Read actions: `examples`, `title`, `source`, `current`, `snapshot`, `selection`,
 
 Control actions: `example` (catalog ID), `start`, `stop`, `message`, `volume` (0..1), `mute` (`true`/`false`), `clear-console`.
 
+`sidebar`, `status`, and `dock` query or update the running workspace UI.
+See [Source, sidebar animation, status bar and console behavior](workspace-ui.md)
+for JSON arguments and JavaScript equivalents. `javascript` also accepts
+`{"clear":true}` and returns its captured output.
+
 `javascript` reads the JavaScript console source with an empty argument. Set its
 editable text with `{"source":"pd.print('hello');"}`. Setting text does not run
 it. Pass `{"run":true}` to execute the current source, or include both fields
@@ -144,3 +149,130 @@ Open `http://127.0.0.1:8080/` on the phone with the connection parameters above.
 - `node scripts/test-mcp-browser.mjs RELAY_URL SITE_URL TOKEN` runs an actual Chrome/WASM editor, exercises live audio and structural editing through MCP, reloads, reconnects and repeats. It requires a staged `dist/`, Chrome and running relay/static servers. No npm packages are needed.
 
 The Android native library and relay were cross-compiled for ARM64. The relay ran on a physical Moto G 5G and passed the same Chrome/WASM editing/audio checks through USB forwarding. That verifies the Android transport; it does not represent a rebuilt Visible Dave APK or an interactive native Android editor test.
+
+The optional **MCP dock tab** provides a request/reply inbox and live editor diagnostics. See [MCP requests and diagnostics](workspace-ui.md#mcp-requests-and-diagnostics) for the `assistant` action and client polling contract.
+
+
+### Editor screenshots
+
+`pd_screenshot` returns actual PNG **image content**, followed by JSON metadata:
+
+```json
+{"workspace":"editor","target":"canvas"}
+{"workspace":"editor","target":"window","max_width":1600}
+```
+
+`canvas` captures only the Pd document's currently visible scroll viewport,
+excluding its toolbars, sidebar and dock. `window` includes the editor menus,
+sidebar, dock/chat and visible patch. Both capture rendered UI pixels, not a
+new drawing from Pd source. OS title bars, browser chrome, other applications
+and the rest of the desktop are outside the capture. The metadata includes
+output dimensions, pixel crop, original window dimensions, zoom and scroll
+geometry. `max_width` is 128–2048 (default 1600); aspect ratio is preserved.
+A hidden/zero-area Pd canvas returns an error rather than an unrelated crop.
+
+The same capture is available through `pd_command` action `screenshot` with
+JSON arguments. Native MCP builds enable GPUI Kit's renderer capture support;
+non-MCP builds do not gain that dependency. The WASM bridge captures its GPU
+canvas through the browser and returns the same image/metadata format.
+
+The embedded desktop assistant receives a canvas image with each question and
+can request canvas or full-window images with its `pd_editor` screenshot action.
+It receives image content for visual inspection, not a base64 string to read.
+
+
+### Catalog and lesson guidance
+
+The embedded assistant receives a compact lesson catalog summary with every
+question, including available counts, chapter folders, the current lesson and
+its neighbors. It can search/browse the entire mounted library, not only the
+open document, using `pd_command` action `catalog`:
+
+```json
+{"action":"summary","scope":"lessons"}
+{"action":"tree","scope":"lessons","folder":"Live Electronics Tutorial"}
+{"action":"search","scope":"lessons","query":"oscillator","limit":10}
+{"action":"list","scope":"help","offset":0,"limit":30}
+{"action":"details","id":"ID returned by list or search"}
+{"action":"open","id":"ID returned by list or search"}
+{"action":"next","scope":"lessons"}
+{"action":"previous","scope":"lessons"}
+{"action":"show","scope":"lessons"}
+```
+
+Scopes are `all` (default), `lessons`, `help`, and `tests`. `tree` lists direct
+child folders with descendant counts. `list`/`search` page through entries in
+the mounted sidebar's order; `limit` is 1-100 and `next_offset` indicates another
+page. Folder paths and IDs come from the response and preserve every nesting
+level. Search covers titles, descriptions, paths, categories and any already
+loaded help search text. Read queries neither change visible filters nor fetch
+patch packs. `details` also includes existing catalog metadata (recorded sound,
+load/interaction test results and file dependencies, when available).
+
+`open`, `next` and `previous` select one document through the normal host path;
+the sidebar follows it. External clients should poll catalog `state` or `title`
+until it loads. The embedded assistant waits for the selected ID before reading
+its source. `show` opens the visual catalog and resets its filters to the given
+query and lesson/test scope; folder-specific discovery remains available through
+`tree`/`list`. The existing `help` action is also available to the assistant for
+Vanilla/ELSE/Cyclone filters and timed catalog playback.
+
+The MCP tab's **Lessons** prompt suggests a chapter overview and a first lesson.
+The assistant uses the actual catalog IDs, source, controls, screenshots and
+console to explain a lesson, distinguishing recorded tests from unknown results.
+It does not automatically play through the whole library merely because the
+user asks for an overview. No upstream lesson files are modified by browsing.
+
+
+Guided navigation uses the virtual pointer. Embedded `catalog open`, `next` and
+`previous` reveal the actual sidebar entry or catalog card, obtain its clipped
+rendered bounds, animate a window-space pointer to it, show a pressed state,
+activate the matching UI action, and wait for the requested document. A window
+image of the visible selection is supplied to the assistant before it inspects
+the newly opened patch. Legacy `example` jumps cannot bypass this path in the
+embedded assistant.
+
+For external MCP clients the same explicit sequence is available:
+`catalog {"action":"prepare","id":"..."}`, then
+`catalog {"action":"target","id":"..."}` to read measured bounds/point;
+move `agent-pointer {"space":"window","x":...,"y":...,"pressed":true}`
+inside that target, then `catalog {"action":"activate","id":"..."}`.
+Activation rejects a hidden target, an unpressed pointer or a pointer outside
+the target. `agent-pointer` defaults to `space:"canvas"` for patch coordinates;
+`space:"window"` addresses the whole editor UI without taking over the OS mouse.
+The global pointer is drawn above the dock and other UI overlays.
+
+### Fresh assistant sessions
+
+The embedded assistant loads [checked-in instructions](../src/prompts/assistant.md) when creating a conversation. Every question includes fresh editor source, controls, console, audio levels, catalog summary and a visible-canvas image when available. MCP initialization also publishes navigation and verification guidance for external clients. A fresh session does not inherit previous conversation history, preferences or lesson progress. Specialized lesson playbooks can supplement the always-loaded pointer and verification rules.
+
+Enter sends in the MCP chat composer; Ctrl+Enter inserts a new line. **Show me around** immediately sends that request.
+
+**Show me around** tours the current patch, revealing offscreen regions and pointing out its interactive controls without activating them. It does not switch lessons. The [patch-tour skill](../src/skills/gpui-pd-patch-tour/SKILL.md) is compiled into the embedded assistant instructions and MCP initialization guidance, so new sessions receive this meaning automatically.
+
+Best fit: `canvas-view` with `fit` (or `best-fit`) chooses the largest scale containing the whole patch, filling one viewport axis with a 12px margin on each edge. It can enlarge small patches and responds to viewport resize while fitted. `unfit` restores the previous view. JavaScript exposes `pd.fit()`, `pd.unfit()` and `pd.canvasView()`. Tours preserve the current zoom and pan smoothly; they do not automatically fit or jump home.
+
+### Device read aloud and cancellation
+
+The MCP chat has an opt-in Read aloud toggle using the device speech engine (`lector-tts`, MIT). No speech API key or cloud request is added; installed voice availability depends on the device. The setting lasts for the running app. `speech` reads state or accepts `{enabled:true}`, `{action:"speak",text:"..."}` and `{action:"stop"}`. `narrate` accepts plain text after placing a visible virtual pointer. External clients poll `speech.speaking` before moving to the next region. The embedded assistant narrate tool moves/reveals its x/y target, speaks, and waits for the completion callback. Ordinary non-tour replies are read on completion.
+
+`assistant-stop`, the chat Stop button, and the active Virtual pointer status-bar button stop speech, cancel the assistant turn, clear the pointer/reveal target, and prevent pending tour operations. The pointer status shows canvas/window coordinates and speaking state. JavaScript exposes `pd.speech(options)` and `pd.stopAssistant()`.
+
+Android WebView does not expose Web Speech on all devices. Trusted WebView hosts can include [PdDeviceSpeech.java](../scripts/pd-shell/PdDeviceSpeech.java), register it as `web.addJavascriptInterface(speech, "PdDeviceSpeech")` before loading the local application, and declare the `android.intent.action.TTS_SERVICE` package-visibility query. The WASM speech backend detects this bridge and polls the Android completion state while holding the virtual pointer. Stop it on activity pause and close it on activity destruction. Native Rust Android hosts continue using the device-TTS crate directly. Without Web Speech or this bridge, enabling Read aloud reports an availability error instead of starting a stuck narration.
+
+The Window > MCP panel is available whenever MCP is enabled in the app, even before a bridge connects. Its header shows Not connected until a client connects. Panel availability does not imply that an assistant is connected; apps explicitly built/configured with MCP disabled still hide/disable the panel.
+
+### Desktop-backed Android assistant
+
+An authorized browser bridge gets a lazy, separate Codex conversation on the desktop. New questions submitted in its MCP panel are handled automatically; replies stream back. Context, screenshots, tools and device narration are scoped to that remote workspace and socket generation. No ChatGPT sign-in credentials are sent to the phone. Pre-connection requests are cancelled rather than replayed. Disconnect and Stop cancel the turn; every subsequent guarded tool call checks that its phone request is still waiting.
+
+For a USB-connected debug Android WebView, run `node scripts/connect-android-assistant.mjs --serial SERIAL --package APPLICATION_ID --info-file /path/to/.mcp-runtime.json --watch` with `GPUI_PD_MCP_BRIDGE_TOKEN` matching the desktop relay. The connector uses ADB reverse to the loopback relay and watches for app reload/restart. It keeps the token in the running page rather than application assets or URL parameters. Keep the desktop relay, connector and USB connection running. The assistant starts using Codex only after a new phone question is submitted.
+
+### Visible assistant references and editing
+
+`agent-reference` reads the active reference state, accepts `{objects:[current canvas indices]}` or `{ids:[stable control IDs]}` or `{x,y}`, and accepts `clear`. It highlights actual controls with transparent yellow independently of selection and shows canonical live Source-tab records with line numbers. GOP controls without a file line are explicitly labeled runtime control source. `wire-geometry` validates a wire and returns measured outlet/inlet coordinates. `agent-wire` previews that wire to the current pointer; `clear` removes the preview. Stop clears highlights, snippets and uncommitted previews. JavaScript exposes `pd.reference(options)`.
+
+The embedded assistant and desktop-backed phone assistant always animate connect/disconnect outlet-to-inlet before committing. Each object add/edit/delete is revealed at its actual position. `edit-object` accepts `{index,text}`. Assistant whole-source replacement is rejected; manual Source-tab editing and the underlying programmatic source API remain available. The checked-in visible-editing skill is included in fresh embedded sessions and MCP initialization guidance.
+
+
+Assistance timelines are controlled through `pd_command` action `assist`. See [assistance recording and replay](assists.md) for shared MCP/JavaScript controls and current limitations. Chat and tour controls now live in the Assistant dock; MCP shows connection diagnostics.

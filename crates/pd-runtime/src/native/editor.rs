@@ -204,6 +204,23 @@ fn check(result:i32)->Result<(),String>{if result<0{Err(format!("Pd editor opera
 mod tests{
     use super::*;
     fn document(source:&str)->LiveDocument{let mut patch=crate::model::Patch::parse(source).unwrap();let mut id=1;patch.ensure_ids(&mut id);LiveDocument::new(&patch,false,false)}
+    #[test] fn raw_comment_comma_reproduces_canvas_layered_error(){
+        let mut engine=Engine::new(48000).unwrap();let directory=engine.directory.clone();
+        let mut p=crate::model::Patch::parse("#N canvas 0 0 400 300 12;").unwrap();p.ensure_ids(&mut 1);
+        engine.editor_load(crate::live::LiveDocument::new(&p,false,true),&directory).unwrap();engine.take_prints();
+        p.nodes.push(crate::model::Node{kind:"text".into(),x:20.,y:20.,text:"DATA ROCKET, layered polygon artwork".into()});p.ensure_ids(&mut 1);
+        engine.editor_sync(crate::live::LiveDocument::new(&p,false,false),&directory).unwrap();
+        let logs=engine.take_prints();assert!(logs.contains("canvas: no method for 'layered'"),"{logs}");
+    }
+    #[test] fn edited_comment_comma_does_not_send_layered_to_canvas(){
+        let mut engine=Engine::new(48000).unwrap();let directory=engine.directory.clone();
+        let mut p=crate::model::Patch::parse("#N canvas 0 0 400 300 12;#X text 20 20 placeholder;").unwrap();p.ensure_ids(&mut 1);
+        engine.editor_load(crate::live::LiveDocument::new(&p,false,true),&directory).unwrap();engine.take_prints();
+        p.set_object_text(0,"DATA ROCKET, layered polygon artwork on one scalar").unwrap();
+        engine.editor_sync(crate::live::LiveDocument::new(&p,false,false),&directory).unwrap();
+        let logs=engine.take_prints();assert!(!logs.contains("error:")&&!logs.contains("layered'"),"{logs}");
+        assert!(p.source().contains(r"DATA ROCKET\, layered"));
+    }
     #[test]
     fn upstream_comment_display_matches_pd_binbuf(){
         let mut engine=Engine::new(48000).unwrap();let directory=engine.directory.clone();

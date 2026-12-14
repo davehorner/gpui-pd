@@ -324,6 +324,7 @@ extern void bd_tilde_setup(void);
 extern void plaits_tilde_setup(void);
 extern void quad_tilde_setup(void);
 extern void pad_setup(void);
+extern void wt2d_tilde_setup(void);
 static void alias(const char *name){
  t_class *c=pd_objectmaker;
  for(int i=0;i<c->c_nmethod;i++){
@@ -655,6 +656,7 @@ void gpui_else_setup(void){
  plaits_tilde_setup();
  quad_tilde_setup();
  pad_setup();
+ wt2d_tilde_setup();
  gpui_else_compat_setup();sigmund_tilde_setup();
  alias("f2s~");
  alias("above~");
@@ -975,5 +977,6 @@ void gpui_else_setup(void){
  alias("plaits~");
  alias("quad~");
  alias("pad");
+ alias("wt2d~");
  alias("pluck~");alias("click");alias("separate");
 }

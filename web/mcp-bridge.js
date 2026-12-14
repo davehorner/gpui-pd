@@ -1,5 +1,5 @@
 // Optional outbound bridge. No listener, dependency, npm, or saved credentials.
-export const MCP_ACTIONS = new Set(['javascript','chrome','canvas-view','canvas-pan','help','controls','interact','record-interactions','clear-interactions','interaction-log','examples','title','source','current','snapshot','selection','meters','console','clear-console','levels','example','start','stop','message','volume','mute','load','add','connect','disconnect','select','delete','undo','redo','enter','parent']);
+export const MCP_ACTIONS = new Set(['source-line','assist','new','edit-object','agent-reference','agent-wire','wire-geometry','assistant-guarded','speech','narrate','assistant-stop','catalog','screenshot','agent-pointer','assistant','javascript','chrome','sidebar','status','dock','canvas-view','canvas-pan','help','controls','interact','record-interactions','clear-interactions','interaction-log','examples','title','source','source-update','current','snapshot','selection','meters','console','clear-console','levels','example','start','stop','message','volume','mute','load','add','connect','disconnect','select','delete','undo','redo','enter','parent']);
 export function connectMcpBridge({url,token,id='browser',execute,onStatus=()=>{},WebSocketClass=globalThis.WebSocket,reconnect=true}) {
   if(typeof execute!=='function')throw new Error('An editor command handler is required');
   if(!/^[a-zA-Z0-9_-]{1,64}$/.test(id))throw new Error('Invalid bridge ID');
@@ -44,9 +44,9 @@ export function connectMcpBridge({url,token,id='browser',execute,onStatus=()=>{}
   connect();
   return {disconnect(){closed=true;++generation;clearTimeout(timer);socket?.close();onStatus('disconnected');},get connected(){return socket?.readyState===1&&!closed;}};
 }
-export function connectMcpFromLocation(execute,location=globalThis.location){
+export function connectMcpFromLocation(execute,location=globalThis.location,onStatus=()=>{}){
   if(!location)return null;
   const params=new URL(location.href).searchParams;
   const url=params.get('pd-mcp');if(!url)return null;
-  return connectMcpBridge({url,token:params.get('pd-mcp-token'),id:params.get('pd-mcp-id')??'browser',execute});
+  return connectMcpBridge({url,token:params.get('pd-mcp-token'),id:params.get('pd-mcp-id')??'browser',execute,onStatus});
 }

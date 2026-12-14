@@ -4696,6 +4696,13 @@
       "revision": "5ccb4d0b0771473c14f8d0f0ec39b1487c13eb4c",
       "license": "WTFPL",
       "basis": "Reviewed upstream abstraction under root WTFPL; uses independent MIT pluck compatibility voice, no upstream pluck source."
+    },
+    {
+      "path": "Source/Audio/wt2d~.c",
+      "sha256": "e267eb267f359a019ce471893333603bc64126921e2761acb84499bdb2ca8aa7",
+      "license": "WTFPL",
+      "basis": "Reviewed source; upstream root WTFPL applies. Uses existing permissive buffer/magic helpers.",
+      "revision": "2ae1fe17a822a61b78ea4f6fe57080201692f96a"
     }
   ],
   "excluded": {

@@ -172,7 +172,7 @@ pub fn register(registry: &mut gpui_shell::ComponentRegistry) -> Result<(), Stri
         .function("command",|args|{
             let id=args.string(0)?;let name=args.string(1)?;let argument=args.string(2)?;
             let workspace=SESSIONS.with(|sessions|sessions.borrow().get(id).and_then(|s|s.workspace.clone())).ok_or_else(||HostError::new("Editor is not mounted yet"))?;
-            gpui_shell::with_current_app(|cx|workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
+            gpui_shell::with_current_app(|cx|if crate::assist::allowed(name)||matches!(name,"assist"|"sidebar"|"status"|"chrome"|"dock"){crate::control::execute(&id,name,argument,cx)}else{workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})}).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
         })).map_err(|e|e.to_string())
 }
 

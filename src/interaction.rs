@@ -10,7 +10,7 @@ pub(crate) fn actions(node:&Node)->Vec<&'static str> {
         Some("tgl")=>vec!["toggle","value"],
         Some("hsl"|"vsl"|"hradio"|"vradio"|"nbx"|"knob"|"numbox~")=>vec!["value"],
         Some("keyboard")=>vec!["note"],
-        Some("pad")=>vec!["pointer"],
+        Some("pad"|"slider2d"|"circle")=>vec!["pointer"],
         // Text editors, file dialogs, arrays and popmenus need dedicated drivers.
         _=>vec![],
     }

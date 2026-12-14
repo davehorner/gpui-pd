@@ -1,10 +1,11 @@
 """Verify public archive checksums and compare their source files to this workspace."""
 from pathlib import Path
-import datetime,hashlib,io,json,tarfile,urllib.request
+import datetime,hashlib,io,json,tarfile,tomllib,urllib.request
 root=Path(__file__).resolve().parent.parent
 report={'verifiedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'packages':[]}
 for name in ['pd-engine-sys','pd-runtime','gpui-pd']:
-    version='0.1.0'
+    source=root if name=='gpui-pd' else root/'crates'/name
+    version=tomllib.loads((source/'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
     request=urllib.request.Request(f'https://crates.io/api/v1/crates/{name}/{version}',headers={'User-Agent':'gpui-pd published release verification (github.com/davehorner/gpui-pd)'})
     with urllib.request.urlopen(request,timeout=30) as response:data=json.load(response)['version']
     request=urllib.request.Request(f'https://static.crates.io/crates/{name}/{name}-{version}.crate',headers={'User-Agent':'gpui-pd published release verification'})

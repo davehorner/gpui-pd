@@ -5,19 +5,20 @@ browser playback. Hosts own audio devices, playback clocks, and song catalogs.
 This crate has no GPUI or e_midi dependency and embeds no application songs.
 
 Source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-This source release is `0.1.3`. Rust 1.100
+This source release is `0.1.4`. Rust 1.100
 is the tested minimum toolchain. Start with this crate for a custom audio host;
 use `gpui-pd` when you also need the editor.
 
 ```toml
 [dependencies]
-pd-runtime = { version = "0.1.3", features = ["native"] }
+pd-runtime = { version = "0.1.4", features = ["native"] }
 ```
 
 Use this workspace or a local path dependency when developing the runtime itself.
 
-The shell/tutorial and extension additions below are included in the 0.1.3
-release candidate. The previous 0.1.2 package does not contain them.
+Version 0.1.4 improves live editing, abstraction companion resolution and engine
+compatibility. Assistant UI and offline tour playback live in the gpui-pd crate;
+this runtime remains independent of GPUI and model services.
 
 ## Features
 

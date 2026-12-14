@@ -5,7 +5,7 @@ use gpui_shell::{HostError, HostModule, HostValue, ShellRoot, ShellRuntime};
 use std::rc::Rc;
 
 pub fn init(
-    editor: Entity<Editor>,
+    _editor: Entity<Editor>,
     window: &mut Window,
     cx: &mut App,
 ) -> (Rc<ShellRuntime>, Entity<ShellRoot>) {
@@ -18,7 +18,7 @@ pub fn init(
                 let name = args.string(0)?.to_owned();
                 let argument = args.string(1)?.to_owned();
                 gpui_shell::with_current_app(|cx| {
-                    editor.update(cx, |e, cx| e.command(&name, &argument, cx))
+                    crate::control::execute("editor",&name,&argument,cx)
                 })
                 .ok_or_else(|| HostError::new("No active editor context"))?
                 .map(HostValue::from)

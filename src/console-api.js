@@ -4,6 +4,16 @@
   globalThis.console = Object.freeze({log: print, info: print, warn: print, error: print});
   globalThis.pd = Object.freeze({
     scheduleMessage: (delay,receiver,selector,values=[]) => command("schedule-message",JSON.stringify({delay,receiver,selector,values})),
+    scheduleCommand: (delay,name,argument='') => command('schedule-command',JSON.stringify({delay,command:name,argument:typeof argument==='string'?argument:JSON.stringify(argument)})),
+    sidebar: options => JSON.parse(command('sidebar',options===undefined?'':JSON.stringify(typeof options==='boolean'?{visible:options}:options))),
+    status: () => JSON.parse(command('status')),
+    sourceLine:line=>JSON.parse(command('source-line',line===undefined?'state':String(line))),
+    assist:options=>JSON.parse(command('assist',options===undefined?'':JSON.stringify(options))),
+    speech:options=>JSON.parse(command('speech',options===undefined?'':JSON.stringify(options))), stopAssistant:()=>command('assistant-stop'),
+    reference:options=>JSON.parse(command('agent-reference',options===undefined?'':JSON.stringify(options))),
+    fit:()=>JSON.parse(command('canvas-view','fit')), unfit:()=>JSON.parse(command('canvas-view','unfit')), canvasView:()=>JSON.parse(command('canvas-view','')),
+    setStatus: (text,options={}) => JSON.parse(command('status',JSON.stringify({...options,text,progress:options.progress??null}))),
+    dock: options => JSON.parse(command('dock',options===undefined?'':JSON.stringify(options))),
     command, print, source: () => command('source'), snapshot: () => JSON.parse(command('snapshot')), current: () => JSON.parse(command('current')),
     load: source => command('load', source), start: () => command('start'), stop: () => command('stop'),
     enter: index => command('enter', String(index)), parent: () => command('parent'), navigate: id => command('navigate', String(id)),

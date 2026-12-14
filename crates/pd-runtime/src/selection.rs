@@ -371,6 +371,7 @@ impl Patch {
     }
     pub fn selection(&self, selected: &BTreeSet<usize>) -> Patch {
         let mut result = Patch::empty("clipboard");
+        result.scalar_layouts=self.scalar_layouts.clone();
         let mut indices = BTreeMap::new();
         for &old in selected {
             if let Some(node) = self.nodes.get(old) {

@@ -3,26 +3,26 @@ use gpui_kit::{prelude::*, *, component::{*, button::Button, input::{Input, Inpu
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 pub(crate) struct TestResult {
     pub status:String, pub scope:String,
     pub console_message_count:Option<usize>, pub console_error_count:Option<usize>,
     pub diagnostics:Vec<String>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 pub(crate) struct Inventory {
     node_count:usize, object_count:usize, interactive_control_count:usize,
     connection_count:usize, subpatch_count:usize, array_count:usize,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 pub(crate) struct InteractionTest {
     status:String, controls_exercised:usize, steps_executed:usize,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 struct FileDependency { reference:String, kind:String, usage:String, status:String, resolved:Option<String>, direct:bool }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 struct FileDependencies { file_count:usize, direct_file_count:usize, missing_file_count:usize, unbundled_file_count:usize, dynamic_reference_count:usize, output_file_count:usize, dialog_count:usize, files:Vec<FileDependency> }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 pub(crate) struct Metadata {
     pub source_sha256:Option<String>, pub id:String, pub name:String, pub filename:String, pub library:String,
     pub description:String, pub sound_behavior:String, pub sound_evidence:String,
@@ -62,6 +62,7 @@ fn example_metadata(example:&crate::library::Example)->Metadata{
 }
 pub(crate) enum Event { Open(String), Play, Duration(u64), Back }
 pub(crate) struct HelpCatalog {
+    pub(crate) targets:crate::virtual_pointer::Targets,pointer_reveal:Option<(String,std::rc::Rc<std::cell::Cell<u8>>)>,
     results_scroll:ScrollHandle, duration:u64, sync_query:bool, records:Vec<Record>, input:Entity<InputState>, query:String,
     library:String, sound:String, status:String, controls:String, console:String, interaction:String, platform:String, files:String, audition:String, filters_open:bool, expanded:Option<String>,
 }
@@ -86,7 +87,7 @@ impl HelpCatalog {
                 _=>{}
             }
         }).detach();
-        Self{results_scroll:ScrollHandle::new(),duration:5,sync_query:false,records,input,query:String::new(),library:"All".into(),sound:"all".into(),status:"all".into(),controls:"all".into(),console:"all".into(),interaction:"all".into(),platform:"native".into(),files:"all".into(),audition:"all".into(),filters_open:false,expanded:None}
+        Self{targets:Default::default(),pointer_reveal:None,results_scroll:ScrollHandle::new(),duration:5,sync_query:false,records,input,query:String::new(),library:"All".into(),sound:"all".into(),status:"all".into(),controls:"all".into(),console:"all".into(),interaction:"all".into(),platform:"native".into(),files:"all".into(),audition:"all".into(),filters_open:false,expanded:None}
     }
     pub(crate) fn scroll_offset(&self)->[f32;2]{let p=self.results_scroll.offset();[f32::from(p.x),f32::from(p.y)]}
     pub(crate) fn scroll_to(&mut self,y:f32,cx:&mut Context<Self>)->Result<(),String>{if !y.is_finite()||y<0.{return Err("Expected nonnegative scroll position".into());}self.results_scroll.set_offset(point(px(0.),px(-y)));cx.notify();Ok(())}
@@ -112,6 +113,8 @@ impl HelpCatalog {
         cx.notify();
     }
     pub(crate) fn set_duration(&mut self,seconds:u64,cx:&mut Context<Self>){self.duration=seconds;cx.notify();}
+    pub(crate) fn prepare_pointer(&mut self,id:&str,cx:&mut Context<Self>)->Result<(),String>{let record=self.records.iter().find(|r|r.metadata.id==id).ok_or("This entry is not in the visual catalog")?;let query=record.metadata.filename.clone();let library=record.metadata.library.clone();self.filter(&serde_json::json!({"query":query,"library":library,"sound":"all","status":"all","controls":"all","console":"all","interaction":"all","files":"all","audition":"all"}),cx)?;self.pointer_reveal=Some((id.into(),std::rc::Rc::new(std::cell::Cell::new(4))));cx.notify();Ok(())}
+    pub(crate) fn assistant_details(&self,id:&str)->Option<serde_json::Value>{self.records.iter().find(|r|r.metadata.id==id).and_then(|r|serde_json::to_value(&r.metadata).ok())}
     pub(crate) fn route_filters(&self)->serde_json::Value{serde_json::json!({"query":self.query,"library":self.library,"sound":self.sound,"status":self.status,"controls":self.controls,"console":self.console,"interaction":self.interaction,"audition":self.audition,"platform":self.platform,"files":self.files})}
     pub(crate) fn filtered_items(&self)->Vec<crate::help_playback::Item>{self.records.iter().filter(|r|self.matches(r)).map(|r|crate::help_playback::Item{id:r.metadata.id.clone(),title:r.metadata.filename.clone()}).collect()}
     pub(crate) fn filter(&mut self,value:&serde_json::Value,cx:&mut Context<Self>)->Result<(),String>{
@@ -146,12 +149,13 @@ impl Render for HelpCatalog {
         let rows=filtered.chunks(columns).enumerate().map(|(row,records)|{
             div().h_flex().items_stretch().w_full().children(records.iter().map(|record|{
                 let m=&record.metadata;let interaction=m.interaction_tests.get(&self.platform).expect("Platform test metadata");let id=m.id.clone();let detail_id=m.id.clone();
+                let targets=self.targets.clone();let reveal=self.pointer_reveal.as_ref().filter(|p|p.0==m.id).map(|p|p.1.clone());
                 let color=match m.native_test.status.as_str(){"pass"=>0x15803d,"ok"=>0x0369a1,"fail"=>0xb91c1c,_=>0x64748b};
                 let count=m.native_test.console_message_count.map(|v|v.to_string()).unwrap_or_else(||"—".into());
                 let errors=m.native_test.console_error_count.map(|v|v.to_string()).unwrap_or_else(||"—".into());
                 div().id(SharedString::from(format!("help-card-{}",m.id))).flex_1().min_w_0().p_5().border_1().border_color(rgb(0xe2e8f0)).bg(rgb(0xffffff))
                     .child(div().h_flex().justify_between().gap_2()
-                        .child(Link::new(SharedString::from(format!("open-help-{}",m.id))).text_size(px(18.)).font_bold().text_color(rgb(0x0f172a)).child(m.name.clone()).on_click(cx.listener(move|_,_,_,cx|cx.emit(Event::Open(id.clone())))))
+                        .child(div().on_prepaint({let id=m.id.clone();let label=m.name.clone();move|bounds,window,_|{targets.record("catalog",&id,&label,[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)],window.content_mask().bounds);if let Some(reveal)=&reveal{let remaining=reveal.get();if remaining>0{reveal.set(remaining-1);window.request_autoscroll(bounds);window.request_animation_frame();}}}}).child(Link::new(SharedString::from(format!("open-help-{}",m.id))).text_size(px(18.)).font_bold().text_color(rgb(0x0f172a)).child(m.name.clone()).on_click(cx.listener(move|_,_,_,cx|cx.emit(Event::Open(id.clone()))))))
                         .child(tag(m.library.clone(),match m.library.as_str(){"ELSE"=>0x9a3412,"Cyclone"=>0x1d4ed8,_=>0x0f766e})))
                     .child(div().mt_2().h(px(44.)).overflow_hidden().text_size(px(13.)).text_color(rgb(0x64748b)).child(m.description.clone()))
                     .child(div().h_flex().flex_wrap().gap_2().mt_3().child(tag(sound_label(m.sound_for(&self.platform)).to_owned(),0x64748b)).child(tag(status_label(&m.native_test.status).to_owned(),color)))

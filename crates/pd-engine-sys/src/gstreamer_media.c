@@ -15,14 +15,16 @@
 #endif
 typedef int (*t_decode)(const char*,float**,size_t*,int*,int*,char*,size_t);
 typedef void (*t_release)(float*,size_t);
-static t_decode decode;
-static t_release release;
+extern int gpui_media_decode_pd(const char*,float**,size_t*,int*,int*,char*,size_t);
+extern void gpui_media_release_pd(float*,size_t);
+static t_decode decode=gpui_media_decode_pd;
+static t_release release=gpui_media_release_pd;
 void gpui_media_decoder(t_decode d,t_release r){decode=d;release=r;}
 
 /* Called on Pd's soundfile worker only after native header detection fails.
    A private temporary PCM descriptor preserves readsf~'s FIFO/transport logic. */
 int gpui_media_open_soundfile(const char *directory,const char *name,t_soundfile *sf,size_t skip){
-    if(!decode||!release)return -1;
+    if(!decode||!release||decode==gpui_media_decode_pd)return -1;
     char path[MAXPDSTRING*2],error[1024]={0};float *pcm=0;size_t samples=0;int channels=0,rate=0;
     snprintf(path,sizeof(path),"%s/%s",directory,name);
     if(!decode(path,&pcm,&samples,&channels,&rate,error,sizeof(error)))return -1;
@@ -53,9 +55,9 @@ static int media_read(t_media_info*x,t_symbol*file,float **pcm,size_t*samples,in
     if(!decode||!release){pd_error(x,"GStreamer decoder is not configured");return 0;}
     char directory[MAXPDSTRING],*name,path[MAXPDSTRING*2],error[1024]={0};
     int fd=canvas_open(x->canvas,file->s_name,"",directory,&name,MAXPDSTRING,1);
-    if(fd<0){pd_error(x,"GStreamer: file not found: %s",file->s_name);return 0;}close(fd);
+    if(fd<0){pd_error(x,"Audio file not found: %s",file->s_name);return 0;}close(fd);
     snprintf(path,sizeof(path),"%s/%s",directory,name);
-    if(!decode(path,pcm,samples,channels,rate,error,sizeof(error))){pd_error(x,"GStreamer: %s",error);return 0;}
+    if(!decode(path,pcm,samples,channels,rate,error,sizeof(error))){pd_error(x,"Audio decoder: %s",error);return 0;}
     if(!*pcm||*channels<1||*channels>64||*rate<1||*samples%*channels){if(*pcm)release(*pcm,*samples);pd_error(x,"GStreamer: invalid PCM");return 0;}
     x->frames=*samples/ *channels;x->channels=*channels;x->rate=*rate;return 1;
 }
@@ -118,10 +120,10 @@ static void file_read(t_gst_file*x,t_symbol*s,int count,t_atom*args){
     char directory[MAXPDSTRING],*name,path[MAXPDSTRING*2],error[1024]={0};
     const char *filename=atom_getsymbol(args)->s_name;
     int fd=canvas_open(x->canvas,filename,"",directory,&name,MAXPDSTRING,1);
-    if(fd<0){pd_error(x,"GStreamer: file not found: %s",filename);return;}close(fd);
+    if(fd<0){pd_error(x,"Audio file not found: %s",filename);return;}close(fd);
     snprintf(path,sizeof(path),"%s/%s",directory,name);
     float *pcm=0;size_t samples=0;int channels=0,rate=0;
-    if(!decode(path,&pcm,&samples,&channels,&rate,error,sizeof(error))){pd_error(x,"GStreamer: %s",error);return;}
+    if(!decode(path,&pcm,&samples,&channels,&rate,error,sizeof(error))){pd_error(x,"Audio decoder: %s",error);return;}
     if(!pcm||channels<1||channels>64||rate<1||samples%(size_t)channels){if(pcm)release(pcm,samples);pd_error(x,"GStreamer: invalid decoded audio");return;}
     size_t frames=samples/channels;if(skip>frames)skip=frames;frames-=skip;if(frames>limit)frames=limit;
     t_garray *arrays[64];int targets=count-1;
@@ -144,9 +146,11 @@ static void *file_new(void){
     t_gst_file*x=(t_gst_file*)pd_new(file_class);x->canvas=canvas_getcurrent();outlet_new(&x->object,&s_float);x->info=outlet_new(&x->object,&s_list);return x;
 }
 void gpui_gstreamer_setup(void){
+    if(file_class)return;
     file_class=class_new(gensym("gpui/gst-soundfiler"),(t_newmethod)file_new,0,sizeof(t_gst_file),CLASS_DEFAULT,0);
     class_addmethod(file_class,(t_method)file_read,gensym("read"),A_GIMME,0);
     sfload_class=class_new(gensym("else/sfload"),(t_newmethod)sfload_new,0,sizeof(t_media_info),CLASS_DEFAULT,A_GIMME,0);
+    class_addcreator((t_newmethod)sfload_new,gensym("sfload"),A_GIMME,0);
     class_addmethod(sfload_class,(t_method)sfload_load,gensym("load"),A_GIMME,0);
     class_addmethod(sfload_class,(t_method)sfload_set,gensym("set"),A_SYMBOL,0);
     class_addmethod(sfload_class,(t_method)sfload_threaded,gensym("threaded"),A_FLOAT,0);

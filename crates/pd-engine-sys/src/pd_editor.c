@@ -11,6 +11,7 @@
 extern t_canvas *gpui_pd_root(void);
 #ifdef GPUI_EXT_ELSE
 extern float gpui_else_numbox_value(void *),gpui_else_knob_value(void *),gpui_else_button_value(void *),gpui_else_popmenu_value(void *);
+extern int gpui_else_slider2d_read(void *,float *,int);
 extern int gpui_else_scope_size(void *),gpui_else_scope_read(void *,float *,int),gpui_else_popmenu_count(void *);
 extern const char *gpui_else_popmenu_item(void *,int);
 #endif
@@ -226,6 +227,8 @@ int gpui_pd_canvas_message(unsigned id,const char *selector,const char *argument
 int gpui_pd_array_size(unsigned id) {
     t_slot *s=slot(id);int n;t_word *data;
 #ifdef GPUI_EXT_ELSE
+    if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"circle"))return 9;
+    if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"slider2d"))return 6;
     if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"scope~"))return gpui_else_scope_size(s->object);
 #endif
 #if defined(GPUI_EXT_ELSE) || defined(GPUI_EXT_ELSE_KEYBOARD)
@@ -236,6 +239,7 @@ int gpui_pd_array_size(unsigned id) {
 int gpui_pd_array_read(unsigned id,float *output,int count) {
     t_slot *s=slot(id);int n;t_word *data;
 #ifdef GPUI_EXT_ELSE
+    if(s&&(!strcmp(class_getname(pd_class(&s->object->g_pd)),"slider2d")||!strcmp(class_getname(pd_class(&s->object->g_pd)),"circle")))return gpui_else_slider2d_read(s->object,output,count);
     if(s&&!strcmp(class_getname(pd_class(&s->object->g_pd)),"scope~"))return gpui_else_scope_read(s->object,output,count);
 #endif
 #if defined(GPUI_EXT_ELSE) || defined(GPUI_EXT_ELSE_KEYBOARD)
@@ -281,13 +285,24 @@ static void gop_quote(t_gop_json *b,const char *p,int n){
     gop_text(b,"\"");for(int i=0;i<n;i++){unsigned char c=p[i];
         if(c=='"'||c=='\\'){char escaped[2]={'\\',c};gop_append(b,escaped,2);}
         else if(c<32){char escaped[7];snprintf(escaped,sizeof(escaped),"\\u%04x",c);gop_text(b,escaped);}
+        else if(c>=128){
+            /* Pd permits Latin-1 symbol bytes (graph~ uses NBSP in its array
+               name). Emit valid JSON without consuming adjacent escapes. */
+            int size=c>=0xc2&&c<=0xdf?2:c>=0xe0&&c<=0xef?3:c>=0xf0&&c<=0xf4?4:0;
+            int valid=size&&i+size<=n;
+            for(int j=1;valid&&j<size;j++)if(((unsigned char)p[i+j]&0xc0)!=0x80)valid=0;
+            if(valid&&size==3&&((c==0xe0&&(unsigned char)p[i+1]<0xa0)||(c==0xed&&(unsigned char)p[i+1]>=0xa0)))valid=0;
+            if(valid&&size==4&&((c==0xf0&&(unsigned char)p[i+1]<0x90)||(c==0xf4&&(unsigned char)p[i+1]>=0x90)))valid=0;
+            if(valid){gop_append(b,p+i,size);i+=size-1;}
+            else{char escaped[7];snprintf(escaped,sizeof(escaped),"\\u%04x",c);gop_text(b,escaped);}
+        }
         else gop_append(b,p+i,1);
     }gop_text(b,"\"");
 }
 static int gop_flags(t_gobj *object){
     const char *name=class_getname(pd_class(&object->g_pd));
     if(pd_class(&object->g_pd)==garray_class)return 2;
-    if(!strcmp(name,"keyboard"))return 65;
+    if(!strcmp(name,"keyboard")||!strcmp(name,"slider2d")||!strcmp(name,"circle"))return 65;
     if(!strcmp(name,"gatom")||!strcmp(name,"message")||!strcmp(name,"pad"))return 1;
     if(!strcmp(name,"vu"))return 4;
     if(!strcmp(name,"numbox~"))return 8;

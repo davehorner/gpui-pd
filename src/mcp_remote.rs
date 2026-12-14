@@ -36,6 +36,9 @@ impl Hub {
     pub fn workspaces(&self) -> Vec<serde_json::Value> {
         self.sessions.lock().unwrap().keys().map(|id|serde_json::json!({"id":format!("remote/{id}"),"ready":true,"platform":"browser"})).collect()
     }
+    pub(crate) fn sender_for(&self,id:&str,generation:Option<uuid::Uuid>)->Option<mpsc::Sender<Request>>{
+        self.sessions.lock().unwrap().get(id).filter(|s|generation.is_none_or(|g|g==s.generation)).map(|s|s.sender.clone())
+    }
     pub fn sender(&self, id: &str) -> Option<mpsc::Sender<Request>> {
         self.sessions
             .lock()
@@ -93,6 +96,7 @@ async fn serve(
     generation: uuid::Uuid,
     mut requests: mpsc::Receiver<Request>,
 ) {
+    crate::remote_assistant::start(hub.clone(),id.clone(),generation);
     let (mut outgoing, mut incoming) = socket.split();
     let mut pending =
         BTreeMap::<String, tokio::sync::oneshot::Sender<Result<String, String>>>::new();

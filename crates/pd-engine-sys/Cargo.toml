@@ -1,6 +1,6 @@
 [package]
 name = "pd-engine-sys"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.100"
 authors = ["David Horner"]

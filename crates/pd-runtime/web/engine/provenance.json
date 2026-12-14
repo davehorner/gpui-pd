@@ -18,7 +18,7 @@
   "extensions": [
     {
       "name": "else",
-      "manifest_sha256": "12a25274cb631541b6d690727e6123412e64460d907efc99a09393d905cdc3e7"
+      "manifest_sha256": "5f14d8a068ae8afa16fc8e8e8a30aae04d60ef656e4fc660296002ff12ba1fc3"
     },
     {
       "name": "cyclone",

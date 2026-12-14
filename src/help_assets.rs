@@ -40,6 +40,9 @@ pub(crate) fn load_selected()->Result<Bundle,String>{
 fn valid_path(path:&str)->bool{!path.is_empty()&&!path.contains('\\')&&!path.contains(':')&&!Path::new(path).is_absolute()&&Path::new(path).components().all(|c|matches!(c,std::path::Component::Normal(_)))}
 pub(crate) fn load_for(example:&crate::library::Example)->Result<Bundle,String>{
     let library=if example.id.starts_with("pd-help-"){"vanilla"}else if example.id.starts_with("else-help-"){"else"}else if example.id.starts_with("cyclone-help-"){"cyclone"}else{return Err("Not a help example".into());};
+    load_library(library)
+}
+pub(crate) fn load_library(library:&str)->Result<Bundle,String>{
     let pin=pin();let data=obtain(&pin["packs"][library])?;
     let mut archive=help_zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|e|e.to_string())?;
     if archive.len()>10000{return Err("Too many help members".into());}

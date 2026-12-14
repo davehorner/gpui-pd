@@ -120,7 +120,11 @@ static void *gpui_pvoc_name_new(t_symbol *channel){t_gpui_pvoc_name*x=(t_gpui_pv
 extern void gpui_else_display_setup(void);
 extern void gpui_else_range_setup(void);
 extern void gpui_else_canvas_setup(void);
+extern void gpui_gstreamer_setup(void);
+extern void gpui_else_slider2d_setup(void);
 void gpui_else_compat_setup(void){
+    gpui_gstreamer_setup();
+    gpui_else_slider2d_setup();
     gpui_else_canvas_setup();
     gpui_else_display_setup();
     gpui_else_range_setup();

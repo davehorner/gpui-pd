@@ -100,7 +100,7 @@ impl LiveDocument {
             }
             let flags = if node.kind == "array" {
                 2
-            } else if node.widget().is_some_and(|w| w.name == "keyboard") {
+            } else if node.widget().is_some_and(|w| matches!(w.name.as_str(),"keyboard"|"slider2d"|"circle")) {
                 65 // actionable plus a read-only 128-note state snapshot
             } else if node.widget().is_some_and(|w| w.name == "scope~") {
                 16

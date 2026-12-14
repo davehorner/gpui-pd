@@ -7,6 +7,7 @@ mod help_playback;
 mod help_audition;
 mod interaction;
 mod control;
+mod assist;
 mod patch_script;
 pub mod library;
 pub use pd_runtime::{live, model, vu, gop};
@@ -14,6 +15,35 @@ pub use pd_runtime::{live, model, vu, gop};
 mod scripting;
 mod shortcuts;
 mod workspace;
+mod workspace_ui;
+mod mcp_panel;
+mod assistant_panel;
+#[cfg(target_family="wasm")]
+thread_local! { static MCP_CONFIGURED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) }; }
+#[cfg(target_family="wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn configure_mcp(enabled:bool){MCP_CONFIGURED.with(|value|value.set(enabled));}
+pub(crate) fn mcp_panel_available()->bool{
+    #[cfg(target_family="wasm")] { MCP_CONFIGURED.with(|value|value.get()) }
+    #[cfg(not(target_family="wasm"))] { cfg!(feature="mcp") }
+}
+
+mod assistant_view;
+mod assistant_scene;
+mod assistant_console;
+mod assistant_catalog;
+mod virtual_pointer;
+mod speech;
+#[cfg(target_family="wasm")]
+mod device_speech_web;
+#[cfg(all(feature="mcp",not(target_family="wasm")))]
+mod codex_chat;
+#[cfg(all(feature="mcp",not(target_family="wasm")))]
+mod remote_assistant;
+#[cfg(all(feature="mcp",not(target_family="wasm")))]
+mod capture;
+mod source_edit;
+mod companions;
 mod monitor;
 #[cfg(all(feature="native-host",not(target_family="wasm")))]
 mod native_js;
@@ -233,7 +263,7 @@ pub fn editor_command(command: &str, argument: &str) -> Result<String, JsValue> 
     APPLICATION.with(|app| {
         if let Some(app) = app.borrow().as_ref() {
             app.update(|cx| {
-                if matches!(command,"help"|"help-metadata"|"chrome"|"javascript"){result=control::execute("editor",command,argument,cx);return;}
+                if crate::assist::allowed(command)||matches!(command,"assist"|"new"|"speech"|"narrate"|"assistant-stop"|"agent-pointer"|"catalog"|"capture-view"|"assistant"|"help"|"help-metadata"|"chrome"|"javascript"|"sidebar"|"status"|"dock"){result=control::execute("editor",command,argument,cx);return;}
                 EDITOR.with(|e| {
                     if let Some(editor) = e.borrow().as_ref() {
                         result = editor.update(cx, |e, cx| e.command(command, argument, cx));

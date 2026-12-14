@@ -1,18 +1,29 @@
-# Pd 0.1.3 release
+# Pd 0.1.4 release
 
-Publish pd-engine-sys, pd-runtime, then gpui-pd at 0.1.3 from one reviewed
-source commit. The preceding release is 0.1.2. Rust 1.100 is the validated toolchain.
+Publish pd-engine-sys, pd-runtime, then gpui-pd at 0.1.4 from one reviewed
+source commit. The preceding release is 0.1.3. Rust 1.100 is the validated toolchain.
 
 ## Scope
 
-This release adds the reusable gpui-pd-shell host and shell-bindings, opt-in
-native ELSE/Cyclone support with reviewed permissive source manifests, native-only
-GStreamer audio decoding, and MCP native/Android/browser bridges. It also includes
-live abstraction/GOP/array editing, widget/rendering fixes, help search/auditions,
-lean core-only bundles, and catalog-first runtime help from the separate pd-help
-release. Help is not staged in downstream Pages builds or embedded in these crates.
+This release adds the reusable Assistant and separate MCP docks, contextual tours,
+virtual pointer/highlight/source-line controls, device narration, live Source
+editing, and offline assist record/replay. Model-wait intervals are omitted by
+default. Assistant runs receive new Pd console diagnostics; errors overlay the
+patch without resizing it. Sidebar/dock/status controls are shared by MCP and
+JavaScript. Desktop and Android replay/UI flows and the WASM host were tested.
 
-Application patches and songs belong to consumers. The shell chord-bank app
+Offline playback does not require MCP or a model connection. Live assistant
+requests require MCP and an available signed-in Codex desktop bridge. Timeline
+recording does not yet package companion assets, capture PCM, or export MP4.
+Do not describe this as a complete portable audiovisual recording format.
+
+Engine/runtime changes include slider2d and wt2d support, companion resolution,
+array/live-edit fixes and shared WASM engine updates. A root justfile with a
+portable Python driver covers development, builds and release validation.
+GStreamer remains optional. Help remains runtime-downloaded from pd-help;
+upstream help and tutorial files are not included in application/crate packages.
+
+Application patches and songs belong to consumers. The gpui-pd-chord-bank app
 ships its original Pd patch/companions and a prebuilt WASM runtime; it can pin
 this published source commit for native builds. Do not bundle its patch or any
 e_midi songs, tutorial lesson corpus, DICOM files, credentials or consumer trees
@@ -48,7 +59,7 @@ cargo publish -p gpui-pd
 ```
 
 Wait for each dependency to resolve on crates.io before verifying the next.
-Do not upload dirty or unverified packages. Tag the final source commit v0.1.3,
+Do not upload dirty or unverified packages. Tag the final source commit v0.1.4,
 create GitHub release notes, and monitor the existing optimized Pages workflow.
 The shell app can then pin the exact source SHA and test its native release jobs.
 Platform release signing also requires each consumer's configured credentials.

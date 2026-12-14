@@ -18,13 +18,34 @@ Its filtered playlist records WAV audio, console messages and scoped test result
 updating searchable metadata as each audition finishes. See the
 [Help catalog and capture guide](docs/help-library.md).
 
+## Assistant and offline tours (0.1.4)
+
+The editor now has separate Assistant and MCP docks, contextual tours with a
+virtual pointer, yellow object highlights, source-line links, device read aloud,
+and visible incremental editing. JavaScript and MCP share the same controller.
+Assistant notices include new Pd console errors. Android/WASM assistants connect
+through a desktop bridge; live model interaction requires the `mcp` feature and
+a separately available signed-in Codex host.
+
+Record and replay assistance timelines without a model connection. Offline replay
+includes pointer movement, narration, highlights and patch operations; model wait
+time is omitted by default. MP4 export, captured PCM audio and bundled companion
+assets are not implemented. See [assistance timelines](docs/assists.md),
+[workspace controls](docs/workspace-ui.md), and [MCP setup](docs/mcp.md).
+
+Source is editable live, the sidebar is resizable and scriptable, console output
+tails automatically, and Pd errors can appear over the document.
+
+Build from this checkout using the [justfile](justfile); see
+[portable build commands](docs/building.md).
+
 ## Shell and tutorial integration
 
-Version 0.1.3 adds reusable shell bindings, optional native ELSE/Cyclone support,
+Version 0.1.4 adds reusable shell bindings, optional native ELSE/Cyclone support,
 MCP control, configurable embedded-app libraries, and optional runtime help
 from [pd-help](https://github.com/davehorner/pd-help/releases). See
 [packaging profiles](docs/packaging-profiles.md) for lean builds without help,
-GStreamer or MCP. The previous release is 0.1.2.
+GStreamer or MCP. The previous release is 0.1.3.
 
 | Location | Owns |
 | --- | --- |
@@ -48,8 +69,8 @@ gpui-pd-shell dev -d .
 The optional `ext-else` feature propagates through all three crates. It adds
 the reviewed source allowlist documented in [ELSE support](docs/ext-else.md); GPL-derived implementations
 are excluded, with MIT/BSD substitutes where needed. Default builds remain
-vanilla Pd. This extended engine currently targets the native desktop shell;
-it is not yet integrated or validated for Android or browser AudioWorklets.
+vanilla Pd. The shared engine also serves browser AudioWorklets and Android wrappers.
+Validation covers selected fixtures, not every extension help patch.
 
 ELSE support includes live display text/size/color updates, waveform arrays,
 meter scales and feedback, gain/mute/DSP controls, GIF pictures, and keyboard
@@ -64,7 +85,7 @@ The app changes are local too; that repository link may not show them until push
 
 
 Canonical source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-This source release is version `0.1.3` for all three crates. The tested
+This source release is version `0.1.4` for all three crates. The tested
 minimum toolchain is Rust 1.100; older compilers have not been verified.
 See [RELEASING.md](RELEASING.md) for package checks and release order, and the
 [upstream change review](docs/upstream-changes.md) for the outstanding engine,
@@ -486,3 +507,11 @@ python scripts/fetch-help.py --profile default --offline
 This explicit command verifies and extracts selected packs into target/pd-help;
 it does not modify upstream patch bytes or add help to a downstream build.
 See [help distribution](docs/help-distribution.md) for API and cache details.
+
+Build and development commands are available in the root [justfile](justfile), following the chord-bank shell template: `just doctor`, `just run`, `just dev`, `just web`, and `just serve`. See the [cross-platform build guide](docs/building.md) for native/mobile targets, feature selection, tests and Pages artifacts.
+
+### Assistant read aloud
+
+The MCP chat has an opt-in **Read aloud** toggle using installed device voices. Native platforms use the MIT-licensed `lector-tts` Rust crate; WASM uses retained Web Speech API callbacks. Tours narrate each visible pointer target and wait for speech completion before moving on, at the current zoom. **Stop** cancels both narration and movement. While active, the status bar shows virtual-pointer coordinates and speech state; click it to stop. Device voice availability varies by platform. No OpenAI speech API key or usage charge is required.
+
+Assistant tours can highlight referenced controls in translucent yellow and show their live Pd source lines. The embedded assistant draws visible cable previews between measured ports before connecting objects; whole-source replacement is rejected for assistant edits. Tour and editing skills are included in fresh sessions.

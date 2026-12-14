@@ -77,6 +77,18 @@ fn main() {
             // Keep upstream pad source immutable; adapt only the build copy.
             // The embedded renderer owns visibility; there is no Tcl/Tk window.
             let mut contents=fs::read_to_string(&source).unwrap();
+            if source.file_name().is_some_and(|s|s=="f2s~.c"||s=="float2sig~.c") {
+                // Newer multichannel abstractions send lists to the old mono API.
+                contents=if source.file_name().is_some_and(|s|s=="f2s~.c"){String::from("#define GPUI_F2S_ALIAS\n")}else{String::new()};
+                contents.push_str("#include \"float2sig.h\"\n");
+            }
+            if source.file_name().is_some_and(|s|s=="wt2d~.c") {
+                // Correct rectangular grid stride and the two-argument n callback.
+                contents=contents.replace("(x->x_rows)","(x->x_columns)")
+                    .replace("x->x_rows = f1 < 1 ? 1 : (int)f2;","x->x_rows = f2 < 1 ? 1 : (int)f2;")
+                    .replace("gensym(\"n\"), A_FLOAT, 0)","gensym(\"n\"), A_FLOAT, A_FLOAT, 0)")
+                    .replace("while(ac && av->a_type == A_FLOAT){","while(ac && av->a_type == A_FLOAT && n < MAXLEN){");
+            }
             if source.file_name().is_some_and(|s|s=="pad.c") {
                 let pointer=r#"static void gpui_pad_pointer(t_pad *x,t_floatarg phase,t_floatarg px,t_floatarg py){
                     t_atom a[2];x->x_x=(int)px;x->x_y=(int)py;
@@ -180,13 +192,15 @@ fn main() {
         for file in manifest_headers(&else_root){let destination=generated.join(file.strip_prefix(&else_root).unwrap());fs::create_dir_all(destination.parent().unwrap()).unwrap();fs::copy(file,destination).unwrap();}
         build.include(else_root.join("Source/Shared")).define("GPUI_EXT_ELSE",None);
         build.file(source.join("extra/sigmund~/sigmund~.c"));
-        build.file(else_root.join("setup.c")).file("src/else/display.c").file("src/else/range.c").file("src/else/compat.c").file("src/else/canvas.c").include("src/else");
+        build.file(else_root.join("setup.c")).file("src/else/display.c").file("src/else/range.c").file("src/else/compat.c").file("src/else/canvas.c").file("src/else/slider2d.c").include("src/else");
         if env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("windows"){build.include("compat/else");}
     }
-    if env::var_os("CARGO_FEATURE_MEDIA_GSTREAMER").is_some(){
-        build.file("src/gstreamer_media.c").define("GPUI_MEDIA_GSTREAMER",None);
+    if else_enabled || env::var_os("CARGO_FEATURE_MEDIA_GSTREAMER").is_some(){
+        build.file("src/gstreamer_media.c");
+        if env::var_os("CARGO_FEATURE_MEDIA_GSTREAMER").is_some(){build.define("GPUI_MEDIA_GSTREAMER",None);}
         println!("cargo:rerun-if-changed=src/gstreamer_media.c");
     }
+    println!("cargo:rerun-if-changed=src/soundfile_decode.h");
     println!("cargo:rerun-if-changed=src/pd_editor.c");
     println!("cargo:rerun-if-changed=src/pd_native_helpers.c");
     build.file("src/pd_native_helpers.c");
@@ -219,12 +233,12 @@ fn main() {
                     .replace("ll->ll_name = gensym(classname);","ll->ll_name = (char *)getbytes(strlen(classname)+1);\n    if (!ll->ll_name) { freebytes(ll, sizeof(*ll)); return; }\n    strcpy(ll->ll_name, classname);");
                 let generated=PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("loader-cache.c");
                 fs::write(&generated,adapted).unwrap();build.file(generated);
-            }else if file=="d_soundfile.c"&&env::var_os("CARGO_FEATURE_MEDIA_GSTREAMER").is_some(){
+            }else if file=="d_soundfile.c"{
                 let original=fs::read_to_string(source.join("src").join(file)).unwrap();
-                let adapted=original.replace("sf_fd = open_soundfile_via_fd(fd, sf, skipframes);","sf_fd = open_soundfile_via_fd(fd, sf, skipframes);\n    if(sf_fd<0 && errno==SOUNDFILE_ERRUNKNOWN) sf_fd=gpui_media_open_soundfile(buf,dummy,sf,skipframes);");
+                let adapted=if env::var_os("CARGO_FEATURE_MEDIA_GSTREAMER").is_some(){original.replace("sf_fd = open_soundfile_via_fd(fd, sf, skipframes);","sf_fd = open_soundfile_via_fd(fd, sf, skipframes);\n    if(sf_fd<0 && errno==SOUNDFILE_ERRUNKNOWN) sf_fd=gpui_media_open_soundfile(buf,dummy,sf,skipframes);")}else{original};
                 let declaration="#include \"d_soundfile.h\"\nextern int gpui_media_open_soundfile(const char*,const char*,t_soundfile*,size_t);\n";
                 let generated=PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("soundfile-gstreamer.c");
-                fs::write(&generated,format!("{declaration}{adapted}")).unwrap();build.file(generated);
+                fs::write(&generated,format!("{declaration}{adapted}\n{}",fs::read_to_string("src/soundfile_decode.h").unwrap())).unwrap();build.file(generated);
             }else{build.file(source.join("src").join(file));}
         }
     }

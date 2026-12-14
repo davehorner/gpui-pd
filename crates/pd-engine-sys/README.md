@@ -5,18 +5,18 @@ should use `pd-runtime`, which manages instance ownership and serializes calls.
 This crate provides no editor, audio device, transport, or song catalog.
 
 Source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-This source release is `0.1.3`. Rust 1.100 is the tested
+This source release is `0.1.4`. Rust 1.100 is the tested
 minimum toolchain; a platform C compiler is required with `native`.
 
 ```toml
 [dependencies]
-pd-engine-sys = { version = "0.1.3", features = ["native"] }
+pd-engine-sys = { version = "0.1.4", features = ["native"] }
 ```
 
 Use a local path dependency when developing the engine itself.
 
-The 0.1.3 release includes opt-in `ext-else`, `ext-cyclone` and
-native `media-gstreamer` support. The previous 0.1.2 package lacks these additions.
+Version 0.1.4 adds reviewed slider2d and wt2d support and editor/media bridge
+fixes. `ext-else`, `ext-cyclone` and native `media-gstreamer` remain opt-in.
 
 ## Optional permissive ELSE selection
 

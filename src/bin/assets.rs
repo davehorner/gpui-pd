@@ -11,6 +11,7 @@ fn main()->std::io::Result<()> {
     if runtime.is_none(){pd_runtime::web_assets::stage(destination.join("web"))?;}
     let files:&[(&str,&[u8])]=&[
         ("web/editor-host.js",include_bytes!("../../web/editor-host.js")),
+        ("web/screenshot.js",include_bytes!("../../web/screenshot.js")),
         ("web/mcp-bridge.js",include_bytes!("../../web/mcp-bridge.js")),
         ("web/pd-worklet.js",include_bytes!("../../web/pd-worklet.js")),
         ("web/music-library.js",include_bytes!("../../web/music-library.js")),

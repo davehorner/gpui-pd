@@ -25,3 +25,8 @@ assert.equal(offline.examples.length,982);await offline.ensure(oscillator);asser
 await assert.rejects(()=>createHelpLibrary({release,cache:async()=>null,fetcher:async()=>new Response(new Uint8Array(release.catalog.bytes))}),/hash mismatch/);
 await assert.rejects(()=>unzipHelp(Uint8Array.from(Buffer.from('UEsDBBQAAAAIAFc2jV37OSuCBQAAAAMAAAAJAAAALi4vZXNjYXBlS0pMAQBQSwECFAAUAAAACABXNo1d+zkrggUAAAADAAAACQAAAAAAAAAAAAAAgAEAAAAALi4vZXNjYXBlUEsFBgAAAAABAAEANwAAACwAAAAAAA==','base64'))),/Unsafe/);
 console.log('PASS: 982 named stable IDs shown from catalog alone; per-library lazy download, cache/offline reuse, bad hashes and traversal rejected');
+
+assert.equal(await help.ensure({id:'tutorial-voice',path:'tutorial/lesson.pd'},{source:'#X obj 20 20 symbol voice.wav;',files:[]}),true);
+assert(help.files.some(f=>f.path==='/pd/extensions/else/Documentation/Extra-files/audio/voice.wav'));
+assert.equal(await help.ensure({id:'tutorial-voice',path:'tutorial/lesson.pd'},{source:'#X obj 20 20 symbol voice.wav;',files:[]}),false);
+console.log('PASS tutorial shared voice.wav is resolved lazily from the verified ELSE pack');

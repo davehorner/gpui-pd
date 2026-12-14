@@ -4,7 +4,7 @@ import shutil,subprocess
 root=Path(__file__).resolve().parent.parent;out=root/'target/upstream-browser-audit';out.mkdir(parents=True,exist_ok=True)
 fixtures=subprocess.check_output(['cargo','run','--quiet','--example','library-fixtures'],cwd=root)
 (out/'fixtures.json').write_bytes(fixtures)
-for name in ['editor-host.js','startup.js','download-status.js','canvas-pan.js','mcp-bridge.js','help-audition.js','music-library.js','pd-worklet.js','live-engine.js']:
+for name in ['editor-host.js','startup.js','download-status.js','canvas-pan.js','mcp-bridge.js','screenshot.js','help-audition.js','music-library.js','pd-worklet.js','live-engine.js']:
     target=out/'web'/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(root/'web'/name,target)
 shutil.copytree(root/'web/engine',out/'web/engine',dirs_exist_ok=True)
 shutil.copytree(root/'crates/pd-runtime/web',out/'crates/pd-runtime/web',dirs_exist_ok=True)
