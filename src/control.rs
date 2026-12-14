@@ -47,11 +47,14 @@ pub(crate) fn execute(
         .ok_or("Unknown workspace")?;
     let editor = endpoint.editor.upgrade().ok_or("Editor has closed")?;
     if action=="assist" {return assist_command(id,&endpoint,argument,cx)}
+    let spoken=if action=="narrate"{Some(argument.to_owned())}else if action=="speech"{serde_json::from_str::<serde_json::Value>(argument).ok().filter(|v|v["action"]=="speak").and_then(|v|v["text"].as_str().map(str::to_owned))}else{None};
+    if let Some(text)=spoken.filter(|s|!s.trim().is_empty()){execute(id,"narration-comment",&text,cx)?;}
     let result=match action {
         "new"=>{if let Some(workspace)=endpoint.workspace.upgrade(){workspace.update(cx,|w,cx|w.leave_help(cx));}editor.update(cx,|e,cx|e.command("new","",cx))},
         "speech"=>{let result=crate::speech::command(argument);if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}result},
         "narrate"=>crate::speech::command(&serde_json::json!({"action":"speak","text":argument}).to_string()),
         "assistant-stop"=>{endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.stop_assistant(cx));Ok("stopped".into())},
+        "user-pointer"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.user_pointer_command(argument,cx)),
         "agent-pointer"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.agent_pointer_command(argument,cx)),
         "catalog"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.catalog_command(argument,cx)),
         "capture-view"=>{let visible=endpoint.workspace.upgrade().ok_or("Workspace has closed")?.read(cx).document_view_visible(cx);let view=editor.update(cx,|editor,cx|editor.command("canvas-view","",cx))?;let mut view:serde_json::Value=serde_json::from_str(&view).map_err(|e|e.to_string())?;view["document_visible"]=visible.into();Ok(view.to_string())},
@@ -68,6 +71,10 @@ pub(crate) fn execute(
         "assistant"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.assistant_command(argument,cx)),
         "mcp-connection"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.mcp_connection(argument,cx)),
         "javascript"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.javascript_command(argument,cx)),
+        "fullscreen"=>{
+            let enabled=if argument.is_empty(){None}else{let value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;Some(value.as_bool().or_else(||value.get("enabled").and_then(|v|v.as_bool())).ok_or("fullscreen expects true, false, or {enabled:boolean}")?)};
+            endpoint.window.update(cx,|_,window,_|{if enabled.is_some_and(|v|v!=window.is_fullscreen()){window.toggle_fullscreen();}serde_json::json!({"enabled":window.is_fullscreen(),"backend":"native"}).to_string()}).map_err(|e|e.to_string())
+        },
         "chrome"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.chrome_command(argument,cx)),
         "sidebar"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.sidebar_command(argument,cx)),
         "status"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.status_command(argument,cx)),
@@ -82,9 +89,11 @@ pub(crate) fn execute(
         }
         _ => editor.update(cx, |editor, cx| editor.command(action, argument, cx)),
     };
-    if result.is_ok(){endpoint.assist.borrow_mut().capture(action,argument);}
+    if result.is_ok(){let mut session=endpoint.assist.borrow_mut();if action=="user-pointer"&&!argument.is_empty()&&argument!="state"{session.user_activity();}session.capture(action,argument);}
     result
 }
+pub(crate) fn capture_user_pointer(editor:gpui_kit::EntityId,argument:&str){ENDPOINTS.with(|entries|{let mut seen=std::collections::BTreeSet::new();for entry in entries.borrow().values(){if entry.editor.entity_id()==editor&&seen.insert(std::rc::Rc::as_ptr(&entry.assist) as usize){let mut session=entry.assist.borrow_mut();session.user_activity();session.capture("user-pointer",argument);}}});}
+pub(crate) fn capture_input(editor:gpui_kit::EntityId,kind:&str){ENDPOINTS.with(|entries|{let mut seen=std::collections::BTreeSet::new();for entry in entries.borrow().values(){if entry.editor.entity_id()==editor&&seen.insert(std::rc::Rc::as_ptr(&entry.assist) as usize){entry.assist.borrow_mut().input_activity(kind);}}});}
 pub(crate) fn assist_status()->serde_json::Value {ENDPOINTS.with(|e|e.borrow().get("editor").map(|e|e.assist.borrow().status()).unwrap_or_else(||serde_json::json!({})))}
 pub(crate) fn assist_stop(){ENDPOINTS.with(|e|{if let Some(e)=e.borrow().get("editor"){e.assist.borrow_mut().stop();}})}
 fn assist_command(id:&str,endpoint:&Endpoint,argument:&str,cx:&mut App)->Result<String,String>{
@@ -105,9 +114,9 @@ fn assist_command(id:&str,endpoint:&Endpoint,argument:&str,cx:&mut App)->Result<
             let mut s=endpoint.assist.borrow_mut();
             if s.playing_since.is_some()||s.animating{return Err("Stop replay before recording".into())}
             let generation=s.generation.wrapping_add(1);let model_waiting=s.model_waiting;let now=web_time::Instant::now();
-            *s=crate::assist::Session{generation,recording:Some(crate::assist::Recording{format:"gpui-pd-assist".into(),version:1,title:value["title"].as_str().unwrap_or("Assist").into(),initial_patch:state["patch"].clone(),initial_speech:Some(crate::speech::state()["enabled"]==true),initial_next_id:state["next_id"].as_u64().unwrap_or(1) as u32,initial_path:serde_json::from_value(state["path"].clone()).map_err(|e|e.to_string())?,timing:Default::default(),duration_ms:0,events:vec![]}),include_model_wait:value["include_model_wait"].as_bool().unwrap_or(false),model_waiting,model_wait_since:if model_waiting{Some(now)}else{None},recording_since:Some(now),..Default::default()};
+            *s=crate::assist::Session{generation,recording:Some(crate::assist::Recording{format:"gpui-pd-assist".into(),version:1,prompt:value["prompt"].as_str().map(str::to_owned),title:value["title"].as_str().unwrap_or("Assist").into(),initial_patch:state["patch"].clone(),initial_speech:Some(crate::speech::state()["enabled"]==true),initial_next_id:state["next_id"].as_u64().unwrap_or(1) as u32,initial_path:serde_json::from_value(state["path"].clone()).map_err(|e|e.to_string())?,timing:Default::default(),activity:vec![],media_edit:None,duration_ms:0,events:vec![]}),include_model_wait:value["include_model_wait"].as_bool().unwrap_or(false),model_waiting,model_wait_since:if model_waiting{Some(now)}else{None},recording_since:Some(now),..Default::default()};
         },
-        "stop"=>{endpoint.assist.borrow_mut().stop();let _=execute(id,"assistant-stop","",cx);},
+        "stop"=>{let _=execute(id,"user-pointer","",cx);endpoint.assist.borrow_mut().stop();let _=execute(id,"assistant-stop","",cx);},
         "pause"=>{endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.pause_assist(cx));},
         "export"=>{let mut s=endpoint.assist.borrow_mut();s.refresh_recording();return serde_json::to_string(s.recording.as_ref().ok_or("No assist recorded")?).map_err(|e|e.to_string());},
         "load"=>{
@@ -120,7 +129,7 @@ fn assist_command(id:&str,endpoint:&Endpoint,argument:&str,cx:&mut App)->Result<
             let initial_patch=if value["initial_patch"].is_null(){serde_json::from_str(&execute(id,"snapshot","",cx)?).map_err(|e|e.to_string())?}else{value["initial_patch"].clone()};
             let events:Vec<crate::assist::Event>=serde_json::from_value(value["events"].clone()).map_err(|e|e.to_string())?;
             let duration_ms=value["duration_ms"].as_u64().unwrap_or_else(||events.last().map(|e|e.at_ms).unwrap_or(0));
-            let recording=crate::assist::Recording{format:"gpui-pd-assist".into(),version:1,title:value["title"].as_str().unwrap_or("Performance").into(),initial_patch,initial_speech:Some(value["initial_speech"].as_bool().unwrap_or(crate::speech::state()["enabled"]==true)),initial_next_id:value["initial_next_id"].as_u64().unwrap_or(0) as u32,initial_path:serde_json::from_value(value["initial_path"].as_array().cloned().unwrap_or_default().into()).map_err(|e|e.to_string())?,timing:Default::default(),duration_ms,events};recording.validate()?;
+            let recording=crate::assist::Recording{format:"gpui-pd-assist".into(),version:1,prompt:value["prompt"].as_str().map(str::to_owned),title:value["title"].as_str().unwrap_or("Performance").into(),initial_patch,initial_speech:Some(value["initial_speech"].as_bool().unwrap_or(crate::speech::state()["enabled"]==true)),initial_next_id:value["initial_next_id"].as_u64().unwrap_or(0) as u32,initial_path:serde_json::from_value(value["initial_path"].as_array().cloned().unwrap_or_default().into()).map_err(|e|e.to_string())?,timing:Default::default(),activity:vec![],media_edit:None,duration_ms,events};recording.validate()?;
             assist_command(id,endpoint,&serde_json::json!({"action":"load","recording":recording}).to_string(),cx)?;
             return assist_command(id,endpoint,"{\"action\":\"play\"}",cx)
         },
@@ -156,6 +165,7 @@ pub(crate) fn assist_tick(cx:&mut App){
         if !seen.insert(std::rc::Rc::as_ptr(&endpoint.assist) as usize){continue}
         if endpoint.assist.borrow().recording_since.is_some()||endpoint.assist.borrow().playing_since.is_some(){if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}}
         if endpoint.assist.borrow().recording_since.is_some(){
+            let waiting=endpoint.assist.borrow().model_waiting;endpoint.assist.borrow_mut().activity_state(serde_json::json!({"speaking":crate::speech::state()["speaking"],"model_waiting":waiting}));
             if let Ok(caption)=execute(&id,"assist-caption","",cx){let mut s=endpoint.assist.borrow_mut();if s.last_caption!=caption{s.capture("assist-caption",&caption);s.last_caption=caption;}}
         }
         if endpoint.assist.borrow().animating{continue}

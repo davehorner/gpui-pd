@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {installUserPointer} from '../web/user-pointer.js';
+const handlers=new Map(), calls=[];let recording=true,now=0;
+const host={innerWidth:100,innerHeight:100,performance:{now:()=>now},addEventListener:(t,f)=>handlers.set(t,f),removeEventListener:t=>handlers.delete(t)};
+const wasm={editor_command:(a,b)=>a==='assist'?JSON.stringify({recording}):calls.push(JSON.parse(b))};
+const remove=installUserPointer(wasm,host);
+const event={isTrusted:true,type:'pointerdown',clientX:20,clientY:40,buttons:1,pointerType:'touch'};
+handlers.get('pointerdown')({...event,isTrusted:false});assert.equal(calls.length,0);
+handlers.get('pointerdown')(event);assert.equal(calls[0].pressed,true);
+handlers.get('pointerup')({...event,type:'pointerup',buttons:0});assert.equal(calls.at(-1).visible,false);
+handlers.get('pointermove')({...event,type:'pointermove'});assert.equal(calls.length,2);
+now=50;handlers.get('pointermove')({...event,type:'pointermove',clientX:110});assert.equal(calls.at(-1).visible,false);
+recording=false;handlers.get('pointerdown')(event);assert.equal(calls.length,3);
+remove();assert.equal(handlers.size,0);console.log('User pointer capture tests passed');

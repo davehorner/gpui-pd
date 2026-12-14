@@ -17,7 +17,7 @@ for source in page.sources:
     url=urljoin('https://example.github.io/gpui-pd/',source)
     assert urlparse(url).path.startswith('/gpui-pd/')
     assert (root/parsed.path).is_file(),f'Missing entry script: {source}'
-for name in ['web/wasm/gpui_pd.js','web/wasm/gpui_pd_bg.wasm','web/engine/pd-engine.js','web/engine/pd-engine.wasm','web/editor-host.js','web/canvas-pan.js','web/help-library.js','web/mcp-bridge.js','web/screenshot.js','web/pd-worklet.js','web/live-engine.js','web/music-library.js','library/manifest.json','library/assets.bin','licenses/Pure-Data-BSD.txt','licenses/Ooura-FFT.txt']:
+for name in ['web/wasm/gpui_pd.js','web/wasm/gpui_pd_bg.wasm','web/engine/pd-engine.js','web/engine/pd-engine.wasm','web/editor-host.js','web/canvas-pan.js','web/help-library.js','web/mcp-bridge.js','web/screenshot.js','web/fullscreen.js','web/user-pointer.js','web/pd-worklet.js','web/live-engine.js','web/music-library.js','library/manifest.json','library/assets.bin','licenses/Pure-Data-BSD.txt','licenses/Ooura-FFT.txt']:
     assert (root/name).is_file(),f'Missing site asset: {name}'
 for name in ['web/wasm/gpui_pd_bg.wasm','web/engine/pd-engine.wasm']:
     assert (root/name).read_bytes()[:4]==b'\0asm',f'Invalid WASM: {name}'

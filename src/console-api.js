@@ -5,6 +5,7 @@
   globalThis.pd = Object.freeze({
     scheduleMessage: (delay,receiver,selector,values=[]) => command("schedule-message",JSON.stringify({delay,receiver,selector,values})),
     scheduleCommand: (delay,name,argument='') => command('schedule-command',JSON.stringify({delay,command:name,argument:typeof argument==='string'?argument:JSON.stringify(argument)})),
+    chrome:options=>JSON.parse(command('chrome',options===undefined?'':JSON.stringify(options))),
     sidebar: options => JSON.parse(command('sidebar',options===undefined?'':JSON.stringify(typeof options==='boolean'?{visible:options}:options))),
     status: () => JSON.parse(command('status')),
     sourceLine:line=>JSON.parse(command('source-line',line===undefined?'state':String(line))),
@@ -14,6 +15,7 @@
     fit:()=>JSON.parse(command('canvas-view','fit')), unfit:()=>JSON.parse(command('canvas-view','unfit')), canvasView:()=>JSON.parse(command('canvas-view','')),
     setStatus: (text,options={}) => JSON.parse(command('status',JSON.stringify({...options,text,progress:options.progress??null}))),
     dock: options => JSON.parse(command('dock',options===undefined?'':JSON.stringify(options))),
+    fullscreen: enabled => JSON.parse(command('fullscreen',enabled===undefined?'':JSON.stringify(enabled))),
     command, print, source: () => command('source'), snapshot: () => JSON.parse(command('snapshot')), current: () => JSON.parse(command('current')),
     load: source => command('load', source), start: () => command('start'), stop: () => command('stop'),
     enter: index => command('enter', String(index)), parent: () => command('parent'), navigate: id => command('navigate', String(id)),

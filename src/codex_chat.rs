@@ -126,6 +126,7 @@ impl Drop for Session {
 }
 impl Session {
     fn start(cancel: Arc<AtomicBool>) -> Result<Self, String> {
+        if std::env::var("GPUI_PD_DISABLE_MODEL").as_deref()==Ok("1"){return Err("Model disabled for offline assist playback".into());}
         let mut command =
             Command::new(std::env::var_os("GPUI_PD_CODEX").unwrap_or_else(|| "codex".into()));
         command.args(["app-server", "--stdio"]);

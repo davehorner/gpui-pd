@@ -57,8 +57,15 @@ impl Target {
             && p[1] <= self.bounds[1] + self.bounds[3]
     }
 }
+pub(crate) const BLUE:u32=0x2563eb;
 pub(crate) fn paint(window: &mut Window, x: f32, y: f32, pressed: bool) {
-    let color = if pressed { 0xe04c3b } else { 0x2563eb };
+    let color = if pressed { 0xe04c3b } else { BLUE };
+    paint_color(window,x,y,pressed,color);
+}
+pub(crate) fn paint_user(window:&mut Window,x:f32,y:f32,pressed:bool) {
+    paint_color(window,x,y,pressed,if pressed{0xa855f7}else{0x7e22ce});
+}
+fn paint_color(window:&mut Window,x:f32,y:f32,pressed:bool,color:u32) {
     let mut path = PathBuilder::stroke(px(2.));
     for (a, b) in [
         ((x, y), (x + 4., y + 18.)),

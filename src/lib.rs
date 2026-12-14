@@ -30,6 +30,7 @@ pub(crate) fn mcp_panel_available()->bool{
 
 mod assistant_view;
 mod assistant_scene;
+mod narration_comment;
 mod assistant_console;
 mod assistant_catalog;
 mod virtual_pointer;

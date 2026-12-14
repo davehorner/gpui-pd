@@ -138,7 +138,7 @@ def web(debug=False, skip_engine=False, help_none=False):
     shutil.copy2(ROOT / "index.html", dist / "index.html")
     os.utime(dist / "index.html", None)
     for name in ["main.js", "startup.js", "download-status.js", "editor-host.js", "canvas-pan.js", "help-library.js",
-                 "mcp-bridge.js", "screenshot.js", "help-audition.js", "pd-worklet.js", "music-library.js"]:
+                 "mcp-bridge.js", "fullscreen.js", "user-pointer.js", "screenshot.js", "help-audition.js", "pd-worklet.js", "music-library.js"]:
         shutil.copy2(ROOT / "web" / name, dist / "web" / name)
     shutil.copy2(ROOT / "crates/pd-runtime/web/live-engine.js", dist / "web/live-engine.js")
     for name in ["wasm", "engine"]:
@@ -224,13 +224,15 @@ def main():
             raise RuntimeError("No built site; run just web first")
         run(sys.executable, ROOT / "scripts/serve.py", "--port", args.port, "--bind", args.bind)
     elif args.command in {"test", "test-native"}:
+        if args.command == "test":
+            run(sys.executable, ROOT / "scripts/test-record-android.py")
         run("cargo", "test", "--locked", "-p", "pd-runtime", "--features", "native", "--lib", "--", "--test-threads=1")
         if args.command == "test":
             features = ",".join(dict.fromkeys([*args.features.split(","), "bundled-library", "help-none"]))
             run("cargo", "test", "--locked", "--no-default-features", "--features", features, "--lib", "--", "--test-threads=1")
     elif args.command == "test-web":
         run(node(), "--test", *[ROOT / "scripts" / name for name in ["test-startup.mjs", "test-download-status.mjs",
-            "test-editor-host.mjs", "test-mcp-bridge.mjs", "test-canvas-pan.mjs", "test-script-schedule.mjs", "test-screenshot.mjs"]])
+            "test-editor-host.mjs", "test-mcp-bridge.mjs", "test-canvas-pan.mjs", "test-script-schedule.mjs", "test-screenshot.mjs", "test-fullscreen.mjs"]])
         run(node(), ROOT / "scripts/test-engine.mjs")
     elif args.command == "audit":
         run(sys.executable, ROOT / "scripts/audit-licenses.py")

@@ -5,7 +5,9 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 test('embedded host leaves application ownership to its caller and stops hidden auditions',async()=>{
-    const events=[],pointerEvents=[],listeners=new Map(),savedFiles=new Map();let context,processor,gain;
+    const events=[],pointerEvents=[],listeners=new Map(),savedFiles=new Map(),windowListeners=new Map();let context,processor,gain;
+    globalThis.addEventListener=(type,fn)=>windowListeners.set(type,fn);
+    globalThis.removeEventListener=type=>windowListeners.delete(type);
     globalThis.localStorage={getItem:key=>savedFiles.get(key)??null,setItem:(key,value)=>savedFiles.set(key,value)};
     savedFiles.set(`gpui-pd-file-v1:/:${'f'.repeat(64)}:/pd/preset1.txt`,'amp-in 19;');
     const assets=process.env.PD_EDITOR_ASSETS_DIR?pathToFileURL(resolve(process.env.PD_EDITOR_ASSETS_DIR)+'/'):null;

@@ -29,6 +29,13 @@ Read actions: `examples`, `title`, `source`, `current`, `snapshot`, `selection`,
 Control actions: `example` (catalog ID), `start`, `stop`, `message`, `volume` (0..1), `mute` (`true`/`false`), `clear-console`.
 
 `sidebar`, `status`, and `dock` query or update the running workspace UI.
+`fullscreen` queries with an empty argument or sets the window with `true` or
+`false`. JavaScript exposes `await pd.fullscreen(true/false)` and
+`await pd.fullscreen()` to query. Android hosts register the shared
+`PdDeviceWindow` Java bridge to hide system bars without a browser gesture;
+the current chord-bank wrapper includes it. Browser fullscreen retains its
+permission/gesture requirements. Native desktop commands control the window.
+
 See [Source, sidebar animation, status bar and console behavior](workspace-ui.md)
 for JSON arguments and JavaScript equivalents. `javascript` also accepts
 `{"clear":true}` and returns its captured output.
@@ -248,7 +255,7 @@ The embedded assistant loads [checked-in instructions](../src/prompts/assistant.
 
 Enter sends in the MCP chat composer; Ctrl+Enter inserts a new line. **Show me around** immediately sends that request.
 
-**Show me around** tours the current patch, revealing offscreen regions and pointing out its interactive controls without activating them. It does not switch lessons. The [patch-tour skill](../src/skills/gpui-pd-patch-tour/SKILL.md) is compiled into the embedded assistant instructions and MCP initialization guidance, so new sessions receive this meaning automatically.
+**Show me around** tours the current patch, revealing offscreen regions and pointing out its interactive controls without activating them. It enters relevant subpatches, explores nested controls and processing flow with the virtual pointer, and returns to the starting canvas. It does not switch lessons. The [patch-tour skill](../src/skills/gpui-pd-patch-tour/SKILL.md) is compiled into the embedded assistant instructions and MCP initialization guidance, so new sessions receive this meaning automatically.
 
 Best fit: `canvas-view` with `fit` (or `best-fit`) chooses the largest scale containing the whole patch, filling one viewport axis with a 12px margin on each edge. It can enlarge small patches and responds to viewport resize while fitted. `unfit` restores the previous view. JavaScript exposes `pd.fit()`, `pd.unfit()` and `pd.canvasView()`. Tours preserve the current zoom and pan smoothly; they do not automatically fit or jump home.
 
@@ -276,3 +283,21 @@ The embedded assistant and desktop-backed phone assistant always animate connect
 
 
 Assistance timelines are controlled through `pd_command` action `assist`. See [assistance recording and replay](assists.md) for shared MCP/JavaScript controls and current limitations. Chat and tour controls now live in the Assistant dock; MCP shows connection diagnostics.
+
+### Activity-aware recording
+
+`just record-assist-android-no-wait filename.mp4 "prompt"` trims idle video and retimes the assist. See [building](building.md) for raw files and edit maps. Assist activity metadata records wall and replay times for pointer, narration and model-wait state. `user-pointer` accepts window coordinates `x`, `y`, `width`, `height`, `pressed`, `visible` and `kind`; an empty argument hides it and `state` queries it. It renders purple during recording and replay. Browser capture accepts trusted events only while recording.
+
+### Editor toolbar and status bar
+
+MCP action `chrome` accepts `{"toolbar_visible":false,"statusbar_visible":false}`; an empty argument queries visibility. JavaScript uses `pd.chrome({toolbar_visible:false,statusbar_visible:false})` or `pd.chrome()` to query. Set either field to `true` to show it again. Hiding the status bar also suppresses the automatic pointer/speech status row. Android assist recording recipes hide both and restore their prior states on success, interruption or failure.
+
+`pd.chrome({dock_visible:false})` (MCP `chrome` with the same JSON) suppresses the dock, including automatic console reveals. Set `dock_visible:true` to restore its display. Android assist recordings hide the dock and restore its open state and selected panel afterward.
+
+### Native narrated recording
+
+Read aloud defaults on and initializes a device voice lazily. Each spoken passage is added to the current working document as an editable Pd text comment without shifting existing object indices. The narration-comment action is captured by assists and replayed without a model; repeated identical text in the same canvas is not duplicated. Original patch/help files are only written on explicit Save.
+
+For the native embedded assistant use `assistant` with `{action:"ask",prompt:"..."}`, then inspect the `chat` state with an empty argument. `send` queues the external-client inbox and does not start the native model. `just record-assist-native filename.mp4 "prompt"` uses the native ask path and saves the full prompt and replay timeline.
+
+Narration comments now use plain spoken text without a label. Their editor color is the virtual-pointer blue (#2563eb), assigned by narration-comment events/object IDs. Native no-wait recording recipes preserve raw video and activity, write an edit map, and retime the assist; keyboard and scroll activity are included without storing typed text.

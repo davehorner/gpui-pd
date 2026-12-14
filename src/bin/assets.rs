@@ -12,6 +12,8 @@ fn main()->std::io::Result<()> {
     let files:&[(&str,&[u8])]=&[
         ("web/editor-host.js",include_bytes!("../../web/editor-host.js")),
         ("web/screenshot.js",include_bytes!("../../web/screenshot.js")),
+        ("web/fullscreen.js",include_bytes!("../../web/fullscreen.js")),
+        ("web/user-pointer.js",include_bytes!("../../web/user-pointer.js")),
         ("web/mcp-bridge.js",include_bytes!("../../web/mcp-bridge.js")),
         ("web/pd-worklet.js",include_bytes!("../../web/pd-worklet.js")),
         ("web/music-library.js",include_bytes!("../../web/music-library.js")),

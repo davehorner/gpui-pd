@@ -6,6 +6,8 @@ import {helpRouteUrl,parseHelpRoute,exampleLinkValue} from './startup.js';
 import {connectMcpBridge,connectMcpFromLocation} from './mcp-bridge.js';
 import {startupMessages} from './music-library.js';
 import {captureEditorScreenshot} from './screenshot.js';
+import {fullscreenCommand} from './fullscreen.js';
+import {installUserPointer} from './user-pointer.js';
 import {createCanvasTouchPan} from './canvas-pan.js';
 export class ScriptSchedule {
   constructor(setTimer=setTimeout,clearTimer=clearTimeout){this.setTimer=setTimer;this.clearTimer=clearTimer;this.generation=0;this.pending=new Set();}
@@ -14,6 +16,7 @@ export class ScriptSchedule {
 }
 const scriptSchedule=new ScriptSchedule();
 let wasm, context, node, pending, busy=false, engineLoaded=false, revision=0;
+let removeUserPointer;
 let queuedExample=null;
 function drainExample(){
   if(!busy&&queuedExample){const request=queuedExample;queuedExample=null;void openExample(request.id).then(request.resolve,request.reject);}
@@ -280,6 +283,7 @@ globalThis.pdHost={
 };
 export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=true}={}) {
   wasm=api;
+  removeUserPointer?.();removeUserPointer=installUserPointer(wasm);
   mcpAllowed=mcpEnabled;
   wasm.configure_mcp?.(mcpAllowed);
   mcpBridge?.disconnect();mcpBridge=mcpAllowed?connectMcpFromLocation(mcpCommand,globalThis.location,mcpStatus):null;
@@ -288,7 +292,7 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
   for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});
   extraLibraries=libraries.map(base=>new URL(base,document.baseURI));
   embeddedLibraries=embedded;helpLibrary=help;
-  const command=(name,arg='')=>wasm.editor_command(name,arg);
+  const command=(name,arg='')=>name==='fullscreen'?fullscreenCommand(arg):wasm.editor_command(name,arg);
   const canvasClipboard=()=>wasm.editor_canvas_focused()&&command('editing')==='true';
   for(const type of ['copy','cut','paste'])document.addEventListener(type,event=>{
     if(!canvasClipboard()||!event.clipboardData)return;
@@ -299,6 +303,8 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
     }catch(error){event.preventDefault();event.stopImmediatePropagation();log(`Clipboard: ${error.message??error}`);}
   },true);
   globalThis.pd=Object.freeze({command,
+    fullscreen:async enabled=>JSON.parse(await command('fullscreen',enabled===undefined?'':JSON.stringify(enabled))),
+    chrome:options=>JSON.parse(command('chrome',options===undefined?'':JSON.stringify(options))),
     sidebar:options=>JSON.parse(command('sidebar',options===undefined?'':JSON.stringify(typeof options==='boolean'?{visible:options}:options))),
     status:()=>JSON.parse(command('status')),
     sourceLine:line=>JSON.parse(command('source-line',line===undefined?'state':String(line))),
@@ -345,6 +351,7 @@ async function mcpCommand(action,argument=''){
   if(!wasm)throw new Error('Editor is still starting');
   switch(action){
     case 'screenshot':return captureEditorScreenshot(wasm,argument);
+    case 'fullscreen':return fullscreenCommand(argument);
     case 'examples':return JSON.stringify((await musicLibrary()).manifest.examples);
     case 'example':await openExample(argument);return 'accepted';
     case 'message':{const message=JSON.parse(argument);send(message.receiver,message.selector,message.values??[]);return 'accepted';}

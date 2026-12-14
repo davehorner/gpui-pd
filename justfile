@@ -79,6 +79,41 @@ android-release app:
 android-install app:
     {{python}} scripts/build.py android-install --app "{{app}}"
 
+# Record the phone screen and device audio; close with Ctrl+C or set seconds.
+record-android $record_filename $record_serial="" $record_seconds="0":
+    {{python}} scripts/record-android.py --recipe
+
+# Open chord-bank, connect its assistant, and record fullscreen: filename then prompt.
+record-assist-android $record_filename $record_prompt $record_serial="" $record_url="" $record_workspace="":
+    {{python}} scripts/record-android.py --recipe --assist
+
+# Trim idle/model-wait video using recorded activity; preserve raw MP4 and timeline.
+record-assist-android-no-wait $record_filename $record_prompt $record_serial="" $record_url="" $record_workspace="":
+    {{python}} scripts/record-android.py --recipe --assist --no-wait
+
+# Record native window video and speaker output; Ctrl+C stops, or set seconds.
+record-native $record_filename $record_seconds="0":
+    {{python}} scripts/record-native.py --recipe
+
+# Record a native assistant tour: filename then prompt, with an offline assist file.
+record-assist-native $record_filename $record_prompt:
+    {{python}} scripts/record-native.py --recipe --assist
+
+# Native recordings with idle gaps removed; raw video and activity are preserved.
+record-native-no-wait $record_filename $record_seconds="0":
+    {{python}} scripts/record-native.py --recipe --no-wait
+
+record-assist-native-no-wait $record_filename $record_prompt:
+    {{python}} scripts/record-native.py --recipe --assist --no-wait
+
+# Replay a saved assist on Android with the model backend disabled.
+play-assist-android $assist_filename $assist_serial="":
+    {{python}} scripts/play-assist-android.py --recipe
+
+# Replay the same saved assist in a native desktop window without a model.
+play-assist-native $assist_filename:
+    {{python}} scripts/play-assist-native.py --recipe
+
 # Native iOS packaging requires a Mac with Xcode and a consumer app checkout.
 ios-simulator app:
     {{python}} scripts/build.py ios-simulator --app "{{app}}"

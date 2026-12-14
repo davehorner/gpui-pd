@@ -74,6 +74,7 @@ enum Action {
     /// Read queued user requests and captured patch context. Use JSON {action:"reply",id,reply} to answer after performing the requested editor operations.
     Assistant,
     AgentPointer,
+    UserPointer,
     AgentReference,
     AgentWire,
     WireGeometry,
@@ -81,12 +82,14 @@ enum Action {
     New,
     Speech,
     Narrate,
+    NarrationComment,
     AssistantStop,
     Screenshot,
     /// Browse the mounted catalog without downloading patches. JSON action summary/tree/list/search/details/open/next/previous/show; scope all/lessons/help/tests, query, folder, id, offset, limit (1..100).
     Catalog,
     Javascript,
     Chrome,
+    Fullscreen,
     Sidebar,
     Status,
     Dock,
@@ -132,11 +135,13 @@ impl Action {
         // Serialize through the same kebab-case representation used in the schema.
         match self {
             Self::AssistantStop=>"assistant-stop".into(),
+            Self::NarrationComment=>"narration-comment".into(),
             Self::AgentReference=>"agent-reference".into(),
             Self::AgentWire=>"agent-wire".into(),
             Self::WireGeometry=>"wire-geometry".into(),
             Self::EditObject=>"edit-object".into(),
             Self::AgentPointer=>"agent-pointer".into(),
+            Self::UserPointer=>"user-pointer".into(),
             Self::SourceLine=>"source-line".into(),
             Self::SourceUpdate=>"source-update".into(),
             Self::CanvasView=>"canvas-view".into(),

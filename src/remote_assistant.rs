@@ -8,6 +8,10 @@ pub(crate) fn start(hub:crate::mcp_remote::Hub,id:String,generation:uuid::Uuid){
     std::thread::spawn(move||{
         let workspace=format!("remote/{id}");
         crate::mcp::request_scope(workspace.clone(),Some(generation));
+        if std::env::var("GPUI_PD_DISABLE_MODEL").as_deref()==Ok("1"){
+            let _=command(json!({"action":"host-status","reply":"Offline assist playback - model disabled"}));
+            return;
+        }
         let chat=Chat::for_workspace(workspace,Some(generation));
         // Never replay work queued before this connection was established.
         if let Ok(text)=command(json!({"action":"poll"})) {

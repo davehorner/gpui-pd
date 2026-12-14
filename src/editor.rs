@@ -90,6 +90,7 @@ pub struct Editor {
     pointer: (f32, f32),
     agent_pointer:Option<(f32,f32,bool)>,
     agent_scene:crate::assistant_scene::Scene,
+    narration_comments:BTreeSet<u32>,
     agent_source_links:Rc<std::cell::RefCell<BTreeMap<usize,[f32;4]>>>,
     agent_wire:Option<Wire>,
     agent_reveal:Option<(f32,f32,web_time::Instant)>,
@@ -97,6 +98,7 @@ pub struct Editor {
     pending_wire: Option<(usize, usize)>,
     drag: Option<Drag>,
     edit_mode: bool,
+    pub(crate) toolbar_visible: bool,
     pub(crate) dirty: bool,
     pending_structure: bool,
     next_id: u32,
@@ -256,11 +258,12 @@ impl Editor {
             find_input: cx.new(|cx| InputState::new(window, cx).placeholder("Find object text")),
             show_find: false,
             last_find: None,
-            pointer: (300., 130.),agent_pointer:None,agent_reveal:None,agent_scene:Default::default(),agent_source_links:Default::default(),agent_wire:None,
+            pointer: (300., 130.),agent_pointer:None,agent_reveal:None,agent_scene:Default::default(),narration_comments:Default::default(),agent_source_links:Default::default(),agent_wire:None,
             selected_wire: None,
             pending_wire: None,
             drag: None,
             edit_mode: false,
+            toolbar_visible: true,
             dirty: false,
             pending_structure: false,
             next_id,
@@ -639,6 +642,22 @@ impl Editor {
                 if let Some(index)=index{let node=self.current().nodes.get(index).ok_or("Missing object")?;let(width,height)=self.current().dimensions(index);return Ok(serde_json::json!({"point":[node.x+width/2.,node.y+height/2.],"objects":[index]}).to_string());}
                 return Ok("null".into());
             },
+            "narration-comment"=>{
+                let offset=self.canvas_scroll.offset();let size=self.canvas_scroll.bounds().size;
+                let viewport=[-f32::from(offset.x)/self.zoom,-f32::from(offset.y)/self.zoom,f32::from(size.width)/self.zoom,f32::from(size.height)/self.zoom];
+                // Build canonical text separately to recognize older prefixed comments too.
+                let candidate=crate::narration_comment::comment(&Patch::empty("narration"),argument,viewport)?;
+                let Some((node,_))=candidate else{return Ok("empty".into())};
+                let existing=self.current().nodes.iter().position(|n|n.kind=="text"&&(n.text==node.text||n.text==format!("Narration: {}",node.text)));
+                let index=if let Some(index)=existing{
+                    if self.current().nodes[index].text!=node.text{self.checkpoint();self.current_mut().nodes[index].text=node.text;self.sync_live();}index
+                }else{
+                    let(node,columns)=crate::narration_comment::comment(self.current(),argument,viewport)?.ok_or("Missing narration comment")?;
+                    self.checkpoint();let index=self.current().nodes.len();self.current_mut().nodes.push(node);self.current_mut().trailing.insert(index,vec![format!("#X f {columns}")]);self.sync_live();index
+                };
+                self.narration_comments.insert(self.current().ids[index]);
+                let ids=self.agent_scene.objects.iter().map(|o|o.id).collect::<Vec<_>>();if !ids.is_empty(){let _=self.reference(&serde_json::json!({"ids":ids}).to_string());}cx.notify();return Ok(index.to_string());
+            },
             "agent-reference"=>{let result=self.reference(argument);cx.notify();return result;},
             "wire-geometry"=>return self.wire_geometry(argument).map(|v|v.to_string()),
             "agent-wire"=>{
@@ -876,7 +895,7 @@ impl Editor {
             "load" | "assist-restore" => {
                 let restore:Option<serde_json::Value>=if command=="assist-restore"{Some(serde_json::from_str(argument).map_err(|e|e.to_string())?)}else{None};
                 let p = if let Some(state)=&restore {serde_json::from_value(state["patch"].clone()).map_err(|e|e.to_string())?} else {Patch::parse(argument)?};
-                self.agent_pointer=None;self.agent_reveal=None;self.agent_scene=Default::default();self.agent_wire=None;self.agent_source_links.borrow_mut().clear();
+                self.agent_pointer=None;self.agent_reveal=None;self.agent_scene=Default::default();self.narration_comments.clear();self.agent_wire=None;self.agent_source_links.borrow_mut().clear();
                 self.fit_restore=None;
                 // Each newly opened document starts at its own top-left, rather
                 // than inheriting the previous patch's scroll and origin.
@@ -1964,6 +1983,7 @@ impl Render for Editor {
         let gop_controls=self.gop_controls();
         let bounds = self.bounds.clone();
         let selected = self.selection.clone();
+        let narration_comments=self.narration_comments.clone();
         let paint_selected = selected.clone();
         let marquee = match &self.drag {
             Some(Drag::Marquee { start, current, .. }) => Some((*start, *current)),
@@ -2018,7 +2038,7 @@ impl Render for Editor {
         let error_bounds=self.error_overlay_bounds.clone();let error_close=self.error_close_bounds.clone();
         if error_messages.is_empty(){error_bounds.set(None);error_close.set(None);}
         div().relative().v_flex().size_full().min_w_0().min_h_0().overflow_hidden()
-        .child(div().id("canvas-toolbar").h_flex().overflow_x_scroll().flex_shrink_0().items_center().gap_2().p_2().border_b_1().border_color(cx.theme().border)
+        .when(self.toolbar_visible,|view|view.child(div().id("canvas-toolbar").h_flex().overflow_x_scroll().flex_shrink_0().items_center().gap_2().p_2().border_b_1().border_color(cx.theme().border)
             .child(Button::new("parent").label("Parent").small().disabled(self.path.is_empty()&&self.runtime_frames.is_empty()).on_click(cx.listener(|e,_,_,cx|{e.parent_view();cx.notify();})))
             .child(Button::new("edit-mode").label(if edit{"Edit mode"}else{"Run mode"}).small().on_click(cx.listener(|e,_,_,cx|{e.edit_mode=!e.edit_mode;e.pending_wire=None;e.drag=None;cx.notify();})))
             .child(div().on_key_down(cx.listener(|e,ev:&KeyDownEvent,w,cx|{if ev.keystroke.key=="enter"{e.commit_text(cx);e.focus.focus(w,cx);cx.stop_propagation();}else if ev.keystroke.key=="escape"{e.focus.focus(w,cx);cx.stop_propagation();}})).child(Input::new(&self.object_input).w(px(230.))))
@@ -2031,7 +2051,7 @@ impl Render for Editor {
                     e.focus.focus(window,cx);
                 }))
             }))
-            .child(div().text_xs().child(format!("{} selected | {:.0}%",self.selection.len(),zoom*100.))))
+            .child(div().text_xs().child(format!("{} selected | {:.0}%",self.selection.len(),zoom*100.)))))
         .when(!source_lines.is_empty(),|d|d.child(div().id("agent-source-lines").flex_shrink_0().min_w_0().h(px((24.+source_lines.len() as f32*16.).min(144.))).overflow_scroll().px_2().py_1().bg(rgb(0xfff8cc)).font_family("JetBrains Mono").text_size(px(11.)).line_height(relative(1.4)).text_color(rgb(0x463c00))
             .child(format!("Pd source - {}",agent_scene.file))
             .children(source_lines.iter().enumerate().map(|(index,line)|{
@@ -2095,11 +2115,11 @@ impl Render for Editor {
                 for object in &highlight_objects{let[x,y,w,h]=object.bounds;window.paint_quad(fill(Bounds::new(origin+point(px(x-3.),px(y-3.)),size(px((w+6.)*zoom),px((h+6.)*zoom))),rgba(0xffdf0048)));}
                 if let Some(from)=preview{if let Some((x,y,_))=agent_pointer{line(window,origin,from,(x,y),2.,0xe5a000);}}
             }).absolute().size_full())
-            .child(canvas(|_,_,_|{},move|bounds,_,window,_|{if let Some((x,y,pressed))=agent_pointer{let origin=CanvasSpace{origin:bounds.origin,zoom};let color=if pressed{0xe04c3b}else{0x2563eb};for(a,b)in [((x,y),(x+4.,y+18.)),((x+4.,y+18.),(x+8.,y+12.)),((x+8.,y+12.),(x+16.,y+12.)),((x+16.,y+12.),(x,y))]{line(window,origin,a,b,2.,color);}if pressed{for(a,b)in [((x-5.,y-5.),(x+6.,y-5.)),((x-5.,y-5.),(x-5.,y+6.))]{line(window,origin,a,b,2.,color);}}}}).absolute().size_full())
+            .child(canvas(|_,_,_|{},move|bounds,_,window,_|{if let Some((x,y,pressed))=agent_pointer{let origin=CanvasSpace{origin:bounds.origin,zoom};let color=if pressed{0xe04c3b}else{crate::virtual_pointer::BLUE};for(a,b)in [((x,y),(x+4.,y+18.)),((x+4.,y+18.),(x+8.,y+12.)),((x+8.,y+12.),(x+16.,y+12.)),((x+16.,y+12.),(x,y))]{line(window,origin,a,b,2.,color);}if pressed{for(a,b)in [((x-5.,y-5.),(x+6.,y-5.)),((x-5.,y-5.),(x-5.,y+6.))]{line(window,origin,a,b,2.,color);}}}}).absolute().size_full())
             .children(p.nodes.iter().enumerate().filter(|(_,n)|n.kind!="declare").flat_map(|(i,n)|{
                 if picture_indices.contains(&i)||n.kind=="scalar"{return Vec::<AnyElement>::new();}
                 let mut labels:Vec<AnyElement>=vec![];if let Some(view)=label_gops.get(&p.ids[i]).filter(|view|view.graph){if !view.hide_text&&n.text.split_whitespace().next()!=Some("graph"){labels.push(div().absolute().whitespace_nowrap().left(px(n.x*zoom)).top(px((n.y-16.)*zoom)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(0)).child(n.text.clone()).into_any_element());}return labels;}let value=self.value(i);let widget=n.widget();
-                if n.kind=="text"||matches!(n.kind.as_str(),"obj"|"msg")&&widget.is_none(){for (line,text) in p.comment_lines(i).into_iter().enumerate(){labels.push(div().absolute().whitespace_nowrap().left(px((n.x+if n.kind=="text"{2.}else{4.})*zoom)).top(px((n.y+if n.kind=="text"{0.}else{2.}+line as f32*15.)*zoom)).line_height(relative(1.)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(if selected.contains(&i){0x0000ff}else{0})).child(text).into_any_element());}return labels;}
+                if n.kind=="text"||matches!(n.kind.as_str(),"obj"|"msg")&&widget.is_none(){for (line,text) in p.comment_lines(i).into_iter().enumerate(){labels.push(div().absolute().whitespace_nowrap().left(px((n.x+if n.kind=="text"{2.}else{4.})*zoom)).top(px((n.y+if n.kind=="text"{0.}else{2.}+line as f32*15.)*zoom)).line_height(relative(1.)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(if narration_comments.contains(&p.ids[i]){crate::virtual_pointer::BLUE}else if selected.contains(&i){0x0000ff}else{0})).child(text).into_any_element());}return labels;}
                 let content=if let Some(w)=&widget{if matches!(w.name.as_str(),"nbx"|"numbox~"){format!("{value}")}else{String::new()}}else if p.children.get(&i).and_then(Patch::graph_size).is_some(){p.children[&i].nodes.iter().find(|n|n.kind=="array").map(|n|n.text.split_whitespace().next().unwrap_or("").to_owned()).unwrap_or_default()}else if n.kind=="array"{n.text.split_whitespace().next().unwrap_or("").into()}else if n.kind=="floatatom"{format!("{value}")}else if n.kind=="symbolatom"{"symbol".into()}else{n.text.clone()};
                 if !content.is_empty(){let graph=n.kind=="array"||p.children.get(&i).and_then(Patch::graph_size).is_some();labels.push(div().absolute().whitespace_nowrap().left(px((n.x+4.)*zoom)).top(px((n.y+if graph{-20.}else{2.})*zoom)).font_family("JetBrains Mono").text_size(px(widget.as_ref().map(|w|w.font_size).unwrap_or(12.)*zoom)).w(px((n.width()-4.).max(1.)*zoom)).overflow_hidden().text_color(rgb(if selected.contains(&i){0x0000ff}else{0})).child(content).into_any_element());}
                 if let Some(w)=&widget{if w.name=="vu" && w.draw_scale {

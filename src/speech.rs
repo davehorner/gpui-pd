@@ -17,7 +17,6 @@ impl Playback {
         self.id=id;self.active=id.is_some_and(|id|!self.completed.contains(&id));
     }
 }
-#[derive(Default)]
 struct Speech {
     enabled: bool,
     engine: Option<Tts>,
@@ -25,6 +24,9 @@ struct Speech {
     text: String,
     error: Option<String>,
     generation: u64,
+}
+impl Default for Speech {
+    fn default()->Self{Self{enabled:true,engine:None,playback:Default::default(),text:String::new(),error:None,generation:0}}
 }
 thread_local! { static SPEECH: RefCell<Speech> = RefCell::new(Speech::default()); }
 impl Speech {
@@ -92,8 +94,10 @@ pub(crate) fn command(argument: &str) -> Result<String,String> {
 mod tests {
     use super::*;
     #[test]
+    fn voice_defaults_on_without_initializing_a_device(){let s=Speech::default();assert!(s.enabled);assert!(s.engine.is_none());}
+    #[test]
     fn disabled_speech_does_not_start_an_engine_and_stop_invalidates_waiters() {
-        let mut s=Speech::default();let before=s.generation;s.stop();
+        let mut s=Speech{enabled:false,..Default::default()};let before=s.generation;s.stop();
         assert!(!s.enabled && s.engine.is_none());assert!(s.generation>before);
         assert_eq!(s.state()["speaking"],false);
     }

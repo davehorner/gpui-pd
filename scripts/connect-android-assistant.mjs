@@ -1,9 +1,9 @@
 // USB-only connector for an application-owned debug WebView. Credentials stay
 // in the process environment and the running page, never in an app asset or URL.
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify,parseArgs} from 'node:util';
-const {values}=parseArgs({options:{serial:{type:'string'},package:{type:'string'},'info-file':{type:'string'},id:{type:'string'},watch:{type:'boolean',default:false}}});
+const {values}=parseArgs({options:{serial:{type:'string'},package:{type:'string'},'info-file':{type:'string'},id:{type:'string'},'state-file':{type:'string'},watch:{type:'boolean',default:false}}});
 for(const key of ['serial','package','info-file'])if(!values[key])throw Error(`Missing --${key}`);
 const token=process.env.GPUI_PD_MCP_BRIDGE_TOKEN;
 if(!token||token.length<32)throw Error('Set GPUI_PD_MCP_BRIDGE_TOKEN to the desktop relay token');
@@ -26,6 +26,7 @@ try{
    if(pid!==nextPid||!socket||socket.readyState!==1){
     await close();pid=nextPid;connected=false;
     phase='attaching phone debugger';forward=await adb('forward','tcp:0',`localabstract:webview_devtools_remote_${pid}`);
+    if(values['state-file'])await writeFile(values['state-file'],JSON.stringify({serial:values.serial,forward,pid}));
     const pages=await(await fetch(`http://127.0.0.1:${forward}/json/list`)).json();
     const page=pages.find(p=>p.type==='page'&&p.url.startsWith('http://127.0.0.1:'));if(!page)throw Error('Local editor page not ready');
     socket=new WebSocket(page.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});

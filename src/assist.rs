@@ -17,10 +17,20 @@ pub(crate) struct Timing {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct Activity {
+    pub wall_ms: u64,
+    pub at_ms: u64,
+    pub kind: String,
+    pub data: serde_json::Value,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Recording {
     pub format: String,
     pub version: u32,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
     pub initial_patch: serde_json::Value,
     #[serde(default)]
     pub initial_next_id: u32,
@@ -32,6 +42,10 @@ pub(crate) struct Recording {
     pub timing: Timing,
     pub duration_ms: u64,
     pub events: Vec<Event>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub activity: Vec<Activity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_edit: Option<serde_json::Value>,
 }
 #[derive(Default)]
 pub(crate) struct Session {
@@ -49,6 +63,8 @@ pub(crate) struct Session {
     pub generation: u64,
     pub last_caption: String,
     pub error: Option<String>,
+    pub user_active_until: Option<Instant>,
+    pub last_activity_state: Option<serde_json::Value>,
 }
 pub(crate) fn allowed(action: &str) -> bool {
     matches!(
@@ -56,9 +72,11 @@ pub(crate) fn allowed(action: &str) -> bool {
         "source-line" | "assist-caption"
             | "speech"
             | "agent-pointer"
+            | "user-pointer"
             | "agent-reference"
             | "agent-wire"
             | "narrate"
+            | "narration-comment"
             | "canvas-pan"
             | "canvas-view"
             | "canvas-gesture"
@@ -97,6 +115,7 @@ impl Recording {
         })
     }
     pub fn validate(&self) -> Result<(), String> {
+        if self.prompt.as_ref().is_some_and(|s|s.len()>1_048_576){return Err("Assist prompt exceeds 1 MiB".into());}
         if self.format != "gpui-pd-assist" || self.version != 1 {
             return Err("Unsupported assist format/version".into());
         }
@@ -113,6 +132,13 @@ impl Recording {
                 .ok_or("Invalid initial subpatch path")?;
         }
         let mut last = 0;
+        let mut wall = 0;
+        if self.activity.len() > 100_000 { return Err("Too many activity samples".into()); }
+        for sample in &self.activity {
+            if sample.wall_ms < wall || sample.wall_ms > 86_400_000 || sample.at_ms > self.duration_ms
+                || sample.data.to_string().len() > 1_048_576 { return Err("Invalid activity sample".into()); }
+            wall = sample.wall_ms;
+        }
         for e in &self.events {
             if !allowed(&e.action)
                 || e.at_ms < last
@@ -154,6 +180,9 @@ impl Session {
                 .model_wait_since
                 .map(|start| now.saturating_duration_since(start))
                 .unwrap_or_default()
+            + if self.model_waiting && self.model_wait_since.is_none() {
+                self.user_active_until.map(|until|now.saturating_duration_since(until)).unwrap_or_default()
+            } else { std::time::Duration::ZERO }
     }
     pub fn model_wait(&mut self, waiting: bool) {
         self.model_wait_at(waiting, Instant::now());
@@ -162,15 +191,39 @@ impl Session {
         if self.model_waiting == waiting {
             return;
         }
+        let total = self.wait_at(now);
         self.model_waiting = waiting;
         if self.recording_since.is_none() {
             return;
         }
         if waiting {
-            self.model_wait_since = Some(now)
-        } else if let Some(start) = self.model_wait_since.take() {
-            self.model_wait_total += now.saturating_duration_since(start);
+            self.model_wait_since = if self.user_active_until.is_some_and(|until|until>now){None}else{Some(now)};
+        } else {
+            self.model_wait_total = total;
+            self.model_wait_since = None;
         }
+        self.activity_at("model-wait",serde_json::json!({"waiting":waiting}),now);
+    }
+    fn activity_at(&mut self, kind:&str, data:serde_json::Value, now:Instant) {
+        let Some(start)=self.recording_since else{return};
+        let at_ms=self.elapsed_at(now);
+        if let Some(r)=&mut self.recording {
+            if r.activity.len()<100_000 {r.activity.push(Activity{wall_ms:now.saturating_duration_since(start).as_millis() as u64,at_ms,kind:kind.into(),data});}
+        }
+    }
+    pub fn activity_state(&mut self, data:serde_json::Value) {
+        if self.last_activity_state.as_ref()!=Some(&data) {
+            self.activity_at("state",data.clone(),Instant::now());self.last_activity_state=Some(data);
+        }
+    }
+    pub fn input_activity(&mut self,kind:&str) {self.user_activity();self.activity_at("input",serde_json::json!({"kind":kind}),Instant::now());}
+    pub fn user_activity(&mut self) {
+        if self.recording_since.is_none(){return;}
+        self.user_activity_at(Instant::now());
+    }
+    fn user_activity_at(&mut self, now:Instant) {
+        if self.model_waiting {self.model_wait_total=self.wait_at(now);self.model_wait_since=None;}
+        self.user_active_until=Some(now+std::time::Duration::from_millis(300));
     }
     pub fn refresh_recording(&mut self) {
         self.refresh_recording_at(Instant::now());
@@ -224,6 +277,8 @@ impl Session {
             return;
         }
         let at_ms = self.elapsed();
+        let index=self.recording.as_ref().map(|r|r.events.len()).unwrap_or(0);
+        self.activity_at("event",serde_json::json!({"index":index,"action":action,"argument":argument}),Instant::now());
         if let Some(r) = &mut self.recording {
             if r.events.len() >= 100_000 || at_ms > 86_400_000 || argument.len() > 1_048_576 {
                 self.recording_since = None;
@@ -289,6 +344,7 @@ mod tests {
             format: "gpui-pd-assist".into(),
             version: 1,
             title: "Test".into(),
+            prompt: None,
             initial_next_id: 1,
             initial_speech: Some(false),
             initial_path: vec![],
@@ -297,6 +353,8 @@ mod tests {
             )
             .unwrap(),
             timing: Default::default(),
+            activity: vec![],
+            media_edit: None,
             duration_ms: 20,
             events: vec![Event {
                 at_ms: 0,
@@ -331,6 +389,19 @@ mod tests {
         assert_eq!(r.timing.wall_duration_ms, 40000);
         assert_eq!(r.timing.model_wait_ms, 30000);
         assert_eq!(r.timing.removed_model_wait_ms, 30000);
+    }
+    #[test]
+    fn human_movement_preserves_time_even_while_model_thinks() {
+        let start=Instant::now();let mut s=clock_session(start);
+        s.model_wait_at(true,seconds(start,1));
+        s.user_activity_at(seconds(start,5));
+        assert_eq!(s.elapsed_at(seconds(start,5)),1000);
+        assert_eq!(s.elapsed_at(seconds(start,6)),1300);
+        s.user_activity_at(seconds(start,7));
+        assert_eq!(s.elapsed_at(seconds(start,8)),1600);
+        s.model_wait_at(false,seconds(start,9));
+        assert_eq!(s.elapsed_at(seconds(start,10)),2600);
+        assert_eq!(s.recording.as_ref().unwrap().activity[0].wall_ms,1000);
     }
     #[test]
     fn real_time_option_preserves_wait_and_reports_it() {
@@ -417,6 +488,14 @@ mod tests {
         assert!(r.speech_enabled());
         r.initial_speech = Some(false);
         assert!(!r.speech_enabled());
+    }
+    #[test]
+    fn full_prompt_survives_export_and_old_files_remain_valid() {
+        let mut r=recording();r.prompt=Some("A full prompt beyond the short title: explain triggers and subpatches.".into());
+        let json=serde_json::to_string(&r).unwrap();let loaded:Recording=serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.prompt,r.prompt);assert!(loaded.validate().is_ok());
+        let mut old=serde_json::to_value(r).unwrap();old.as_object_mut().unwrap().remove("prompt");
+        assert!(serde_json::from_value::<Recording>(old).unwrap().prompt.is_none());
     }
     #[test]
     fn rejects_code_execution() {

@@ -18,7 +18,7 @@ Its filtered playlist records WAV audio, console messages and scoped test result
 updating searchable metadata as each audition finishes. See the
 [Help catalog and capture guide](docs/help-library.md).
 
-## Assistant and offline tours (0.1.4)
+## Assistant and offline tours (0.1.5)
 
 The editor now has separate Assistant and MCP docks, contextual tours with a
 virtual pointer, yellow object highlights, source-line links, device read aloud,
@@ -29,8 +29,8 @@ a separately available signed-in Codex host.
 
 Record and replay assistance timelines without a model connection. Offline replay
 includes pointer movement, narration, highlights and patch operations; model wait
-time is omitted by default. MP4 export, captured PCM audio and bundled companion
-assets are not implemented. See [assistance timelines](docs/assists.md),
+time is omitted by default. Android and Windows recording commands export MP4
+with device audio and narration; companion assets are not bundled in timelines. See [assistance timelines](docs/assists.md),
 [workspace controls](docs/workspace-ui.md), and [MCP setup](docs/mcp.md).
 
 Source is editable live, the sidebar is resizable and scriptable, console output
@@ -38,6 +38,14 @@ tails automatically, and Pd errors can appear over the document.
 
 Build from this checkout using the [justfile](justfile); see
 [portable build commands](docs/building.md).
+Replay a saved assist on a USB-connected phone with
+`just play-assist-android file.assist.json`; playback disables the model backend
+and uses the saved narration, highlights and virtual-pointer timeline.
+Use `just play-assist-native file.assist.json` to replay the same file on desktop
+with the model disabled.
+On Windows, `just record-native file.mp4` records the editor window and speaker
+output; `just record-assist-native file.mp4 "Show me around"` also creates a
+replayable assist timeline. See the build guide for recording options.
 
 ## Shell and tutorial integration
 
