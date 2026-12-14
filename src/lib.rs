@@ -272,7 +272,11 @@ pub fn editor_canvas_focused() -> bool {
 pub fn run_native() {
     #[cfg(all(feature="mcp",not(target_family="wasm")))]
     mcp::start_from_env().expect("Start MCP server");
-    gpui_kit::application().with_assets(AppAssets).run(launch);
+    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+        #[cfg(target_os = "macos")]
+        cx.set_quit_mode(gpui_kit::gpui::QuitMode::LastWindowClosed);
+        launch(cx);
+    });
 }
 
 #[cfg(target_family="wasm")]
