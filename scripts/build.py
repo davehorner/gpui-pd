@@ -40,7 +40,22 @@ def node():
     raise RuntimeError("Node is needed for tests, not for hosting; install Node or run just setup")
 
 
+def prepare_upstream_examples():
+    source = ROOT / "upstream/pure-data"
+    revision = (ROOT / "engine/pure-data-revision.txt").read_text(encoding="utf-8").strip()
+    if not (source / ".git").exists():
+        if source.exists():
+            raise RuntimeError(f"Not a Pure Data checkout: {source}")
+        source.parent.mkdir(parents=True, exist_ok=True)
+        run("git", "clone", "--filter=blob:none", "https://github.com/pure-data/pure-data.git", source)
+        run("git", "-C", source, "checkout", "--detach", revision)
+    actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+    if actual != revision:
+        raise RuntimeError(f"Pure Data examples must use pinned revision {revision}; review {source}")
+
+
 def setup():
+    prepare_upstream_examples()
     sdk = ROOT / ".tools/emsdk"
     if not sdk.exists():
         run("git", "clone", "--depth", "1", "https://github.com/emscripten-core/emsdk.git", sdk)
