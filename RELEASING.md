@@ -1,28 +1,33 @@
-# gpui-pd 0.1.6 release
+# gpui-pd 0.1.7 release
 
-Publish gpui-pd 0.1.6. pd-runtime and pd-engine-sys remain at 0.1.4.
+Publish gpui-pd 0.1.7. pd-runtime and pd-engine-sys remain at 0.1.4.
 
 ## Scope
 
-Adds borderless fullwindow mode with optional minimize, maximize and close
-controls, including icon dragging and three-second hold menus. MCP and JavaScript
-control the document header, fullwindow mode and window controls. Window and Help
-menus show visibility state, toggle their panels, and sort entries alphabetically.
-Explicitly opening an empty Pd console now works. Native startup opens one included
-audio example without starting timed Catalog playback.
+Adds configured offline assist assets and playback controls independent of MCP;
+transient blue thinking/narration comments; and bounded Android timeline export.
+Supports negative Pd canvas coordinates consistently in drawing, scrolling,
+pointer placement and hit testing. Keeps original patch coordinates intact.
 
-Uses published gpui-pre 0.3.16 without a local dependency patch. Its known
-accessibility prepaint retry bug can panic in debug timed Catalog playback and
-leave stale accessibility data in release builds. The fix is merged upstream in
-https://github.com/zed-industries/gpui/pull/423 but is not yet in gpui-pre.
+Adds fullscreen controls and window-mode menus on native/WASM, a Dock/Minimize
+menu, complete Close menus and reliable browser fullscreen gestures. JavaScript
+output uses a three-line fading overlay, suppressible for the document session;
+JavaScript output no longer opens the dock automatically. Includes the unmodified
+Inter Bold font with its SIL OFL license for visible state labels.
 
-## Validation
+The accepted gpui-pre 0.3.16 accessibility prepaint retry issue remains until a
+published snapshot includes https://github.com/zed-industries/gpui/pull/423.
+No local GPUI dependency patch is shipped.
 
-Run library tests, native shell and WASM checks, source/license audit and
-cargo publish --dry-run before upload. Windows icon dragging was tested on all
-three controls. Three-second drag-then-hold behavior has unit coverage; the native
-automation cannot physically hold that gesture. No macOS/Linux/iOS testing claimed.
+## Validation and distribution
 
-Exclude private assist recordings, credentials, DICOM and tutorial/help corpora.
-Publish only gpui-pd, tag the source v0.1.6 and update consumers to pin 0.1.6.
-Consumer web runtimes must be refreshed from this source for WASM UI changes.
+Run library tests, native shell/WASM checks, JS and recording-script tests,
+license audit, exact package inventory and cargo publish --dry-run.
+Negative-coordinate interaction was checked on Windows, Android and WASM.
+Configured offline playback controls were checked with MCP disabled on all three.
+No macOS/Linux/iOS interactive testing is claimed.
+
+Exclude private recordings, credentials, DICOM, tutorial and downloaded help
+corpora from gpui-pd. The explicitly selected chord-bank tour belongs only in
+chord-bank/patch and is intentionally embedded in that app. Tag gpui-pd v0.1.7
+and refresh consumers from this exact source revision before pushing them.

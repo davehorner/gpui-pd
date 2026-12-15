@@ -77,6 +77,7 @@ pub(crate) fn allowed(action: &str) -> bool {
             | "agent-wire"
             | "narrate"
             | "narration-comment"
+            | "thinking-comment"
             | "canvas-pan"
             | "canvas-view"
             | "canvas-gesture"

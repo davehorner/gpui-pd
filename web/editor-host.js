@@ -6,7 +6,7 @@ import {helpRouteUrl,parseHelpRoute,exampleLinkValue} from './startup.js';
 import {connectMcpBridge,connectMcpFromLocation} from './mcp-bridge.js';
 import {startupMessages} from './music-library.js';
 import {captureEditorScreenshot} from './screenshot.js';
-import {fullscreenCommand} from './fullscreen.js';
+import {fullscreenCommand,installWindowFullscreen} from './fullscreen.js';
 import {installUserPointer} from './user-pointer.js';
 import {createCanvasTouchPan} from './canvas-pan.js';
 export class ScriptSchedule {
@@ -16,7 +16,8 @@ export class ScriptSchedule {
 }
 const scriptSchedule=new ScriptSchedule();
 let wasm, context, node, pending, busy=false, engineLoaded=false, revision=0;
-let removeUserPointer;
+let removeUserPointer,removeWindowFullscreen;
+const windowModeTargets=new Map();
 let queuedExample=null;
 function drainExample(){
   if(!busy&&queuedExample){const request=queuedExample;queuedExample=null;void openExample(request.id).then(request.resolve,request.reject);}
@@ -228,6 +229,7 @@ for(const [eventName,phase]of [['pointerdown',0],['pointermove',1],['pointerup',
 globalThis.pdHost={
   levels:readEditorLevels,mute:setEditorMute,volume:setEditorVolume,
   dispatch(command,argument){
+    if(command==='window-mode-target'){const target=JSON.parse(argument);windowModeTargets.set(target.id,target);return;}
     if(command==='help-catalog-view'){updateHelpRoute(argument==='true');return;}
     if(command==='help-playlist-route'){
       helpPlaylistRoute={...JSON.parse(argument),catalog:true,play:true};
@@ -259,6 +261,17 @@ globalThis.pdHost={
     if(command==='view-refresh'){post({type:'view',id:Number(argument),refresh:true});return;}
     if(command==='view'){post({type:'view',id:Number(argument)});return;}
     if(command==='message'){const m=JSON.parse(argument);try{send(m.receiver,m.selector,m.values);}catch(e){log(e.message);}return;}
+    if(command==='assist-asset'){
+      const request=JSON.parse(argument);
+      void musicLibrary().then(({files})=>{
+        const file=files.find(f=>f.path==='/pd/app/'+request.file);
+        if(!file)throw Error('Bundled assist asset is unavailable');
+        const recording=JSON.parse(new TextDecoder().decode(file.bytes));
+        wasm.editor_command('assist',JSON.stringify({action:'load',recording}));
+        if(request.play)wasm.editor_command('assist',JSON.stringify({action:'play'}));
+      }).catch(error=>wasm.editor_command('status',JSON.stringify({text:'Assist: '+(error.message??error)})));
+      return;
+    }
     if(command==='assist-save'){
       queueMicrotask(()=>{const url=URL.createObjectURL(new Blob([argument],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='tour.assist.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});return;
     }
@@ -281,8 +294,27 @@ globalThis.pdHost={
     }catch(e){log(`Audio error: ${e.message??e}`);}finally{busy=false;drainExample();}})();
   }
 };
+function windowFullscreenCommand(argument=''){
+ return fullscreenCommand(argument,globalThis,{
+  get:()=>JSON.parse(wasm.editor_command('chrome','')).fullscreen_controls,
+  set:value=>wasm.editor_command('chrome',JSON.stringify({fullscreen_controls:value}))
+ });
+}
 export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=true}={}) {
   wasm=api;
+  removeWindowFullscreen?.();
+  const removeModes=[0,1,2,3].map(id=>installWindowFullscreen(document,()=>{
+    const target=windowModeTargets.get(id);if(!target)return null;
+    try{if(JSON.parse(wasm.editor_command('fullwindow','')).control_menu!=='fullwindow-maximize')return null;}catch{return null;}
+    const canvas=document.querySelector('canvas');if(!canvas)return null;const bounds=canvas.getBoundingClientRect(),[vw,vh]=target.viewport,[x,y,w,h]=target.rect;
+    return [bounds.left+x*bounds.width/vw,bounds.top+y*bounds.height/vh,w*bounds.width/vw,h*bounds.height/vh];
+  },()=>{
+    const target=windowModeTargets.get(id);
+    if(target.fullscreen)void windowFullscreenCommand(JSON.stringify({enabled:true,fullscreen_controls:target.controls})).catch(error=>log(`Fullscreen: ${error.message??error}`));
+    else void windowFullscreenCommand('false').then(()=>wasm.editor_command('chrome',JSON.stringify({fullwindow:true,fullwindow_controls:target.controls}))).catch(error=>log(`Fullwindow: ${error.message??error}`));
+  }));
+  removeWindowFullscreen=()=>removeModes.forEach(remove=>remove());
+
   removeUserPointer?.();removeUserPointer=installUserPointer(wasm);
   mcpAllowed=mcpEnabled;
   wasm.configure_mcp?.(mcpAllowed);
@@ -292,7 +324,7 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
   for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});
   extraLibraries=libraries.map(base=>new URL(base,document.baseURI));
   embeddedLibraries=embedded;helpLibrary=help;
-  const command=(name,arg='')=>name==='fullscreen'?fullscreenCommand(arg):wasm.editor_command(name,arg);
+  const command=(name,arg='')=>name==='fullscreen'?windowFullscreenCommand(arg):wasm.editor_command(name,arg);
   const canvasClipboard=()=>wasm.editor_canvas_focused()&&command('editing')==='true';
   for(const type of ['copy','cut','paste'])document.addEventListener(type,event=>{
     if(!canvasClipboard()||!event.clipboardData)return;
@@ -304,6 +336,7 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
   },true);
   globalThis.pd=Object.freeze({command,
     fullwindow:options=>JSON.parse(command('fullwindow',options===undefined?'':JSON.stringify(options))),
+    fullscreen_controls:async (enabled=true)=>JSON.parse(await command("fullscreen",JSON.stringify({enabled,fullscreen_controls:true}))),
     fullscreen:async enabled=>JSON.parse(await command('fullscreen',enabled===undefined?'':JSON.stringify(enabled))),
     chrome:options=>JSON.parse(command('chrome',options===undefined?'':JSON.stringify(options))),
     sidebar:options=>JSON.parse(command('sidebar',options===undefined?'':JSON.stringify(typeof options==='boolean'?{visible:options}:options))),
@@ -352,7 +385,8 @@ async function mcpCommand(action,argument=''){
   if(!wasm)throw new Error('Editor is still starting');
   switch(action){
     case 'screenshot':return captureEditorScreenshot(wasm,argument);
-    case 'fullscreen':return fullscreenCommand(argument);
+    case 'fullscreen':return windowFullscreenCommand(argument);
+    case 'fullscreen_controls':return windowFullscreenCommand(argument===''?'':JSON.stringify({enabled:JSON.parse(argument),fullscreen_controls:true}));
     case 'examples':return JSON.stringify((await musicLibrary()).manifest.examples);
     case 'example':await openExample(argument);return 'accepted';
     case 'message':{const message=JSON.parse(argument);send(message.receiver,message.selector,message.values??[]);return 'accepted';}

@@ -160,18 +160,31 @@ visibility. Window resizing remains available.
 pd.fullwindow({enabled: true, fullwindow_controls: true});
 pd.chrome({fullwindow: true, fullwindow_controls: false});
 pd.fullwindow(false); // Restore the title bar.
+
+pd.fullscreen(true); // Immersive fullscreen, no window controls.
+pd.fullscreen_controls(true); // Immersive fullscreen with min/max/close.
+pd.fullscreen(false); // Exit immersive mode.
+// Equivalent explicit options:
+pd.fullscreen({enabled: true, fullscreen_controls: true});
 ```
 
 When enabled, `fullwindow_controls` places minimize, maximize/restore and close
 buttons at the top right, with a small drag area to their left, without adding
-a title/menu strip. The buttons are available in native desktop hosts. Browser
-and Android hosts already render into their application viewport; they cannot
-remove browser chrome or offer desktop OS window buttons. Use fullscreen for
-browser/Android immersive mode. Exit fullscreen before changing full-window mode.
+a title/menu strip. Native desktop buttons control the OS window. WASM renders
+these controls inside the app viewport too. Maximize opens a mode menu: Fullwindow,
+Fullwindow /w controls, Fullscreen, and Fullscreen /w controls. The current mode
+is checked. Minimize opens Dock (bold when visible, click to show/hide) and, on native only, Minimize, and Close opens the full application menu
+with Quit. Three-second holds toggle the respective menus too. Browser Quit stops playback and closes the editor, leaving the tab
+under browser control. Browser controls cannot move or minimize the browser
+window. Android uses its application viewport and immersive fullscreen.
+Exit fullscreen before changing fullwindow mode.
 
 MCP uses action `fullwindow` with the same JSON (or a boolean); an empty argument
 queries enabled state, control availability, fullscreen and maximized state.
-Action `chrome` also accepts `fullwindow` and `fullwindow_controls`.
+Action `chrome` also accepts `fullwindow`, `fullwindow_controls` and
+`fullscreen_controls`. MCP action `fullscreen_controls` accepts a boolean to enter
+or exit controlled fullscreen; an empty argument queries state. Plain
+`fullscreen: true` resets fullscreen controls to hidden.
 
 Native shell apps that draw a title bar should use `PdTitleBar(id, title)` from
 `gpui-component` instead of `TitleBar`. Render it after mounting the library.
@@ -181,7 +194,28 @@ The shell module supports `command(id, 'fullwindow', JSON.stringify(options))`.
 Standalone app manifests may set `fullwindow`, `fullwindow_controls` and
 `document_header_visible` as booleans. The shell applies these before the
 workspace is shown. Dragging any floating window control moves the window;
-a normal click keeps its minimize, maximize/restore or close action.
+a normal click minimizes or opens the Maximize mode selector; Close toggles the full application
+menu, with Quit available inside it.
 
 
-Hold a fullwindow minimize, maximize, or close control still for three seconds to toggle its menu. Movement restarts the three-second hold timer, including during dragging; releasing after a hold does not activate the window button. Minimize offers Zoom Out (reduce patch zoom and hide the dock), Maximize exposes the existing application menus horizontally, and Close offers Quit. Click outside to dismiss.
+Hold a fullwindow minimize, maximize, or close control still for three seconds to toggle its menu. Movement restarts the three-second hold timer, including during dragging; releasing after a hold does not activate the window button. Minimize offers a Dock show/hide toggle (bold while visible), plus Minimize on native only, Maximize offers Fullwindow, Fullwindow /w controls, Fullscreen, and Fullscreen /w controls, and Close shows the full application menu and Quit. Click outside to dismiss.
+
+
+JavaScript output also appears over the Pd document in a semi-transparent grey
+overlay, limited to its latest three physical lines. Two seconds without new
+output starts a 0.4-second fade. New output refreshes it; clearing output or
+changing the document clears it. Full output remains in the JavaScript console.
+
+JavaScript output does not automatically open or select the dock. The fading
+overlay shows new output; open the JavaScript console manually for its history.
+Chord-bank starts with the dock closed, including after its onload script prints.
+
+Dismiss hides the JavaScript output overlay immediately without clearing the
+console history. It stays dismissed for the current Pd document session, including
+future output and console clears. Opening a new Pd document restores the overlay.
+
+Canvas navigation starts each subpatch or abstraction at `reset`: 100% zoom and the full document top-left extent, including negative object coordinates. Returning to a parent also resets its view. This applies to pointer, JavaScript and MCP navigation. `canvas_view` accepts `reset`, `home` (current zoom, trim leading margins), `fit`/`best-fit`, `unfit` (restore pre-fit view), and `toggle-fit`.
+
+Signed Pd canvas coordinates are preserved in source. Rendering, labels, controls, cables, scrolling and hit testing share a translated document origin; `canvas-view` reports `document_origin` (screen position of Pd coordinate zero) and `document_min` alongside the viewport origin. Positive-only patches retain their original origin.
+
+Tours use one transient annotation in the virtual pointer blue. Thinking... follows the current region while waiting on the model; spoken text replaces it during narration and disappears at speech completion. Neither annotation changes the patch, object indices, undo history or saved source. Their state transitions are retained in assist replay. Stop and document changes clear the annotation.

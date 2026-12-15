@@ -131,3 +131,27 @@ mod tests {
         assert!(n.x > 200.);
     }
 }
+
+/// One reusable tour annotation, never a saved or indexed Pd object.
+#[derive(Default)]
+pub(crate) struct Transient{pub thinking:bool,pub narration:String}
+impl Transient{
+    pub fn text(&self,speaking:bool)->Option<&str>{
+        if speaking&&!self.narration.is_empty(){Some(&self.narration)}
+        else if self.thinking{Some("Thinking...")}
+        else{None}
+    }
+}
+#[cfg(test)]
+mod transient_tests{
+    use super::*;
+    #[test]
+    fn only_displays_narration_while_speaking_and_thinking_while_waiting(){
+        let mut c=Transient::default();assert_eq!(c.text(false),None);
+        c.thinking=true;assert_eq!(c.text(false),Some("Thinking..."));
+        c.thinking=false;c.narration="This is the trigger.".into();
+        assert_eq!(c.text(true),Some("This is the trigger."));assert_eq!(c.text(false),None);
+        c.thinking=true;assert_eq!(c.text(true),Some("This is the trigger."));assert_eq!(c.text(false),Some("Thinking..."));
+        c.narration.clear();c.thinking=false;assert_eq!(c.text(false),None);
+    }
+}

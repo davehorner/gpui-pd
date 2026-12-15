@@ -83,6 +83,8 @@ enum Action {
     Speech,
     Narrate,
     NarrationComment,
+    ThinkingComment,
+    TourComment,
     AssistantStop,
     Screenshot,
     /// Browse the mounted catalog without downloading patches. JSON action summary/tree/list/search/details/open/next/previous/show; scope all/lessons/help/tests, query, folder, id, offset, limit (1..100).
@@ -90,6 +92,8 @@ enum Action {
     Javascript,
     Chrome,
     Fullscreen,
+    #[serde(rename="fullscreen_controls")]
+    FullscreenControls,
     Fullwindow,
     Sidebar,
     Status,
@@ -136,6 +140,9 @@ impl Action {
         // Serialize through the same kebab-case representation used in the schema.
         match self {
             Self::AssistantStop=>"assistant-stop".into(),
+            Self::FullscreenControls=>"fullscreen_controls".into(),
+            Self::TourComment=>"tour-comment".into(),
+            Self::ThinkingComment=>"thinking-comment".into(),
             Self::NarrationComment=>"narration-comment".into(),
             Self::AgentReference=>"agent-reference".into(),
             Self::AgentWire=>"agent-wire".into(),
@@ -358,7 +365,7 @@ mod tests {
         let command: Command =
             serde_json::from_str(r#"{"workspace":"help","action":"clear-console"}"#).unwrap();
         assert_eq!(command.action.name(), "clear-console");
-        for (action,name) in [("canvas-view","canvas-view"),("chrome","chrome"),("fullwindow","fullwindow"),("sidebar","sidebar"),("status","status"),("dock","dock")]{let command:Command=serde_json::from_value(serde_json::json!({"workspace":"editor","action":action})).unwrap();assert_eq!(command.action.name(),name);}
+        for (action,name) in [("fullscreen_controls","fullscreen_controls"),("thinking-comment","thinking-comment"),("tour-comment","tour-comment"),("canvas-view","canvas-view"),("chrome","chrome"),("fullwindow","fullwindow"),("sidebar","sidebar"),("status","status"),("dock","dock")]{let command:Command=serde_json::from_value(serde_json::json!({"workspace":"editor","action":action})).unwrap();assert_eq!(command.action.name(),name);}
     }
 }
 

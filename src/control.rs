@@ -53,7 +53,7 @@ pub(crate) fn execute(
         "new"=>{if let Some(workspace)=endpoint.workspace.upgrade(){workspace.update(cx,|w,cx|w.leave_help(cx));}editor.update(cx,|e,cx|e.command("new","",cx))},
         "speech"=>{let result=crate::speech::command(argument);if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}result},
         "narrate"=>crate::speech::command(&serde_json::json!({"action":"speak","text":argument}).to_string()),
-        "assistant-stop"=>{endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.stop_assistant(cx));Ok("stopped".into())},
+        "assistant-stop"=>{execute(id,"thinking-comment","false",cx)?;execute(id,"narration-comment","",cx)?;endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.stop_assistant(cx));Ok("stopped".into())},
         "user-pointer"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.user_pointer_command(argument,cx)),
         "agent-pointer"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.agent_pointer_command(argument,cx)),
         "catalog"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.catalog_command(argument,cx)),
@@ -71,9 +71,16 @@ pub(crate) fn execute(
         "assistant"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.assistant_command(argument,cx)),
         "mcp-connection"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.mcp_connection(argument,cx)),
         "javascript"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.javascript_command(argument,cx)),
-        "fullscreen"=>{
-            let enabled=if argument.is_empty(){None}else{let value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;Some(value.as_bool().or_else(||value.get("enabled").and_then(|v|v.as_bool())).ok_or("fullscreen expects true, false, or {enabled:boolean}")?)};
-            endpoint.window.update(cx,|_,window,_|{if enabled.is_some_and(|v|v!=window.is_fullscreen()){window.toggle_fullscreen();}serde_json::json!({"enabled":window.is_fullscreen(),"backend":"native"}).to_string()}).map_err(|e|e.to_string())
+        "fullscreen"|"fullscreen_controls"=>{
+            let value:serde_json::Value=if argument.is_empty(){serde_json::Value::Null}else{serde_json::from_str(argument).map_err(|e|e.to_string())?};
+            let enabled=if argument.is_empty(){None}else{Some(value.as_bool().or_else(||value.get("enabled").and_then(|v|v.as_bool())).ok_or("fullscreen expects a boolean or {enabled:boolean,fullscreen_controls?:boolean}")?)};
+            let controls=value.get("fullscreen_controls").map(|v|v.as_bool().ok_or("fullscreen_controls must be boolean")).transpose()?;
+            let workspace=endpoint.workspace.upgrade().ok_or("Workspace has closed")?;
+            endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|{
+                if enabled.is_some(){w.window_mode.fullscreen_controls=controls.unwrap_or(action=="fullscreen_controls");w.window_mode.control_menu=None;}
+                if enabled.is_some_and(|v|v!=window.is_fullscreen()){window.toggle_fullscreen();}cx.notify();
+                serde_json::json!({"enabled":window.is_fullscreen(),"fullscreen_controls":w.window_mode.fullscreen_controls,"backend":"native"}).to_string()
+            })).map_err(|e|e.to_string())
         },
         "fullwindow"|"chrome"=>{
             let workspace=endpoint.workspace.upgrade().ok_or("Workspace has closed")?;
@@ -103,8 +110,23 @@ fn assist_command(id:&str,endpoint:&Endpoint,argument:&str,cx:&mut App)->Result<
     let value:serde_json::Value=if argument.is_empty(){serde_json::json!({})}else{serde_json::from_str(argument).map_err(|e|e.to_string())?};
     let action=value["action"].as_str().unwrap_or("status");
     match action {
+        "configure"=>{let assets=crate::assist_assets::parse(&value["assists"])?;endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|{w.assist_assets=assets;cx.notify();});},
+        "asset"=>{
+            let asset_id=value["id"].as_str().ok_or("Assist id is required")?;
+            let asset=endpoint.workspace.upgrade().ok_or("Workspace closed")?.read(cx).assist_assets.iter().find(|a|a.id==asset_id).cloned().ok_or("Unknown configured assist")?;
+            let play=value["play"].as_bool().unwrap_or(false);
+            #[cfg(not(target_family="wasm"))]
+            {
+                let bytes=endpoint.editor.upgrade().ok_or("Editor closed")?.read(cx).host_bridge.assist_asset_bytes(&asset.file).ok_or("Bundled assist asset is unavailable")?;
+                let recording:serde_json::Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
+                assist_command(id,endpoint,&serde_json::json!({"action":"load","recording":recording}).to_string(),cx)?;
+                if play{return assist_command(id,endpoint,"{\"action\":\"play\"}",cx)}
+            }
+            #[cfg(target_family="wasm")]
+            endpoint.editor.upgrade().ok_or("Editor closed")?.read(cx).host_bridge.dispatch("assist-asset",&serde_json::json!({"file":asset.file,"play":play}).to_string())?;
+        },
         "status"=>{},
-        "model-wait"=>endpoint.assist.borrow_mut().model_wait(value["waiting"].as_bool().ok_or("waiting must be true or false")?),
+        "model-wait"=>{let waiting=value["waiting"].as_bool().ok_or("waiting must be true or false")?;endpoint.assist.borrow_mut().model_wait(waiting);execute(id,"thinking-comment",&waiting.to_string(),cx)?;},
         "save"|"open"=>{
             let data=if action=="save" {assist_command(id,endpoint,"{\"action\":\"export\"}",cx)?}else{String::new()};
             #[cfg(target_family="wasm")]
@@ -166,6 +188,9 @@ pub(crate) fn assist_tick(cx:&mut App){
     let mut seen=std::collections::BTreeSet::new();
     for (id,endpoint) in endpoints {
         if !seen.insert(std::rc::Rc::as_ptr(&endpoint.assist) as usize){continue}
+        if crate::speech::state()["speaking"]!=true{
+            if endpoint.editor.upgrade().is_some_and(|e|!e.read(cx).tour_narration_empty()) {let _=execute(&id,"narration-comment","",cx);}
+        }
         if endpoint.assist.borrow().recording_since.is_some()||endpoint.assist.borrow().playing_since.is_some(){if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}}
         if endpoint.assist.borrow().recording_since.is_some(){
             let waiting=endpoint.assist.borrow().model_waiting;endpoint.assist.borrow_mut().activity_state(serde_json::json!({"speaking":crate::speech::state()["speaking"],"model_waiting":waiting}));

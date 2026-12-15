@@ -65,7 +65,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Full-help native editor regression failed' }
       - name: Test the real Pd WASM engine and embedded editor host
         run: |
-          node --test scripts/test-startup.mjs scripts/test-download-status.mjs
+          node --test scripts/test-startup.mjs scripts/test-download-status.mjs scripts/test-fullscreen.mjs
           if ($LASTEXITCODE) { throw 'Workspace readiness regression failed' }
           node scripts/test-help-library.mjs
           if ($LASTEXITCODE) { throw 'Runtime help loader regression failed' }

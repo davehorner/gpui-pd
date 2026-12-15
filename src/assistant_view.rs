@@ -76,3 +76,52 @@ mod fit_tests {
         assert_eq!(best_fit([0.,0.],[100.,100.]),None);
     }
 }
+
+/// Translate signed Pd coordinates into the nonnegative scroll surface.
+/// Keep a small margin around objects above/left of the document origin.
+pub(crate) fn canvas_shift(points: impl IntoIterator<Item=[f32;2]>)->[f32;2]{
+    let min=points.into_iter().fold([0_f32;2],|a,p|[a[0].min(p[0]),a[1].min(p[1])]);
+    min.map(|v|if v<0.{8.-v}else{0.})
+}
+#[cfg(test)]
+mod signed_canvas_tests{
+    use super::*;
+    #[test]
+    fn signed_document_round_trips_at_zoom_and_scroll(){
+        let shift=canvas_shift([[-80.,-254.],[300.,600.]]);
+        assert_eq!(shift,[88.,262.]);
+        for zoom in [0.5,1.,2.]{for scroll in [[0.,0.],[-50.,-100.]]{
+            let p=[-60.,-225.];
+            let screen=std::array::from_fn::<_,2,_>(|i|(p[i]+shift[i])*zoom+scroll[i]);
+            let local=std::array::from_fn::<_,2,_>(|i|(screen[i]-shift[i]*zoom-scroll[i])/zoom);
+            assert_eq!(local,p);
+        }}
+        assert_eq!(canvas_shift([[20.,30.]]),[0.,0.]);
+        assert_eq!(canvas_shift([]),[0.,0.]);
+    }
+    #[test]
+    fn negative_targets_can_be_revealed_from_bottom(){
+        let shift=canvas_shift([[0.,-254.]]);
+        let p=[30.,-225.+shift[1]];
+        let offset=reveal(p,1.,[400.,300.],[0.,-500.]);
+        assert!(visible(p,1.,[400.,300.],offset));
+    }
+}
+
+#[cfg(test)]
+mod signed_hit_tests{
+    use super::*;
+    #[test]
+    fn negative_controls_hit_at_rendered_position_after_zoom_and_pan(){
+        let patch=crate::model::Patch::parse("#N canvas 0 0 400 300 12;#X obj -120 -80 tgl 20 0 empty empty empty 0 -10 0 12 -262144 -1 -1 0 1;#X obj 300 600 osc~ 440;").unwrap();
+        let shift=canvas_shift(patch.nodes.iter().map(|n|[n.x,n.y]));
+        for zoom in [0.5,1.,2.]{for scroll in [[0.,0.],[-4.,-3.]]{
+            let doc=[-110.,-70.];
+            let origin=[35.+shift[0]*zoom+scroll[0],90.+shift[1]*zoom+scroll[1]];
+            let screen=[origin[0]+doc[0]*zoom,origin[1]+doc[1]*zoom];
+            let local=[(screen[0]-origin[0])/zoom,(screen[1]-origin[1])/zoom];
+            assert_eq!(patch.hit_test(local[0],local[1],true),Some(0));
+            assert!(patch.hit_test(local[0]+30.,local[1],true).is_none());
+        }}
+    }
+}

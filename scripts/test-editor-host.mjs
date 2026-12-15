@@ -13,7 +13,8 @@ test('embedded host leaves application ownership to its caller and stops hidden 
     const assets=process.env.PD_EDITOR_ASSETS_DIR?pathToFileURL(resolve(process.env.PD_EDITOR_ASSETS_DIR)+'/'):null;
     globalThis.location={href:'https://example.test/?pd&example=1.poly.synth.pd&keep=1#pairing-fragment'};
     globalThis.history={state:{},replaceState(_state,_title,url){location.href=url.href;}};
-    globalThis.document={addEventListener(type,fn){const previous=listeners.get(type);listeners.set(type,event=>{previous?.(event);fn(event);});}};
+    const documentHandlers=new Map();
+    globalThis.document={addEventListener(type,fn){let callbacks=documentHandlers.get(type);if(!callbacks){callbacks=new Set();documentHandlers.set(type,callbacks);}callbacks.add(fn);listeners.set(type,event=>{for(const callback of callbacks)callback(event);});},removeEventListener(type,fn){documentHandlers.get(type)?.delete(fn);}};
     globalThis.AudioContext=class{
         constructor(){context=this;this.state='suspended';this.destination={};this.audioWorklet={addModule:async()=>{}};}
         async resume(){this.state='running';}async suspend(){this.state='suspended';}async close(){this.state='closed';}
@@ -77,7 +78,7 @@ test('embedded host leaves application ownership to its caller and stops hidden 
     const resume=context.resume.bind(context);context.resume=async()=>{};
     pdHost.dispatch('start','{}');await new Promise(resolve=>setTimeout(resolve,10));
     assert.equal(context.state,'suspended');
-    context.resume=resume;listeners.get('pointerdown')();await until(()=>context.state==='running');
+    context.resume=resume;listeners.get('pointerdown')({button:0,pointerId:1,clientX:0,clientY:0,timeStamp:0});await until(()=>context.state==='running');
     host.setEditorActive(false);await until(()=>context.state==='suspended');
     host.setEditorActive(true);
     await globalThis.pd.openExample('1.poly.synth.pd');await until(()=>context.state==='running');

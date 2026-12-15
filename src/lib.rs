@@ -1,4 +1,5 @@
 #![cfg(feature="ui")]
+mod assist_assets;
 extern crate gpui_kit as gpui;
 mod editor;
 mod help_search;
@@ -18,6 +19,7 @@ mod workspace;
 mod menu_bar;
 pub use menu_bar::PdMenuBar;
 mod document_chrome;
+mod output_overlay;
 mod window_mode;
 mod workspace_ui;
 mod mcp_panel;
@@ -71,6 +73,8 @@ pub use workspace::PdMenuAction;
 pub trait EditorHost {
     /// Companion image bytes, resolved by the host within the opened library.
     fn asset_bytes(&self,_name:&str)->Option<Vec<u8>>{None}
+    /// Offline tour data resolved relative to the mounted application library.
+    fn assist_asset_bytes(&self,name:&str)->Option<Vec<u8>>{self.asset_bytes(name)}
     fn dispatch(&self, command: &str, argument: &str) -> Result<(), String>;
     fn poll(&self)->Vec<(String,String)>{vec![]}
     fn native_files(&self)->bool{false}
@@ -200,6 +204,7 @@ fn register_fonts(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
             Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Bold.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf").as_slice()),
         ])
@@ -280,7 +285,7 @@ pub fn editor_command(command: &str, argument: &str) -> Result<String, JsValue> 
     APPLICATION.with(|app| {
         if let Some(app) = app.borrow().as_ref() {
             app.update(|cx| {
-                if crate::assist::allowed(command)||matches!(command,"assist"|"new"|"speech"|"narrate"|"assistant-stop"|"agent-pointer"|"catalog"|"capture-view"|"assistant"|"help"|"help-metadata"|"chrome"|"javascript"|"sidebar"|"status"|"dock"){result=control::execute("editor",command,argument,cx);return;}
+                if crate::assist::allowed(command)||matches!(command,"assist"|"new"|"speech"|"narrate"|"assistant-stop"|"agent-pointer"|"catalog"|"capture-view"|"assistant"|"help"|"help-metadata"|"chrome"|"fullwindow"|"fullscreen"|"fullscreen_controls"|"javascript"|"sidebar"|"status"|"dock"){result=control::execute("editor",command,argument,cx);return;}
                 EDITOR.with(|e| {
                     if let Some(editor) = e.borrow().as_ref() {
                         result = editor.update(cx, |e, cx| e.command(command, argument, cx));

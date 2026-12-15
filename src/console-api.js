@@ -16,6 +16,7 @@
     setStatus: (text,options={}) => JSON.parse(command('status',JSON.stringify({...options,text,progress:options.progress??null}))),
     dock: options => JSON.parse(command('dock',options===undefined?'':JSON.stringify(options))),
     fullwindow: options => JSON.parse(command('fullwindow',options===undefined?'':JSON.stringify(options))),
+    fullscreen_controls: (enabled=true) => JSON.parse(command("fullscreen",JSON.stringify({enabled,fullscreen_controls:true}))),
     fullscreen: enabled => JSON.parse(command('fullscreen',enabled===undefined?'':JSON.stringify(enabled))),
     command, print, source: () => command('source'), snapshot: () => JSON.parse(command('snapshot')), current: () => JSON.parse(command('current')),
     load: source => command('load', source), start: () => command('start'), stop: () => command('stop'),

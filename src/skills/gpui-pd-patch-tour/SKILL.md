@@ -36,3 +36,5 @@ Pass `objects: [current canvas node indices]` on narrate calls when referring to
 ## Recorded assists
 
 A recorded tour must preserve device narration, yellow references and source lines, pointer motion, and the assistant transcript. Test those together during replay; do not substitute a silent object-creation test. Use assist record before the tour and export afterward. Report media export separately from timeline replay.
+
+Tour narration is a reusable transient blue comment: it appears only while the device speaks and clears afterward. Model waiting displays a blue Thinking... comment near the current visible pointer region, clearing when model work resumes. These annotations are not saved Pd objects and must not be counted in object inventories or narrated recursively. The host handles their lifecycle; do not add or delete patch comments for them.

@@ -127,11 +127,13 @@ impl ComponentMaterializer for PdMaterializer {
             workspace.update(cx,|workspace,cx|workspace.configure_shell_chrome(
                 options["menu_visible"].as_bool().unwrap_or(true),
                 options["sidebar_visible"].as_bool().unwrap_or(true),cx));
-            let chrome=serde_json::json!({"fullwindow":options["fullwindow"].as_bool().unwrap_or(false),"fullwindow_controls":options["fullwindow_controls"].as_bool().unwrap_or(true),"document_header_visible":options["document_header_visible"].as_bool().unwrap_or(true)});
+            let chrome=serde_json::json!({"fullwindow":options["fullwindow"].as_bool().unwrap_or(false),"fullwindow_controls":options["fullwindow_controls"].as_bool().unwrap_or(true),"fullscreen_controls":options["fullscreen_controls"].as_bool().unwrap_or(false),"document_header_visible":options["document_header_visible"].as_bool().unwrap_or(true)});
             workspace.update(cx,|workspace,cx|workspace.chrome_command(&chrome.to_string(),window,cx)).map_err(gpui_shell::anyhow::Error::msg)?;
             if let Some(view)=options["canvas_view"].as_str(){workspace.update(cx,|workspace,cx|workspace.configure_canvas_view(view,cx)).map_err(gpui_shell::anyhow::Error::msg)?;}
             if let Some(source)=options["onload_source"].as_str(){workspace.update(cx,|w,cx|w.set_onload_source(source.to_owned(),cx));}
             crate::control::alias(&id);
+            if options["assists"].is_array(){crate::control::execute(&id,"assist",&serde_json::json!({"action":"configure","assists":options["assists"]}).to_string(),cx).map_err(gpui_shell::anyhow::Error::msg)?;}
+
             if options["help_startup"]=="random"{let workspace=workspace.downgrade();cx.defer(move|cx|{let _=workspace.update(cx,|workspace,cx|workspace.help_command("{\"action\":\"random\"}",cx));});}
             let pending = SESSIONS.with(|sessions| {
                 let mut sessions = sessions.borrow_mut();
@@ -205,7 +207,7 @@ pub fn register(registry: &mut gpui_shell::ComponentRegistry) -> Result<(), Stri
         .function("command",|args|{
             let id=args.string(0)?;let name=args.string(1)?;let argument=args.string(2)?;
             let workspace=SESSIONS.with(|sessions|sessions.borrow().get(id).and_then(|s|s.workspace.clone())).ok_or_else(||HostError::new("Editor is not mounted yet"))?;
-            gpui_shell::with_current_app(|cx|if crate::assist::allowed(name)||matches!(name,"assist"|"sidebar"|"status"|"chrome"|"dock"|"fullwindow"|"fullscreen"){crate::control::execute(&id,name,argument,cx)}else{workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})}).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
+            gpui_shell::with_current_app(|cx|if crate::assist::allowed(name)||matches!(name,"assist"|"sidebar"|"status"|"chrome"|"dock"|"fullwindow"|"fullscreen"|"fullscreen_controls"){crate::control::execute(&id,name,argument,cx)}else{workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})}).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
         })).map_err(|e|e.to_string())
 }
 

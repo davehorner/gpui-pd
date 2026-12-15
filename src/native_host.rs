@@ -102,6 +102,12 @@ impl EditorHost for NativeHost{
         if std::fs::metadata(&path).ok()?.len()>8*1024*1024{return None;}
         std::fs::read(path).ok()
     }
+    fn assist_asset_bytes(&self,name:&str)->Option<Vec<u8>>{
+        let root=self.storage.join("pd/app").canonicalize().ok()?;
+        let path=root.join(name).canonicalize().ok()?;
+        if !path.starts_with(&root)||std::fs::metadata(&path).ok()?.len()>64*1024*1024{return None;}
+        std::fs::read(path).ok()
+    }
     fn take_help_results(&self)->Vec<serde_json::Value>{std::mem::take(&mut *self.help_results.borrow_mut())}
     fn output_levels(&self)->Option<[f32;7]>{Some(self.levels())}
     fn mute_output(&self,muted:bool){self.mute(muted);}
@@ -177,6 +183,18 @@ fn db(value:f32)->f32{if value>0.00001{20.*value.log10()}else{-100.}}
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn assist_assets_use_library_root_for_nested_patches(){
+        let storage=std::env::temp_dir().join(format!("pd-assist-assets-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let host=NativeHost::new_with_help(storage.clone(),false).unwrap();
+        let root=storage.join("pd/app");std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("tour.assist.json"),b"{}").unwrap();
+        std::fs::write(storage.join("pd/outside.json"),b"outside").unwrap();
+        *host.directory.borrow_mut()=root.join("nested");
+        assert_eq!(host.assist_asset_bytes("tour.assist.json"),Some(b"{}".to_vec()));
+        assert!(host.assist_asset_bytes("../outside.json").is_none());
+        drop(host);std::fs::remove_dir_all(storage).unwrap();
+    }
     #[test]
     fn all_upstream_examples_generate_native_audio(){
         let storage=std::env::temp_dir().join(format!("pd-upstream-test-{}",std::process::id()));

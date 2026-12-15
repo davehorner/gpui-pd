@@ -19,6 +19,7 @@ export async function fetchWithProgress(url,{label='Downloading',totalBytes=0,fe
 }
 export function installDownloadStatus(){
   const bar=document.getElementById('download-status'),label=document.getElementById('download-label'),progress=document.getElementById('download-progress'),amount=document.getElementById('download-amount');
+  if(!bar||!label||!progress||!amount)return;
   const tasks=new Map();let hideTimer;
   const bytes=n=>n>=1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.round(n/1024)} KB`;
   globalThis.addEventListener('pd-download',({detail})=>{

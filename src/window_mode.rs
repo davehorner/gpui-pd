@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 pub(crate) struct WindowMode {
     pub enabled: bool,
     pub controls: bool,
+    pub fullscreen_controls: bool,
     control_press: Option<[f32; 2]>,
     control_dragged: bool,
     pub control_generation: u64,
@@ -24,6 +25,14 @@ pub(crate) struct WindowMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fullscreen_controls_are_independent_of_borderless_window_controls(){
+        let mut mode=WindowMode::default();mode.enabled=true;
+        assert!(mode.show_controls(false));assert!(!mode.show_controls(true));
+        mode.fullscreen_controls=true;assert!(mode.show_controls(true));
+        mode.controls=false;assert!(!mode.show_controls(false));assert!(mode.show_controls(true));
+        mode.enabled=false;assert!(mode.show_controls(true));
+    }
     #[test]
     fn stationary_hold_opens_and_toggles_menu_without_clicking() {
         let mut mode = WindowMode::default();
@@ -91,6 +100,7 @@ impl Default for WindowMode {
         Self {
             enabled: false,
             controls: true,
+            fullscreen_controls: false,
             control_press: None,
             control_dragged: false,
             control_generation: 0,
@@ -357,16 +367,20 @@ impl WindowMode {
         #[cfg(not(target_os = "windows"))]
         window.zoom_window();
     }
+    pub fn show_controls(&self, fullscreen:bool)->bool{
+        Self::controls_available() && if fullscreen{self.fullscreen_controls}else{self.enabled&&self.controls}
+    }
     pub fn controls_available() -> bool {
         cfg!(any(
             target_os = "windows",
             target_os = "macos",
-            target_os = "linux"
-        )) && !cfg!(target_family = "wasm")
+            target_os = "linux",
+            target_family = "wasm"
+        ))
     }
     pub fn state(&self, window: &Window) -> Value {
         let bounds = window.window_bounds().get_bounds();
-        json!({"drag_generation":self.control_generation,"control_menu":self.control_menu,"enabled":self.enabled,"fullwindow_controls":self.controls,"controls_available":Self::controls_available(),"fullscreen":window.is_fullscreen(),"maximized":window.is_maximized(),"bounds":[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]})
+        json!({"drag_generation":self.control_generation,"control_menu":self.control_menu,"enabled":self.enabled,"fullwindow_controls":self.controls,"fullscreen_controls":self.fullscreen_controls,"controls_available":Self::controls_available(),"fullscreen":window.is_fullscreen(),"maximized":window.is_maximized(),"bounds":[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]})
     }
     pub fn command(&mut self, argument: &str, window: &mut Window) -> Result<String, String> {
         #[derive(serde::Deserialize)]

@@ -18,6 +18,18 @@ Its filtered playlist records WAV audio, console messages and scoped test result
 updating searchable metadata as each audition finishes. See the
 [Help catalog and capture guide](docs/help-library.md).
 
+## Offline tours and signed canvas coordinates (0.1.7)
+
+Shell apps can bundle recorded tours using `assists` in `pd-app.json`. The editor
+provides Play, Pause, Resume and Stop without MCP, a model connection or sign-in.
+Tour thinking/narration annotations are transient and use the pointer blue.
+Negative object coordinates now render, scroll and hit-test correctly without
+moving the original patch. See [offline assists](docs/assists.md).
+
+Fullscreen can show or hide window controls. Icon menus expose window modes,
+the app menu and a Dock toggle. JavaScript output uses a dismissible three-line
+overlay instead of automatically opening the dock.
+
 ## Fullwindow and workspace controls (0.1.6)
 
 Shell apps can start in borderless fullwindow mode with draggable window controls.

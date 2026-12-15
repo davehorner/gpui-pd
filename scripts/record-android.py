@@ -269,7 +269,18 @@ def record(a, serial, outputs, command, workspace):
         finally:
             try:
                 if timeline_started:
-                    recording = json.loads(command('assist', {'action': 'export'}))
+                    try:
+                        recording = json.loads(command('assist', {'action': 'export'}))
+                    except RuntimeError as error:
+                        if 'exceeds bridge limit' not in str(error):
+                            raise
+                        # Large tours retain full captions/activity metadata. Export the
+                        # stopped application-owned timeline in bounded debug chunks.
+                        export_path=outputs['video'].with_suffix('.export.assist.json')
+                        subprocess.run([executable('node'),str(ROOT/'scripts/export-android-assist.mjs'),
+                                        '--serial',serial,'--package',a.package,'--output',str(export_path)],check=True)
+                        recording=json.loads(export_path.read_text(encoding='utf-8'))
+                        metadata['export_method']='bounded application debug bridge'
                     recording['prompt'] = a.prompt
                     if a.no_wait:
                         outputs['video'].with_suffix('.raw.assist.json').write_text(json.dumps(recording),encoding='utf-8')

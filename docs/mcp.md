@@ -296,11 +296,11 @@ MCP action `chrome` accepts `{"toolbar_visible":false,"statusbar_visible":false}
 
 ### Native narrated recording
 
-Read aloud defaults on and initializes a device voice lazily. Each spoken passage is added to the current working document as an editable Pd text comment without shifting existing object indices. The narration-comment action is captured by assists and replayed without a model; repeated identical text in the same canvas is not duplicated. Original patch/help files are only written on explicit Save.
+Read aloud defaults on and initializes a device voice lazily. Spoken text appears in a reusable transient blue annotation and disappears at speech completion. Model waits display Thinking... near the current region. These annotations do not change saved Pd source or object indices, and their transitions are captured for offline replay.
 
 For the native embedded assistant use `assistant` with `{action:"ask",prompt:"..."}`, then inspect the `chat` state with an empty argument. `send` queues the external-client inbox and does not start the native model. `just record-assist-native filename.mp4 "prompt"` uses the native ask path and saves the full prompt and replay timeline.
 
-Narration comments now use plain spoken text without a label. Their editor color is the virtual-pointer blue (#2563eb), assigned by narration-comment events/object IDs. Native no-wait recording recipes preserve raw video and activity, write an edit map, and retime the assist; keyboard and scroll activity are included without storing typed text.
+Narration annotations use plain spoken text without a label in the virtual-pointer blue (#2563eb). Native no-wait recording preserves raw video and activity, writes an edit map, and retimes the assist; keyboard and scroll activity are included without storing typed text.
 
 Document header visibility: `chrome` accepts `{"document_header_visible":false}`
 to hide the patch-name/description/three-dot strip. Set it to `true` to restore.
@@ -312,3 +312,5 @@ Use `{"enabled":true,"fullwindow_controls":true}` or query with an empty
 argument. `chrome` accepts `{"fullwindow":true,"fullwindow_controls":false}`.
 Desktop controls float at the top right; no title/menu strip is added. See the
 [workspace guide](workspace-ui.md#full-window-mode) for shell integration.
+
+Android assist recordings retain full replay metadata. If a stopped timeline exceeds the MCP bridge response limit, the USB recording script exports it in bounded chunks from the same application-owned debug WebView (`scripts/export-android-assist.mjs`), then applies the normal no-wait edit. The recorder preserves the raw MP4 and raw assist timeline. This fallback needs the debug WebView bridge used by the Android recording workflow.

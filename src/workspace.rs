@@ -1,3 +1,4 @@
+use gpui_kit::component::button::ButtonVariants;
 use crate::editor::Editor;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{
@@ -103,7 +104,7 @@ impl Render for SourcePanel{
         let viewport=self.viewport.clone();
         div().id("pd-source").on_prepaint(move|bounds,_,_|viewport.set(Some([f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]))).v_flex().size_full().min_w_0().font_family("JetBrains Mono").text_size(px(12.))
             .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(Textarea::new(&self.text).bordered(false).appearance(false).h(relative(1.)).w_full()))
-            .when_some(self.error.as_ref(),|view,error|view.child(div().px_2().py_1().text_color(rgb(0xb91c1c)).child(format!("{} — last valid patch is still active",error))))
+            .when_some(self.error.as_ref(),|view,error|view.child(div().px_2().py_1().text_color(rgb(0xb91c1c)).child(format!("{} â€” last valid patch is still active",error))))
     }
 }
 #[derive(Clone)]struct SidebarResize{width:f32,start:Rc<std::cell::Cell<f32>>}
@@ -170,7 +171,7 @@ impl Render for JavaScriptConsole{
         if self.output_text.read(cx).value().as_str()!=text{self.output_text.update(cx,|output,cx|{output.set_value(text,window,cx);output.set_scroll_y_f64(-1e12,cx);});}
         div().v_flex().size_full().min_h_0().p_2().gap_1()
         .child(div().id("javascript-toolbar").h_flex().overflow_x_scroll().flex_shrink_0().gap_2().items_center()
-            .child(Button::new("run-js").label(if self.running{"Running…"}else{"Run JavaScript"}).small().disabled(self.running).on_click(cx.listener(|e,_,_,cx|e.run(cx))))
+            .child(Button::new("run-js").label(if self.running{"Runningâ€¦"}else{"Run JavaScript"}).small().disabled(self.running).on_click(cx.listener(|e,_,_,cx|e.run(cx))))
             .child(Button::new("inspect-js").label("Inspect example").small().on_click(cx.listener(|e,_,w,cx|{e.input.update(cx,|input,cx|input.set_value(include_str!("console-inspect.js"),w,cx));})))
             .child(Button::new("tone-js").label("Demo example").small().on_click(cx.listener(|e,_,w,cx|{e.input.update(cx,|input,cx|input.set_value(include_str!("console-tone.js"),w,cx));})))
             .child(Button::new("patch-script").label("Onload script").small().on_click(cx.listener(|e,_,w,cx|{match crate::patch_script::read(&e.editor.read(cx).patch,"onload"){Some(source)=>{e.script_name="onload".into();e.input.update(cx,|input,cx|input.set_value(source,w,cx));},None=>e.output.push("This patch has no embedded script.".into())}cx.notify();})))
@@ -248,10 +249,10 @@ fn pd_menus(state: (bool, bool, bool, bool, bool), shown: &[(&str,bool)]) -> Vec
             "File",
             vec![
                 item("New", "new", true),
-                item("Open…", "open", true),
+                item("Openâ€¦", "open", true),
                 MenuItem::Separator,
                 item("Save", "save", true),
-                item("Save As…", "save", true),
+                item("Save Asâ€¦", "save", true),
                 MenuItem::Separator,
                 item("Quit", "quit", true),
             ],
@@ -315,7 +316,7 @@ fn pd_menus(state: (bool, bool, bool, bool, bool), shown: &[(&str,bool)]) -> Vec
         menu(
             "Find",
             vec![
-                item("Find…", "find", true),
+                item("Findâ€¦", "find", true),
                 item("Find Again", "find-next", true),
                 item("Find Last Error", "", false),
             ],
@@ -337,20 +338,20 @@ fn pd_menus(state: (bool, bool, bool, bool, bool), shown: &[(&str,bool)]) -> Vec
                 item("DSP On", "start", true),
                 item("DSP Off", "stop", true),
                 MenuItem::Separator,
-                item("Audio Settings…", "", false),
-                item("MIDI Settings…", "", false),
+                item("Audio Settingsâ€¦", "", false),
+                item("MIDI Settingsâ€¦", "", false),
             ],
         ),
         menu(
             "Tools",
-            vec![item("Record Interactions", "record-interactions", true), item("Stop Recording", "stop-recording", true), item("Copy Interaction Log", "copy-interactions", true), item("Clear Interaction Log", "clear-interactions", true), item("Load Meter", "", false), item("Message…", "", false)],
+            vec![item("Record Interactions", "record-interactions", true), item("Stop Recording", "stop-recording", true), item("Copy Interaction Log", "copy-interactions", true), item("Clear Interaction Log", "clear-interactions", true), item("Load Meter", "", false), item("Messageâ€¦", "", false)],
         ),
         menu(
             "Help",
             vec![
                 item("Catalog", "catalog-view", true).checked(shown.iter().any(|(key,value)|*key=="catalog-view"&&*value)),
-                item("HTML Manual…", "manual", true),
-                item("List of Objects…", "objects", true),
+                item("HTML Manualâ€¦", "manual", true),
+                item("List of Objectsâ€¦", "objects", true),
                 item("puredata.info", "website", true),
             ],
         ),
@@ -358,6 +359,7 @@ fn pd_menus(state: (bool, bool, bool, bool, bool), shown: &[(&str,bool)]) -> Vec
 }
 
 pub struct Workspace {
+    pub(crate) assist_assets:Vec<crate::assist_assets::Asset>,
     focus:FocusHandle,
     rendered_help_catalog_open:bool,
     monitor:Entity<crate::monitor::VuMonitor>,
@@ -416,7 +418,7 @@ impl Workspace {
             cx.notify();Ok(serde_json::json!({"source":source,"run_requested":request.run,"output":panel.output.iter().chain(panel.editor.read(cx).script_logs.iter()).cloned().collect::<Vec<_>>()}).to_string())
         })
     }
-    pub(crate) fn shell_chrome(&self,cx:&App)->String{serde_json::json!({"menu_visible":self.menu_visible,"document_header_visible":self.document_header_visible.get(),"fullwindow":self.window_mode.enabled,"fullwindow_controls":self.window_mode.controls,"toolbar_visible":self.editor.read(cx).toolbar_visible,"statusbar_visible":self.statusbar_visible,"dock_visible":self.dock_visible,"sidebar_visible":self.sidebar.visible,"sidebar_width":if self.sidebar.visible{self.sidebar.width}else{0.},"sidebar_expanded_width":self.sidebar.width}).to_string()}
+    pub(crate) fn shell_chrome(&self,cx:&App)->String{serde_json::json!({"menu_visible":self.menu_visible,"document_header_visible":self.document_header_visible.get(),"fullwindow":self.window_mode.enabled,"fullwindow_controls":self.window_mode.controls,"fullscreen_controls":self.window_mode.fullscreen_controls,"toolbar_visible":self.editor.read(cx).toolbar_visible,"statusbar_visible":self.statusbar_visible,"dock_visible":self.dock_visible,"sidebar_visible":self.sidebar.visible,"sidebar_width":if self.sidebar.visible{self.sidebar.width}else{0.},"sidebar_expanded_width":self.sidebar.width}).to_string()}
     fn begin_window_control(&mut self,id:&'static str,position:Point<Pixels>,window:&mut Window,cx:&mut Context<Self>){
         self.window_mode.start_control(id,[f32::from(position.x),f32::from(position.y)],window);
         {
@@ -437,15 +439,43 @@ impl Workspace {
         }
         cx.notify();
     }
+    fn select_window_mode(&mut self,fullscreen:bool,controls:bool,window:&mut Window,cx:&mut Context<Self>){
+        self.window_mode.control_menu=None;
+        #[cfg(target_family="wasm")]let _=(fullscreen,controls,window);
+        #[cfg(not(target_family="wasm"))]
+        if fullscreen{
+            self.window_mode.fullscreen_controls=controls;
+            if !window.is_fullscreen(){window.toggle_fullscreen();}
+        }else if window.is_fullscreen(){
+            window.toggle_fullscreen();
+            let handle=window.window_handle();let owner=cx.entity().downgrade();
+            cx.spawn(async move|_,cx|{for _ in 0..300{
+                cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+                let pending=cx.update(|cx|handle.update(cx,|_,window,cx|owner.update(cx,|w,cx|{
+                    if window.is_fullscreen(){return true;}
+                    let _=w.window_mode.apply(Some(true),Some(controls),window);cx.notify();false
+                }))).ok().and_then(Result::ok).unwrap_or(false);
+                if !pending{break;}
+            }}).detach();
+        }else{let _=self.window_mode.apply(Some(true),Some(controls),window);}
+        cx.notify();
+    }
+    fn quit_editor(&mut self, window:&mut Window, cx:&mut Context<Self>){
+        #[cfg(target_family="wasm")]
+        {let _=self.editor.read(cx).host_bridge.dispatch("stop","");window.remove_window();}
+        #[cfg(not(target_family="wasm"))]
+        {let _=window;cx.quit();}
+    }
     pub(crate) fn fullwindow_command(&mut self,argument:&str,window:&mut Window,cx:&mut Context<Self>)->Result<String,String>{let result=self.window_mode.command(argument,window);cx.notify();result}
     pub(crate) fn sidebar_command(&mut self,argument:&str,cx:&mut Context<Self>)->Result<String,String>{if !argument.is_empty(){self.sidebar.apply(argument)?;cx.notify();}let mut state=serde_json::to_value(&self.sidebar).map_err(|e|e.to_string())?;state["selected"]=serde_json::json!(self.toc_selected);state["path"]=serde_json::json!(self.toc_path);Ok(state.to_string())}
     pub(crate) fn status_command(&mut self,argument:&str,cx:&mut Context<Self>)->Result<String,String>{if !argument.is_empty(){self.status.apply(argument)?;cx.notify();}let mut state=serde_json::to_value(&self.status).map_err(|e|e.to_string())?;state["pd_status"]=serde_json::json!(self.editor.read(cx).audio);Ok(state.to_string())}
     pub(crate) fn chrome_command(&mut self,argument:&str,window:&mut Window,cx:&mut Context<Self>)->Result<String,String>{
         if argument.is_empty(){return Ok(self.shell_chrome(cx));}
-        #[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct Request{fullwindow:Option<bool>,fullwindow_controls:Option<bool>,menu_visible:Option<bool>,document_header_visible:Option<bool>,sidebar_visible:Option<bool>,sidebar_width:Option<f32>,toolbar_visible:Option<bool>,statusbar_visible:Option<bool>,dock_visible:Option<bool>}
+        #[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct Request{fullscreen_controls:Option<bool>,fullwindow:Option<bool>,fullwindow_controls:Option<bool>,menu_visible:Option<bool>,document_header_visible:Option<bool>,sidebar_visible:Option<bool>,sidebar_width:Option<f32>,toolbar_visible:Option<bool>,statusbar_visible:Option<bool>,dock_visible:Option<bool>}
         let r:Request=serde_json::from_str(argument).map_err(|e|e.to_string())?;
         let mut sidebar=self.sidebar.clone();let mut options=serde_json::Map::new();if let Some(v)=r.sidebar_visible{options.insert("visible".into(),v.into());}if let Some(v)=r.sidebar_width{options.insert("width".into(),serde_json::json!(v));}sidebar.apply(&serde_json::Value::Object(options).to_string())?;
         self.window_mode.apply(r.fullwindow,r.fullwindow_controls,window)?;
+        if let Some(value)=r.fullscreen_controls{self.window_mode.fullscreen_controls=value;}
         if let Some(v)=r.toolbar_visible{self.editor.update(cx,|e,cx|{e.toolbar_visible=v;cx.notify();});}if let Some(v)=r.statusbar_visible{self.statusbar_visible=v;}if let Some(v)=r.dock_visible{self.dock_visible=v;}
         if let Some(v)=r.document_header_visible{self.document_header_visible.set(v);self.dock.update(cx,|_,cx|cx.notify());}
         self.sidebar=sidebar;if let Some(v)=r.menu_visible{self.menu_visible=v;}cx.notify();Ok(self.shell_chrome(cx))
@@ -595,13 +625,7 @@ impl Workspace {
             let _=self.dock_command(&serde_json::json!({"panel":panel,"open":open}).to_string(),cx);return;
         }
         if action.command=="toggle-dock"{let open=!(self.dock_visible&&self.dock_open);if open{self.dock_visible=true;}else{self.dock.update(cx,|dock,cx|dock.set_zoomed_out(window,cx));}let _=self.dock_command(&serde_json::json!({"open":open}).to_string(),cx);return;}
-        if action.command=="quit"{
-            #[cfg(not(target_family="wasm"))]
-            cx.quit();
-            #[cfg(target_family="wasm")]
-            window.remove_window();
-            return;
-        }
+        if action.command=="quit"{self.quit_editor(window,cx);return;}
         if action.command=="statusbar"{self.statusbar_visible=!self.statusbar_visible;cx.notify();return;}
         if action.command=="menu"{self.menu_visible=!self.menu_visible;self.window_mode.control_menu=None;cx.notify();return;}
         if action.command=="sidebar"{self.sidebar.visible=!self.sidebar.visible;cx.notify();return;}
@@ -729,12 +753,12 @@ impl Workspace {
                 .child(Button::new("help-player-prev").label("Previous").small().disabled(p.index==0).on_click(cx.listener(|w,_,_,cx|{let _=w.help_step(-1,cx);})))
                 .child(Button::new("help-player-next").label("Next").small().disabled(p.index+1>=p.items.len()).on_click(cx.listener(|w,_,_,cx|{let _=w.help_step(1,cx);})))
                 .child(Button::new("help-player-play").label(if p.playing{"Pause"}else{"Play"}).small().on_click(cx.listener(|w,_,_,cx|{let _=w.help_toggle(cx);})))
-                .child(Button::new("help-player-duration").label(format!("{seconds}s ▾")).small().dropdown_menu(move|mut menu,_,_|{
+                .child(Button::new("help-player-duration").label(format!("{seconds}s â–¾")).small().dropdown_menu(move|mut menu,_,_|{
                     for value in [1u64,2,3,4,5,15,30,60,120,300]{let target=target.clone();menu=menu.item(PopupMenuItem::new(format!("{value} seconds")).checked(seconds==value).on_click(move|_,_,cx|{let _=target.update(cx,|w,cx|{let _=w.help_duration(value,cx);});}));}menu
                 }))
-                .child(div().text_xs().child(if p.loading{"Loading…".into()}else if p.completed{"Finished".into()}else{format!("{}:{:02} remaining",remaining/60,remaining%60)})))
-            .child(div().text_sm().child(format!("{} / {} · {}",p.index+1,p.items.len(),title)))
-             .when_some(self.last_help_result.as_ref(),|bar,result|bar.child(div().text_xs().text_color(rgb(if result["saved"]==true{0x0369a1}else{0xb91c1c})).child(format!("{}: {} · {} messages · {} errors{}",result["id"].as_str().unwrap_or("Audition"),result["sound_behavior"].as_str().unwrap_or("unknown"),result["console_message_count"],result["console_error_count"],if result["saved"]==true{" · saved"}else{" · not saved"}))))
+                .child(div().text_xs().child(if p.loading{"Loadingâ€¦".into()}else if p.completed{"Finished".into()}else{format!("{}:{:02} remaining",remaining/60,remaining%60)})))
+            .child(div().text_sm().child(format!("{} / {} Â· {}",p.index+1,p.items.len(),title)))
+             .when_some(self.last_help_result.as_ref(),|bar,result|bar.child(div().text_xs().text_color(rgb(if result["saved"]==true{0x0369a1}else{0xb91c1c})).child(format!("{}: {} Â· {} messages Â· {} errors{}",result["id"].as_str().unwrap_or("Audition"),result["sound_behavior"].as_str().unwrap_or("unknown"),result["console_message_count"],result["console_error_count"],if result["saved"]==true{" Â· saved"}else{" Â· not saved"}))))
             .when_some(p.error.clone(),|bar,error|bar.child(div().text_xs().text_color(rgb(0xb91c1c)).child(error))).into_any_element()
     }
     pub fn new(editor: Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -859,7 +883,7 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
         Self {
             focus,rendered_help_catalog_open:false,
             monitor,monitor_visible:false,
-            window_mode:Default::default(),document_header_visible,menu_visible:true,menu_extensions:Vec::new(),
+            assist_assets:Vec::new(),window_mode:Default::default(),document_header_visible,menu_visible:true,menu_extensions:Vec::new(),
             editor,
             menu_bar,
             window_menu_state:vec![],
@@ -894,9 +918,12 @@ impl Render for Workspace {
         let pd_count=if pd_stamp.0!=self.last_pd_output.0{pd_stamp.2}else{pd_stamp.1.saturating_sub(self.last_pd_output.1).max(1) as usize};
         let pd_new=pd_stamp!=self.last_pd_output&&pd_stamp.2>0&&editor.logs.iter().rev().take(pd_count).any(|line|!crate::assistant_console::is_error(line)&&!line.starts_with("verbose("));let js_new=js_stamp!=self.last_js_output&&js_stamp.2>0;
         let had_output=self.last_pd_output.2+self.last_js_output.2>0;let has_output=pd_stamp.2+js_stamp.2>0;
+        let script_overlay_lines=if js_new{Some(script.output.iter().chain(editor.script_logs.iter()).cloned().collect::<Vec<_>>())}else if js_stamp.0!=self.last_js_output.0||js_stamp.2==0&&self.last_js_output.2>0{Some(vec![])}else{None};
         self.last_pd_output=pd_stamp;self.last_js_output=js_stamp;
+        if let Some(lines)=script_overlay_lines{self.editor.update(cx,|editor,cx|editor.show_script_output(&lines,cx));}
+
         if self.pending_dock.is_none(){
-            if pd_new||js_new{self.pending_dock=Some((Some(if pd_new{"pd"}else{"javascript"}.into()),true));}
+            if pd_new{self.pending_dock=Some((Some("pd".into()),true));}
             else if had_output&&!has_output&&!(self.dock_selected=="pd"&&self.console.read(cx).requested){self.pending_dock=Some((None,false));}
         }
         if let Some((panel,open))=self.pending_dock.take(){
@@ -952,7 +979,13 @@ impl Render for Workspace {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .when(self.menu_visible&&self.window_mode.control_menu!=Some("fullwindow-maximize"),|view|view.child(div().flex_shrink_0().child(self.menu_bar.clone())))
+            .when(self.menu_visible&&!matches!(self.window_mode.control_menu,Some("fullwindow-maximize"|"fullwindow-close")),|view|view.child(div().flex_shrink_0().child(self.menu_bar.clone())))
+            .when(!self.assist_assets.is_empty(),|view|view.child(div().id("bundled-assist-controls").h_flex().flex_shrink_0().items_center().gap_2().px_2().py_1().overflow_x_scroll()
+                .children(self.assist_assets.clone().into_iter().map(|asset|Button::new(SharedString::from(format!("assist-asset-{}",asset.id))).label(format!("Play {}",asset.title)).small().on_click(move|_,_,cx|{let id=asset.id.clone();cx.defer(move|cx|{if let Err(error)=crate::control::execute("editor","assist",&serde_json::json!({"action":"asset","id":id,"play":true}).to_string(),cx){let _=crate::control::execute("editor","status",&serde_json::json!({"text":error}).to_string(),cx);}});})))
+                .child(Button::new("asset-assist-pause").label("Pause").small().on_click(|_,_,cx|cx.defer(|cx|{let _=crate::control::execute("editor","assist","{\"action\":\"pause\"}",cx);})))
+                .child(Button::new("asset-assist-resume").label("Resume").small().on_click(|_,_,cx|cx.defer(|cx|{let _=crate::control::execute("editor","assist","{\"action\":\"play\"}",cx);})))
+                .child(Button::new("asset-assist-stop").label("Stop").small().on_click(|_,_,cx|cx.defer(|cx|{let _=crate::control::execute("editor","assist","{\"action\":\"stop\"}",cx);})))
+            ))
             .child(
                 div()
                     .h_flex()
@@ -1025,27 +1058,47 @@ impl Render for Workspace {
                             .when(self.help_catalog_open,|view|view.child(self.help_catalog.clone())).when(!self.help_catalog_open,|view|view.when(self.help_playback.active,|view|view.child(self.help_toolbar(cx))).child(div().v_flex().flex_1().min_h_0().overflow_hidden().child(div().v_flex().flex_1().min_h_0().mb(px(-dock_clip)).child(self.dock.clone())))),
                     ),
             )
-            .when(self.window_mode.enabled&&self.window_mode.controls&&crate::window_mode::WindowMode::controls_available(),|view|view.child(div().id("fullwindow-controls").absolute().top_0().right_0().w(px(104.)).h(px(28.)).h_flex().items_center().bg(rgba(0xffffffcc))
-                .child(div().id("fullwindow-drag").w(px(20.)).h(px(28.)).cursor_move().window_control_area(WindowControlArea::Drag).on_mouse_down(MouseButton::Left,|_,window,cx|{cx.stop_propagation();crate::window_mode::WindowMode::move_window(window);}))
-                .children([("fullwindow-minimize",IconName::WindowMinimize),("fullwindow-maximize",if window.is_maximized(){IconName::WindowRestore}else{IconName::WindowMaximize}),("fullwindow-close",IconName::WindowClose)].into_iter().map(|(id,icon)|{
-                    div().id(id).role(Role::Button).aria_label(match id{"fullwindow-minimize"=>"Minimize","fullwindow-maximize"=>if window.is_maximized(){"Restore"}else{"Maximize"},_=>"Close"}).w(px(28.)).h(px(28.)).flex().items_center().justify_center().cursor_pointer().rounded_sm().hover(|style|style.bg(rgba(0x00000018)))
+            .when(self.window_mode.show_controls(window.is_fullscreen()),|view|view.child(div().id("fullwindow-controls").absolute().top_0().right_0().w(px(if cfg!(target_family="wasm"){84.}else{104.})).h(px(28.)).h_flex().items_center().bg(rgba(0xffffffcc))
+                .when(!cfg!(target_family="wasm"),|view|view.child(div().id("fullwindow-drag").w(px(20.)).h(px(28.)).cursor_move().window_control_area(WindowControlArea::Drag).on_mouse_down(MouseButton::Left,|_,window,cx|{cx.stop_propagation();crate::window_mode::WindowMode::move_window(window);})))
+                .children([("fullwindow-minimize",IconName::WindowMinimize),("fullwindow-maximize",if window.is_maximized()||window.is_fullscreen(){IconName::WindowRestore}else{IconName::WindowMaximize}),("fullwindow-close",IconName::WindowClose)].into_iter().map(|(id,icon)|{
+                    div().id(id).role(Role::Button).aria_label(match id{"fullwindow-minimize"=>"Minimize","fullwindow-maximize"=>if window.is_maximized()||window.is_fullscreen(){"Restore"}else{"Maximize"},_=>"Close"}).w(px(28.)).h(px(28.)).flex().items_center().justify_center().cursor_pointer().rounded_sm().hover(|style|style.bg(rgba(0x00000018)))
                         .on_mouse_down(MouseButton::Left,cx.listener(move|this,event:&MouseDownEvent,window,cx|{this.begin_window_control(id,event.position,window,cx);cx.stop_propagation();}))
-                        .on_click(cx.listener(move|this,_,window,cx|{cx.stop_propagation();if this.window_mode.click_control(){match id{"fullwindow-minimize"=>window.minimize_window(),"fullwindow-maximize"=>crate::window_mode::WindowMode::toggle_maximize(window),_=>window.remove_window()}}}))
+                        .on_click(cx.listener(move|this,_,_,cx|{cx.stop_propagation();if this.window_mode.click_control(){this.window_mode.control_menu=if this.window_mode.control_menu==Some(id){None}else{Some(id)};cx.notify();}}))
                         .child(Icon::new(icon).small())
                 }))))
-            .when(self.window_mode.enabled&&self.window_mode.controls,|view|view.when_some(self.window_mode.control_menu,|view,id|{
+            .when(self.window_mode.show_controls(window.is_fullscreen()),|view|view.when_some(self.window_mode.control_menu,|view,id|{
                 view.child(div().id("fullwindow-hold-menu").on_mouse_down_out(cx.listener(|this,event:&MouseDownEvent,_,cx|{
                     if f32::from(event.position.y)>30.||f32::from(event.position.x)<this.window_size[0]-104.{this.window_mode.control_menu=None;cx.notify();}
                 })).absolute().top(px(30.)).right(px(4.)).bg(cx.theme().background).border_1().border_color(cx.theme().border).rounded_md().shadow_md().p_1()
-                    .when(id=="fullwindow-maximize",|menu|menu.child(self.menu_bar.clone()))
-                    .when(id=="fullwindow-minimize",|menu|menu.child(Button::new("window-zoom-out").label("Zoom Out").on_click(cx.listener(|this,_,window,cx|{
-                        this.window_mode.control_menu=None;
-                        this.dock.update(cx,|dock,cx|dock.set_zoomed_out(window,cx));
-                        this.dock_visible=false;
-                        let _=this.dock_command("{\"open\":false}",cx);
-                        this.editor.update(cx,|editor,cx|editor.menu_action("zoom-out",window,cx));cx.notify();
+                    .when(id=="fullwindow-close",|menu|menu.child(self.menu_bar.clone()))
+                    .when(id=="fullwindow-maximize",|menu|menu.child(div().v_flex().children([
+                        ("Fullwindow",false,false),("Fullwindow /w controls",false,true),
+                        ("Fullscreen",true,false),("Fullscreen /w controls",true,true)
+                    ].into_iter().enumerate().map(|(index,(label,fullscreen,controls))|{
+                        let active=window.is_fullscreen()==fullscreen&&if fullscreen{self.window_mode.fullscreen_controls==controls}else{self.window_mode.enabled&&self.window_mode.controls==controls};
+                        Button::new(("window-mode",index)).label(if active{format!("\u{2713} {label}")}else{label.to_owned()}).ghost().justify_start()
+                            .on_click(cx.listener(move|this,_,window,cx|this.select_window_mode(fullscreen,controls,window,cx)))
+                            .on_prepaint({let host=self.editor.read(cx).host_bridge.clone();move|bounds,window,_|{
+                                #[cfg(target_family="wasm")]
+                                {let size=window.viewport_size();let _=host.dispatch("window-mode-target",&serde_json::json!({"id":index,"fullscreen":fullscreen,"controls":controls,"rect":[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)],"viewport":[f32::from(size.width),f32::from(size.height)]}).to_string());}
+                                #[cfg(not(target_family="wasm"))]let _=(&host,bounds,window);
+                            }})
                     }))))
-                    .when(id=="fullwindow-close",|menu|menu.child(Button::new("window-quit").label("Quit").on_click(cx.listener(|_,_,_,cx|cx.quit()))))
+                    .when(id=="fullwindow-minimize",|menu|{
+                        let open=self.dock_visible&&self.pending_dock.as_ref().map(|p|p.1).unwrap_or(self.dock_open);
+                        menu.child(div().v_flex()
+                            .child(Button::new("window-dock").accessibility_label("Dock").ghost().justify_start().child(div().font_family(if cfg!(target_family="wasm")&&open{"Inter"}else if cfg!(target_family="wasm"){"Inter Variable"}else{".SystemUIFont"}).when(open,|label|label.font_bold()).child("Dock"))
+                                .on_click(cx.listener(|this,_,window,cx|{
+                                    let open=!(this.dock_visible&&this.pending_dock.as_ref().map(|p|p.1).unwrap_or(this.dock_open));
+                                    this.dock_visible=open;
+                                    if !open{this.dock.update(cx,|dock,cx|dock.set_zoomed_out(window,cx));}
+                                    let _=this.dock_command(&serde_json::json!({"open":open}).to_string(),cx);cx.notify();
+                                })))
+                            .when(!cfg!(target_family="wasm"),|menu|menu.child(Button::new("window-minimize").label("Minimize").ghost().justify_start()
+                                .on_click(cx.listener(|this,_,window,cx|{this.window_mode.control_menu=None;window.minimize_window();cx.notify();}))))
+                        )
+                    })
+                    .when(id=="fullwindow-close",|menu|menu.child(Button::new("window-quit").label("Quit").on_click(cx.listener(|this,_,window,cx|this.quit_editor(window,cx)))))
                 )
             }))
             .when(self.statusbar_visible&&(crate::speech::state()["speaking"]==true||self.status.visible||self.window_pointer.is_some()||self.editor.read(cx).agent_pointer_state()["active"]==true),|page|{
@@ -1070,7 +1123,10 @@ impl Render for Workspace {
                     let weak=owner.clone();window.on_mouse_event(move|event:&MouseUpEvent,phase,_,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,cx|{if event.button==MouseButton::Left{w.window_mode.release_control();}w.capture_user_pointer(event.position,false,cx);});}});
                     let weak=owner.clone();window.on_mouse_event(move|_:&MouseExitEvent,phase,_,cx|{if phase==DispatchPhase::Capture&&crate::control::assist_status()["recording"]==true{let _=weak.update(cx,|w,cx|{w.user_pointer=None;crate::control::capture_user_pointer(w.editor.entity_id(),"{\"visible\":false}");cx.notify();});}});
                 }
-                #[cfg(target_family="wasm")] let _=&owner;
+                #[cfg(target_family="wasm")] {
+                    let weak=owner.clone();window.on_mouse_event(move|event:&MouseMoveEvent,phase,window,cx|{if phase==DispatchPhase::Capture{let _=weak.update(cx,|w,_|w.window_mode.drag_control([f32::from(event.position.x),f32::from(event.position.y)],event.pressed_button==Some(MouseButton::Left),window));}});
+                    let weak=owner.clone();window.on_mouse_event(move|event:&MouseUpEvent,phase,_,cx|{if phase==DispatchPhase::Capture&&event.button==MouseButton::Left{let _=weak.update(cx,|w,_|w.window_mode.release_control());}});
+                }
             }).absolute().size_full()})
             .when_some(self.user_pointer.clone(),|page,p|{let x=p["x"].as_f64().unwrap_or(0.) as f32/p["width"].as_f64().unwrap_or(1.) as f32*self.window_size[0];let y=p["y"].as_f64().unwrap_or(0.) as f32/p["height"].as_f64().unwrap_or(1.) as f32*self.window_size[1];let pressed=p["pressed"]==true;page.child(deferred(canvas(|_,_,_|{},move|_,_,window,_|crate::virtual_pointer::paint_user(window,x,y,pressed)).absolute().size_full()).with_priority(10001))})
             .when(self.monitor_visible,|page|page.child(div().absolute().left(px(position[0])).top(px(position[1])).w(px(width)).child(self.monitor.clone())))
