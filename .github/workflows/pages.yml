@@ -42,7 +42,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .tools
-          key: gpui-pd-tools-${{ runner.os }}-emsdk-7.0.4-bindgen-0.2.127-rust-1.100.0
+          key: gpui-pd-tools-${{ runner.os }}-emsdk-7.0.4-bindgen-0.2.130-rust-1.100.0
       - name: Install pinned Emscripten and wasm-bindgen
         run: ./scripts/setup.ps1
       - name: Audit source and help licensing
