@@ -1,0 +1,25 @@
+{
+  "passed": true,
+  "checks": {
+    "four_simultaneous_native_workers": true,
+    "all_parts_spoke": true,
+    "all_parts_moved_during_speech": true,
+    "exact_video_duration": true,
+    "nonzero_master": true,
+    "no_clipping": true,
+    "finite_audio": true,
+    "clean_render_consoles": true,
+    "four_audible_parts": true,
+    "four_independent_routes": true,
+    "group_saved": true,
+    "six_documents_saved": true,
+    "group_archive_saved": true
+  },
+  "reference_seconds": 341.661,
+  "reference_metadata": {
+    "key": "Bb minor",
+    "bpm": 144,
+    "meter": "4/4"
+  },
+  "audio_perception_available": false
+}

@@ -6,10 +6,10 @@ use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent},
     input::{Enter, Textarea, TextareaState},
     message::{Message, MessageAlignment, MessageContent, MessageHeader},
-    message_scroller::{MessageScroller, MessageScrollerState},
     text::TextView,
 };
 use gpui_kit::{prelude::*, *};
+use gpui_kit::base::ElementExt;
 
 #[derive(Clone, serde::Serialize)]
 pub(crate) struct Request {
@@ -72,9 +72,11 @@ impl Inbox {
     }
 }
 pub(crate) struct AssistantPanel {
+    pub conversation_editor:Option<Entity<Editor>>,
     pub editor: Entity<Editor>,
     pub input: Entity<TextareaState>,
-    pub messages_scroll: Entity<MessageScrollerState>,
+    pub reading_scroll:ScrollHandle,
+    pub reader:crate::assistant_document::ReadableScroll,
     pub message_rows: Vec<(String, String)>,
     pub focus: FocusHandle,
     pub inbox: Inbox,
@@ -108,6 +110,7 @@ impl Panel for AssistantPanel {
     }
 }
 impl AssistantPanel {
+    pub(crate) fn conversation_target(&self)->Entity<Editor>{self.conversation_editor.clone().unwrap_or_else(||self.editor.clone())}
     pub(crate) fn transcript(&self)->Vec<(String,String)>{
         #[cfg(all(feature="mcp",not(target_family="wasm")))] {return self.chat.state.lock().unwrap().messages.iter().map(|m|(m.role.clone(),m.content.clone())).collect()}
         #[cfg(not(all(feature="mcp",not(target_family="wasm"))))] {self.inbox.requests.iter().flat_map(|r|{let mut rows=vec![("user".into(),r.prompt.clone())];if let Some(reply)=&r.reply{rows.push(("assistant".into(),reply.clone()));}rows}).collect()}
@@ -134,11 +137,54 @@ impl AssistantPanel {
         cx.notify();
         result
     }
+    pub(crate) fn is_running(&self)->bool{
+        #[cfg(all(feature="mcp",not(target_family="wasm")))]
+        if self.chat.state.lock().unwrap().running{return true;}
+        self.inbox.requests.iter().any(|r|r.status=="waiting")
+    }
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
+        self.conversation_target().update(cx,|editor,_|editor.assistant_document.answered_question=editor.assistant_document.question_key());
         #[cfg(all(feature="mcp",not(target_family="wasm")))] self.chat.stop();
-        crate::speech::stop();
+        crate::speech::stop();cx.defer(|cx|{let _=crate::control::execute("editor","session",r#"{"action":"clear-pointers"}"#,cx);});
         for request in &mut self.inbox.requests { if request.status=="waiting" { request.status="cancelled".into(); } }
         cx.notify();
+    }
+    pub(crate) fn show_me_around(&mut self,window:&mut Window,cx:&mut Context<Self>){
+        let from=self.transcript().len();
+        self.conversation_target().update(cx,|editor,cx|{editor.assistant_document.open(editor.document_name.clone(),from);cx.notify();});
+        self.submit("Show me around".into(),false,window,cx);
+        self.sync_canvas(cx);
+    }
+    pub(crate) fn show_overlay(&mut self,cx:&mut Context<Self>){
+        self.conversation_target().update(cx,|editor,cx|{editor.assistant_document.open(editor.document_name.clone(),0);cx.notify();});
+        self.sync_canvas(cx);
+        cx.defer(|cx|{let _=crate::control::execute("editor","dock","{\"open\":false}",cx);});
+    }
+    pub(crate) fn sync_canvas(&self,cx:&mut Context<Self>){
+        if !self.conversation_target().read(cx).assistant_document.visible{return;}
+        let rows=self.replay_messages.clone().unwrap_or_else(||self.transcript());
+        #[cfg(all(feature="mcp",not(target_family="wasm")))]
+        let status=self.chat.state.lock().unwrap().status.clone();
+        #[cfg(not(all(feature="mcp",not(target_family="wasm"))))]
+        let status=self.remote_status.clone();
+        let replay=self.replay_messages.is_some();
+        #[cfg(all(feature="mcp",not(target_family="wasm")))]
+        let running=self.chat.state.lock().unwrap().running;
+        #[cfg(not(all(feature="mcp",not(target_family="wasm"))))]
+        let running=self.inbox.requests.iter().any(|r|r.status=="waiting");
+        let status=if replay{"Recorded conversation".into()}else{status};
+        self.conversation_target().update(cx,|editor,cx|{
+            if editor.assistant_document.sync(&editor.document_name,&rows,status,if replay{None}else{self.error.as_deref()}){
+                cx.notify();
+            }
+            if let Some(key)=editor.assistant_document.take_auto_answer(editor.preferences.auto_yes,!replay&&!running&&self.error.is_none()){
+                    let editor=cx.entity().downgrade();
+                    cx.defer(move|cx|{
+                        let eligible=editor.upgrade().is_some_and(|editor|{let e=editor.read(cx);e.preferences.auto_yes&&e.assistant_document.visible&&e.assistant_document.question_key().as_ref()==Some(&key)});
+                        if eligible{let _=crate::control::execute("editor","assistant","{\"action\":\"canvas-send\",\"prompt\":\"Yes\"}",cx);}
+                    });
+            }
+        });
     }
     fn submit(&mut self, prompt: String, clear: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.replay_messages=None;
@@ -157,6 +203,7 @@ impl AssistantPanel {
     }
     pub fn command(&mut self, argument: &str, cx: &mut Context<Self>) -> Result<String, String> {
         if !self.enabled() {
+            self.error=Some("Connect the assistant to send a message".into());self.sync_canvas(cx);
             return Err("MCP is not enabled".into());
         }
         if !argument.is_empty() {
@@ -169,6 +216,16 @@ impl AssistantPanel {
                 reply: Option<String>,
             }
             let options: Options = serde_json::from_str(argument).map_err(|e| e.to_string())?;
+            if options.action=="overlay"{self.show_overlay(cx);return Ok("Overlay enabled".into());}
+            if options.action=="canvas-send"{
+                let prompt=options.prompt.ok_or("Missing prompt")?;self.replay_messages=None;
+                #[cfg(all(feature="mcp",not(target_family="wasm")))]
+                let result=self.chat.send(prompt);
+                #[cfg(not(all(feature="mcp",not(target_family="wasm"))))]
+                let result=self.send(&prompt,cx);
+                self.error=result.as_ref().err().cloned();self.sync_canvas(cx);cx.notify();
+                return result.map(|_|"accepted".into());
+            }
             if matches!(options.action.as_str(),"ask"|"send"){self.replay_messages=None;}
             if options.action=="poll" { return Ok(serde_json::json!({"requests":self.inbox.requests.iter().map(|r|serde_json::json!({"id":r.id,"prompt":r.prompt,"status":r.status})).collect::<Vec<_>>(),"status":self.remote_status}).to_string()); }
             if options.action=="host-status" {self.remote_status=options.reply.unwrap_or_default();cx.notify();return Ok("accepted".into());}
@@ -207,7 +264,7 @@ impl AssistantPanel {
     }
 }
 impl Render for AssistantPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let assist=crate::control::assist_status();
         let mut assist_label=format!("{} {:.1}s / {:.1}s",if assist["recording"]==true{"Recording"}else if assist["playing"]==true{"Playing"}else{"Assist"},assist["position_ms"].as_u64().unwrap_or(0) as f64/1000.,assist["duration_ms"].as_u64().unwrap_or(0) as f64/1000.);
         if let Some(removed)=assist["removed_model_wait_ms"].as_u64().filter(|v|*v>0){assist_label.push_str(&format!(" · {:.1}s model wait removed",removed as f64/1000.));}
@@ -287,20 +344,9 @@ impl Render for AssistantPanel {
         if !recent.is_empty() {
             rows.push(("system".into(), format!("Recent Pd output:\n{recent}")));
         }
-        if rows != self.message_rows {
-            let old = self.message_rows.len();
-            let first = self
-                .message_rows
-                .iter()
-                .zip(&rows)
-                .position(|(a, b)| a != b)
-                .unwrap_or(old.min(rows.len()));
-            let added = rows.len() - first;
-            self.messages_scroll.update(cx, |state, cx| {
-                state.splice(first..old, added, cx);
-            });
-            self.message_rows = rows.clone();
-        }
+        if self.message_rows.is_empty()&&!rows.is_empty(){self.reader.restore_history();}else if rows.len()>self.message_rows.len(){self.reader.new_message(web_time::Instant::now());}
+        self.message_rows=rows.clone();let scroll=self.reading_scroll.clone();let offset=scroll.offset();let(next,animate)=self.reader.step(f32::from(offset.y),f32::from(scroll.max_offset().y),web_time::Instant::now());
+        if (next-f32::from(offset.y)).abs()>0.01{scroll.set_offset(point(offset.x,px(next)));}if animate{window.request_animation_frame();}let follow=self.reader.following;
         let messages = std::rc::Rc::new(rows);
         div().v_flex().size_full().min_h_0().p_2().gap_1().text_size(px(12.))
             .child(div().id("assist-controls").h_flex().flex_shrink_0().gap_2()
@@ -313,7 +359,12 @@ impl Render for AssistantPanel {
                 .child(assist_label))
             .child(div().id("mcp-diagnostics").h(px(34.)).flex_shrink_0().overflow_x_scroll().whitespace_nowrap().child(diagnostics))
 
-             .child(MessageScroller::new("mcp-messages",self.messages_scroll.clone(),move|i,_,_|{let(role,content)=&messages[i];let alignment=if role=="user"{MessageAlignment::End}else{MessageAlignment::Start};Message::new().id(("mcp-message",i)).alignment(alignment).header(MessageHeader::new().child(if role=="user"{"You"}else if role=="assistant"{"ChatGPT"}else{"Status"})).content(MessageContent::new().bubble(Bubble::new().alignment(alignment).with_variant(if role=="user"{BubbleVariant::Tinted}else if role=="assistant"{BubbleVariant::Secondary}else{BubbleVariant::Muted}).child(TextView::markdown(("mcp-message-text",i),content.clone()).selectable(true))))}).flex_1().min_h(px(48.)).w_full())
+             .child(div().relative().flex_1().min_h(px(48.)).min_w_0().overflow_hidden()
+                .child(div().id("mcp-messages").track_scroll(&self.reading_scroll).size_full().overflow_y_scroll().v_flex().gap_2().pr(px(16.))
+                    .on_prepaint({let scroll=scroll.clone();move|_,window,_|{if follow&&f32::from(scroll.max_offset().y)+f32::from(scroll.offset().y)>0.5{window.request_animation_frame();}}})
+                    .on_scroll(cx.listener(|panel,event:&ScrollEvent,window,cx|{let delta=event.delta.pixel_delta(window.line_height());panel.reader.manual_scroll(f32::from(panel.reading_scroll.offset().y+delta.y),f32::from(panel.reading_scroll.max_offset().y));if delta.y>px(0.){panel.reader.following=false;}cx.notify();}))
+                    .children((0..messages.len()).map(|i|{let(role,content)=&messages[i];let alignment=if role=="user"{MessageAlignment::End}else{MessageAlignment::Start};Message::new().id(("mcp-message",i)).alignment(alignment).header(MessageHeader::new().child(if role=="user"{"You"}else if role=="assistant"{"ChatGPT"}else{"Status"}).child(Button::new(("copy-assistant-message",i)).label("Copy").xsmall().on_click({let text=content.clone();move|_,_,cx|cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))}))).content(MessageContent::new().bubble(Bubble::new().alignment(alignment).with_variant(if role=="user"{BubbleVariant::Tinted}else if role=="assistant"{BubbleVariant::Secondary}else{BubbleVariant::Muted}).child(TextView::markdown(("mcp-message-text",i),content.clone()).selectable(true))))})))
+                .child(gpui_kit::base::Scrollbar::vertical(&self.reading_scroll).mode(gpui_kit::base::ScrollbarMode::Always)))
             .child(div().h(px(18.)).flex_shrink_0().overflow_hidden().whitespace_nowrap().text_size(px(11.)).child(chat_status))
             .child(div().h(px(40.)).flex_shrink_0().w_full()
                 .capture_action(cx.listener(|panel, event: &Enter, window, cx| {
@@ -328,10 +379,11 @@ impl Render for AssistantPanel {
                 }))
                 .child(Textarea::new(&self.input).h(px(40.)).w_full()))
             .child(div().id("mcp-actions").h_flex().flex_shrink_0().overflow_x_scroll().gap_2()
-                .child(Button::new("mcp-inspect").label("Show me around").small().on_click(cx.listener(|panel,_,window,cx|panel.submit("Show me around".into(),false,window,cx))))
+                .child(Button::new("assistant-overlay").label("Overlay").small().on_click(cx.listener(|panel,_,_,cx|panel.show_overlay(cx))))
+                .child(Button::new("mcp-inspect").label("Show me around").small().on_click(cx.listener(|panel,_,window,cx|panel.show_me_around(window,cx))))
                 .child(Button::new("mcp-lessons").label("Lessons").small().on_click(cx.listener(|panel,_,window,cx|panel.input.update(cx,|input,cx|input.set_value("Show me the lesson catalog and suggest where to start. Give me a short overview of the chapters, then open a suitable first lesson.",window,cx)))))
                 .child(Button::new("mcp-audio").label("Diagnose sound").small().on_click(cx.listener(|panel,_,window,cx|panel.input.update(cx,|input,cx|input.set_value("Diagnose why this patch is silent. Check DSP, mute, volume, connections, and missing objects or files.",window,cx)))))
-                .child(Button::new("mcp-read-aloud").label(if crate::speech::state()["enabled"]==true{"Read aloud: On"}else{"Read aloud: Off"}).small().on_click(cx.listener(|panel,_,_,cx|{let enabled=crate::speech::state()["enabled"]!=true;match crate::speech::command(&serde_json::json!({"enabled":enabled}).to_string()){Ok(_)=>panel.error=None,Err(error)=>panel.error=Some(error)}cx.notify();})))
+                .child(Button::new("mcp-read-aloud").label(if crate::speech::state()["enabled"]==true{"Read aloud: On"}else{"Read aloud: Off"}).small().on_click(cx.listener(|panel,_,_,cx|{let enabled=crate::speech::state()["enabled"]!=true;match panel.editor.update(cx,|editor,cx|editor.set_voice_preference(enabled,cx)){Ok(_)=>panel.error=None,Err(error)=>panel.error=Some(error)}cx.notify();})))
                 .child(Button::new("mcp-cancel").label("Stop").small().on_click(cx.listener(|_,_,_,cx|{cx.defer(|cx|{let _=crate::control::execute("editor","assistant-stop","",cx);});}))))
             .when_some(self.error.clone().or_else(||crate::speech::state()["error"].as_str().map(str::to_owned)),|view,error|view.child(div().text_color(rgb(0xb91c1c)).child(error)))
     }

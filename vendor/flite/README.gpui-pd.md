@@ -1,0 +1,1 @@
+Pinned permissive Flite runtime subset from https://github.com/festvox/flite. Only runtime C/headers, CMU English lexicon, kal/kal16 diphone voices and permissively licensed source lists are retained. No GPL configure/build utilities are vendored. Upstream files are unchanged; the wrapper/build live outside this directory. See COPYING and per-file notices.

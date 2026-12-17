@@ -31,3 +31,7 @@ Exclude private recordings, credentials, DICOM, tutorial and downloaded help
 corpora from gpui-pd. The explicitly selected chord-bank tour belongs only in
 chord-bank/patch and is intentionally embedded in that app. Tag gpui-pd v0.1.7
 and refresh consumers from this exact source revision before pushing them.
+
+## Windows accessibility dependency override
+
+The desktop workspace currently patches accesskit_windows 0.35.3 from vendor/accesskit_windows to return UIA_E_ELEMENTNOTAVAILABLE for geometry requests racing native window destruction. This is separate from the earlier GPUI duplicate-node issue. Preserve the vendored MIT/Apache licenses. See vendor/accesskit_windows/README.gpui-pd.md for the reproducer. Cargo workspace patches do not propagate through published library dependencies; downstream application workspaces need the same override until an upstream release includes this fix. Do not claim published gpui-pd alone carries this dependency fix.

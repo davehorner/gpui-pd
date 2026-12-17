@@ -69,7 +69,7 @@ pub(crate) struct Session {
 pub(crate) fn allowed(action: &str) -> bool {
     matches!(
         action,
-        "source-line" | "assist-caption"
+        "document-command" | "source-line" | "assist-caption"
             | "speech"
             | "agent-pointer"
             | "user-pointer"
@@ -78,9 +78,12 @@ pub(crate) fn allowed(action: &str) -> bool {
             | "narrate"
             | "narration-comment"
             | "thinking-comment"
+            | "progress-comment"
             | "canvas-pan"
             | "canvas-view"
             | "canvas-gesture"
+            | "menu"
+            | "chrome"
             | "sidebar"
             | "dock"
             | "status"
@@ -104,6 +107,7 @@ pub(crate) fn allowed(action: &str) -> bool {
     )
 }
 impl Recording {
+    pub fn has_narration(&self)->bool{self.events.iter().any(|e|matches!(e.action.as_str(),"narrate"|"speech"))}
     pub fn speech_enabled(&self) -> bool {
         self.initial_speech.unwrap_or_else(|| {
             self.events.iter().any(|e| {
@@ -269,7 +273,9 @@ impl Session {
                 | "speech"
                 | "canvas-view"
                 | "agent-reference"
-                | "sidebar"
+                | "menu"
+            | "chrome"
+            | "sidebar"
                 | "dock"
                 | "status"
         ) && argument.is_empty()
@@ -340,6 +346,11 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn caption_only_replay_does_not_request_a_voice_setting(){
+        let mut r=recording();r.events=vec![Event{at_ms:0,action:"assist-caption".into(),argument:"[]".into()}];
+        assert!(!r.has_narration());r.events[0].action="narrate".into();assert!(r.has_narration());
+    }
     fn recording() -> Recording {
         Recording {
             format: "gpui-pd-assist".into(),

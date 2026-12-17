@@ -10,7 +10,7 @@ a=p.parse_args();site=a.output.resolve();project=a.project.resolve()
 (site/'web').mkdir(parents=True,exist_ok=True);(site/'library').mkdir(exist_ok=True)
 assert (site/'web/engine/pd-engine.wasm').is_file(), 'Build --else-keyboard engine into this site first'
 assert (site/'web/wasm/gpui_pd_bg.wasm').is_file(), 'Build and bind the GPUI WASM UI first'
-for name in ['editor-host.js','startup.js','download-status.js','canvas-pan.js','mcp-bridge.js','fullscreen.js','user-pointer.js','screenshot.js','help-audition.js','pd-worklet.js','music-library.js']:
+for name in ['group.js','arrangement.js','patch-folder.js','editor-host.js','session-host.js','engine-module-cache.js','startup.js','download-status.js','canvas-pan.js','mcp-bridge.js','fullscreen.js','user-pointer.js','screenshot.js','help-audition.js','pd-worklet.js','music-library.js']:
     shutil.copyfile(root/'web'/name,site/'web'/name)
 shutil.copyfile(root/'crates/pd-runtime/web/live-engine.js',site/'web/live-engine.js')
 shutil.copytree(root/'public/licenses',site/'licenses',dirs_exist_ok=True)

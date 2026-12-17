@@ -1,3 +1,10 @@
+import './document-speech.js';
+import {folderFiles,zipFolder,saveZip} from './patch-folder.js';
+import {arrangementZip,readArrangementZip,mountArrangement,replaceArrangementAssets} from './arrangement.js';
+import {registerSessionHost,snapshotSessionFolders,queuePendingAudio,takePendingDocument} from './session-host.js';
+import {encodeGroup,decodeGroup,groupZip,readGroupZip} from './group.js';
+import {engineModule} from './engine-module-cache.js';
+import {createHelpLibrary} from './help-library.js';
 import {saveBrowserAudition} from './help-audition.js';
 import {fetchWithProgress} from './download-status.js';
 import {helpRouteUrl,parseHelpRoute,exampleLinkValue} from './startup.js';
@@ -15,6 +22,9 @@ export class ScriptSchedule {
   schedule(delay,callback){const generation=this.generation;let timer=this.setTimer.call(globalThis,()=>{this.pending.delete(timer);if(generation===this.generation)callback();},delay);this.pending.add(timer);return timer;}
 }
 const scriptSchedule=new ScriptSchedule();
+const scriptRuns=globalThis[Symbol.for("gpui-pd.script-runs")]??=new Map();
+const scriptScope=crypto.randomUUID();scriptRuns.set(scriptScope,scriptSchedule);
+let sessionDisposed=false;
 let wasm, context, node, pending, busy=false, engineLoaded=false, revision=0;
 let removeUserPointer,removeWindowFullscreen;
 const windowModeTargets=new Map();
@@ -22,11 +32,31 @@ let queuedExample=null;
 function drainExample(){
   if(!busy&&queuedExample){const request=queuedExample;queuedExample=null;void openExample(request.id).then(request.resolve,request.reject);}
 }
+let playbackProfile=null,profileApplied=null;
 let libraryPromise,libraryMounted=false,currentExample=null,patchDirectory='/patches',suppressSync=false;
 let extraLibraries=[];
+const folderSnapshots=new Map();let folderSnapshotId=0;
 let embeddedLibraries=[];
 let helpLibrary=null;
+let helpLoading;
+function requestHelp(){
+  if(helpLibrary)return Promise.resolve();
+  return helpLoading??=(async()=>{
+    const response=await fetch(new URL('../help-source.json',import.meta.url));
+    if(!response.ok)throw Error('Help settings are unavailable');
+    const settings=await response.json();
+    const help=await createHelpLibrary({...settings,onMetadata:metadata=>wasm.editor_command('help-metadata',JSON.stringify(metadata))});
+    helpLibrary=help;
+    if(libraryPromise){const library=await libraryPromise;library.manifest.examples.push(...help.examples);}
+    wasm.editor_command('help-examples',JSON.stringify(help.examples));
+    wasm.editor_command('help-metadata',JSON.stringify(help.metadata));
+  })().catch(error=>{helpLoading=null;wasm.editor_command('event',`Help unavailable: ${error.message}. Open Help or search again to retry.`);});
+}
+
+
 let helpReturnExample=null,currentExampleLink=null;
+export function documentContext(){return JSON.stringify({patchDirectory,currentExample});}
+export function restoreDocumentContext(text){const state=JSON.parse(text);patchDirectory=state.patchDirectory;currentExample=state.currentExample;}
 let helpPlaylistRoute=null;
 function updateHelpRoute(visible){
   if(!globalThis.location||!globalThis.history)return;
@@ -70,7 +100,7 @@ function restorePresets(files){return files.map(file=>{
   if(file.path.endsWith('.txt')&&file.sha256){try{const saved=globalThis.localStorage?.getItem(presetKey(file));if(saved!==null&&saved!==undefined&&saved.length<=131072)return {...file,bytes:new TextEncoder().encode(saved)};}catch{}}
   return file;
 });}
-function post(message){if(message.type==='sync'){if(suppressSync)return;message.document={...message.document,directory:patchDirectory};}if(engineLoaded)node.port.postMessage(message);else outgoing.push(message);}
+function post(message){if(message.type==='sync'){if(suppressSync)return;message.document={...message.document,directory:patchDirectory};}if(engineLoaded)node.port.postMessage(message);else queuePendingAudio(outgoing,message);}
 function flush(){for(const message of outgoing)node.port.postMessage(message);outgoing=[];}
 const log=text=>{console.log(text);queueMicrotask(()=>{try{wasm?.editor_command('event',String(text));}catch(error){console.error(error);}});};
 const scriptLog=text=>{console.log(text);queueMicrotask(()=>{try{wasm?.editor_command('script-event',String(text));}catch(error){console.error(error);}});};
@@ -84,18 +114,13 @@ async function initAudio(){
   if(context)return;
   context=new AudioContext();resumeAudio();
   try {
-    const info=await fetch(new URL('../build-info.json',import.meta.url),{cache:'no-cache'}).then(r=>r.json()).catch(()=>null);
-    const version=info?.assets?.find(a=>a.file==='web/engine/pd-engine.wasm')?.sha256;
-    const url=new URL('./engine/pd-engine.wasm',import.meta.url);
-    if(version)url.searchParams.set('v',version);
-    const response=await fetchWithProgress(url,{label:'Downloading audio engine'});
-    const wasmModule=response.headers?.get('Content-Type')?.split(';')[0]==='application/wasm'?await WebAssembly.compileStreaming(response):await WebAssembly.compile(await response.arrayBuffer());
-    const workletUrl=new URL('./pd-worklet.js',import.meta.url);if(version)workletUrl.searchParams.set('v',version);
+    const {wasmModule,workletUrl}=await engineModule();
     await context.audioWorklet.addModule(workletUrl);
     const ready=waitFor('ready');
     libraryMounted=false;node=new AudioWorkletNode(context,'upstream-pure-data',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{wasmModule}});
-    node.port.onmessage=({data})=>{
-      if(data.type==='help-capture'){void saveBrowserAudition(data.report,data.capture);}
+    node.port.onmessage=({data})=>{if(sessionDisposed)return;
+      if(data.type==='folder-snapshot'){const request=folderSnapshots.get(data.id);if(request){folderSnapshots.delete(data.id);clearTimeout(request.timer);if(data.error)request.reject(Error(data.error));else request.resolve(data.files);}}
+      else if(data.type==='help-capture'){void saveBrowserAudition(data.report,data.capture);}
       else if(data.type==='error'){log(`Pd error: ${data.text}`);pending?.reject(new Error(data.text));}
       else if(data.type==='run-patch-script')wasm.editor_command('run-patch-script',data.name);
       else if(data.type==='print')log(data.text);
@@ -120,6 +145,7 @@ async function initAudio(){
   } catch(error){await context.close();context=null;node=null;throw error;}
 }
 async function loadPatch(document){
+  document=takePendingDocument(outgoing,document);
   const loaded=waitFor('loaded');
   node.port.postMessage({type:'load',document:{...document,directory:patchDirectory}});await loaded;engineLoaded=true;flush();
 }
@@ -177,7 +203,7 @@ async function openExample(id){
       wasm.editor_command('engine-loaded','');
     }finally{suppressSync=false;}
     await loadPatch(document);playExample(document);resumeAudio();
-    if(globalThis.location&&globalThis.history){
+    if(!new URL(import.meta.url).searchParams.has('pd-session')&&globalThis.location&&globalThis.history){
       currentExampleLink=exampleLinkValue(example,library.manifest.examples);
       const isHelp=(example.category??'').startsWith('Help');
       let url;
@@ -198,7 +224,7 @@ export async function openEditorExample(id){
   if(!engineLoaded||!currentExample||![currentExample.id,currentExample.path,currentExample.path.split('/').at(-1)].includes(id))throw new Error('The requested Pd example did not load');
 }
 function send(receiver,selector,values=[]){
-  if(!node)throw new Error('Start DSP before using a control');
+  if(!node&&!dspRequested)throw new Error('Start DSP before using a control');
   post({type:'message',receiver,selector,values});
 }
 // Preserve touch movement over Pd sliders and arrays; surrounding space still scrolls.
@@ -226,10 +252,79 @@ for(const [eventName,phase]of [['pointerdown',0],['pointermove',1],['pointerup',
   event.preventDefault();event.stopImmediatePropagation();wasm.editor_pointer(phase,x,y,clicks);
   if(phase>=2){capturedTouches.delete(event.pointerId);event.target.releasePointerCapture?.(event.pointerId);}
 },{capture:true,passive:false});
-globalThis.pdHost={
-  levels:readEditorLevels,mute:setEditorMute,volume:setEditorVolume,
+export async function snapshotFolderFiles(){
+ if(!node||!engineLoaded)return [];
+ const id=++folderSnapshotId;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{folderSnapshots.delete(id);reject(Error('Timed out reading companion files'));},20000);folderSnapshots.set(id,{resolve,reject,timer});node.port.postMessage({type:'folder-snapshot',id,directory:patchDirectory});});
+}
+async function collectWorkspaceAssets(arrangement){
+ const exported=structuredClone(arrangement),library=await musicLibrary(),all=restorePresets(library.files);const runtime=await snapshotSessionFolders(arrangement.panes.map(p=>p.key));const groups=new Map();let next=Math.max(-1,...exported.folders.map(f=>f.id))+1;
+ const equal=(a,b)=>a.size===b.size&&[...a].every(([path,bytes])=>{const other=b.get(path);return other&&bytes.length===other.length&&bytes.every((v,i)=>v===other[i]);});
+ for(const folder of [...exported.folders]){if(!folder.context)continue;const context=JSON.parse(folder.context);if(!context?.patchDirectory)continue;const prefix=context.patchDirectory.replace(/\/$/,'')+'/';const base=new Map();
+  for(const file of all)if(file.path.startsWith(prefix))base.set(file.path.slice(prefix.length),file.bytes);groups.set(folder.id,base);const variants=[{id:folder.id,files:base}];
+  for(const session of runtime){if(JSON.parse(session.context??'null')?.patchDirectory!==context.patchDirectory)continue;const files=new Map(base);
+   for(const file of session.files){if(!file.path.startsWith(prefix))continue;const path=file.path.slice(prefix.length);if(path==='main.pd')continue;files.set(path,file.bytes);}
+   let variant=variants.find(v=>equal(v.files,files));if(!variant){variant={id:next++,files};variants.push(variant);groups.set(variant.id,files);exported.folders.push({id:variant.id,context:null});}
+   const pane=exported.panes.find(p=>p.key===session.pane);if(pane)for(const d of pane.documents)if(d.folder===folder.id)d.folder=variant.id;
+  }
+ }
+ const used=new Set(exported.panes.flatMap(p=>p.documents.map(d=>d.folder)));exported.folders=exported.folders.filter(f=>used.has(f.id));const assets=[];
+ for(const[id,files]of groups)if(used.has(id))for(const[path,bytes]of files)assets.push({path:id+'/'+path,bytes});
+ return {exported,assets};
+}
+export async function saveArrangementArchive(arrangement){
+ const {exported,assets}=await collectWorkspaceAssets(arrangement); const result=await saveZip(arrangementZip(exported,assets),'arrangement.pdarr.zip');log(`Saved arrangement: ${result.name??'arrangement.pdarr.zip'} (${exported.panes.reduce((n,p)=>n+p.documents.length,0)} documents)`);return result;
+}
+export async function openArrangementArchive(bytes,{replace=false}={}){
+ const bundle=readArrangementZip(bytes);bytes=null;const command=wasm.workspace_command??wasm.editor_command;
+ if(!replace){const current=JSON.parse(command('arrangement',JSON.stringify({action:'snapshot'})));if(current.panes.some(p=>p.documents.some(d=>d.dirty))&&!globalThis.confirm('Replace current arrangement? Changes not saved in an arrangement will be lost.'))return {cancelled:true};}
+ const root='/pd/arrangements/'+crypto.randomUUID();const mounted=mountArrangement(bundle,root,true);const pack=[];let length=0;const manifest={examples:[],files:mounted.files.map(file=>{const entry={path:file.path,offset:length,length:file.bytes.length};length+=file.bytes.length;pack.push(file.bytes);return entry;})};const data=new Uint8Array(length);let at=0;for(const part of pack){data.set(part,at);at+=part.length;}
+ // Session hosts share this embedded-library list; new worklets see imported assets immediately.
+ const library=await musicLibrary();const rollback=replaceArrangementAssets(embeddedLibraries,library,{manifest,bytes:data},mounted.files);libraryMounted=false;
+ try{command('arrangement',JSON.stringify({action:'import',arrangement:mounted.arrangement,replace:true}));}catch(error){rollback();throw error;}return {restoring:true,documents:mounted.arrangement.panes.reduce((n,p)=>n+p.documents.length,0)};
+}
+export async function saveGroupArchive(snapshot){
+ const {exported,assets}=await collectWorkspaceAssets(snapshot.workspace);
+ const delivered=(await musicLibrary()).files.filter(f=>!/^\/pd\/(arrangements|groups)\//.test(f.path));
+ const encoded=await encodeGroup({...snapshot,workspace:exported},assets,delivered);
+ const result=await saveZip(groupZip(encoded),'Group.pd-group.zip');log(`Saved Group: ${result.name??'Group.pd-group.zip'}`);return result;
+}
+export async function openGroupArchive(bytes,{replace=false}={}){
+ const archive=readGroupZip(bytes);bytes=null;const library=await musicLibrary();
+ const decoded=await decodeGroup(archive.manifest,archive.blobs,library.files.filter(f=>!/^\/pd\/(arrangements|groups)\//.test(f.path)));
+ const command=wasm.workspace_command??wasm.editor_command;
+ if(!replace){const current=JSON.parse(command('session',''));if(current.documents.some(d=>d.name.endsWith(' *'))&&!globalThis.confirm('Open Group? Replace the open documents and unsaved changes?'))return {cancelled:true};}
+ const root='/pd/groups/'+crypto.randomUUID();
+ const mounted=mountArrangement({arrangement:decoded.workspace,files:new Map(decoded.files.map(f=>['arrangement/assets/'+f.path,f.bytes]))},root,true);
+ const pack=[];let length=0;const manifest={examples:[],files:mounted.files.map(f=>{const r={path:f.path,offset:length,length:f.bytes.length};length+=f.bytes.length;pack.push(f.bytes);return r;})};
+ const data=new Uint8Array(length);let at=0;for(const b of pack){data.set(b,at);at+=b.length;}
+ const rollback=replaceArrangementAssets(embeddedLibraries,library,{manifest,bytes:data},mounted.files);libraryMounted=false;
+ try{command('group',JSON.stringify({action:'import',workspace:mounted.arrangement,bases:decoded.bases,id:decoded.id,name:decoded.name,replace:true}));}catch(error){rollback();throw error;}
+ return {restoring:true,id:decoded.id};
+}
+export const editorHost={
+  documentContext,restoreDocumentContext,levels:readEditorLevels,mute:setEditorMute,volume:setEditorVolume,
   dispatch(command,argument){
+    if(sessionDisposed)return;
+    if(command==='release-session'){if(node){node.port.onmessage=null;node.disconnect();}void context?.close();node=null;context=null;engineLoaded=false;outgoing=[];return;}
+    if(command==='group-save'){return saveGroupArchive(JSON.parse(argument)).catch(error=>{log(`error: Save Group: ${error.message??error}`);throw error;});}
+    if(command==='arrangement-save'){return saveArrangementArchive(JSON.parse(argument)).catch(error=>{log(`error: Save Arrangement: ${error.message??error}`);throw error;});}
+    if(command==='group-open'||command==='arrangement-open'){
+      const openArchive=command==='group-open'?openGroupArchive:openArrangementArchive;
+      if(globalThis.PdDeviceWindow?.openArrangement){
+        if(globalThis.__gpuiPdArrangementPicking)throw Error('An arrangement picker is already open');globalThis.__gpuiPdArrangementPicking=true;
+        const chunks=[];globalThis.__gpuiPdArrangementReceive=message=>{try{
+          if(message.part){const binary=atob(message.part);chunks.push(Uint8Array.from(binary,c=>c.charCodeAt(0)));return;}
+          globalThis.__gpuiPdArrangementPicking=false;delete globalThis.__gpuiPdArrangementReceive;
+          if(message.error)throw Error(message.error);if(message.cancelled)return;
+          if(message.done){const length=chunks.reduce((n,c)=>n+c.length,0),bytes=new Uint8Array(length);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}chunks.length=0;void openArchive(bytes).catch(error=>log(`error: Open Arrangement: ${error.message??error}`));}
+        }catch(error){globalThis.__gpuiPdArrangementPicking=false;log(`error: Open Arrangement: ${error.message??error}`);}};
+        globalThis.PdDeviceWindow.openArrangement();return;
+      }
+      const input=document.createElement('input');input.type='file';input.accept='.pdarr,.zip';input.hidden=true;document.body.append(input);input.addEventListener('cancel',()=>input.remove(),{once:true});input.onchange=async()=>{try{if(input.files[0])await openArchive(await input.files[0].arrayBuffer());}catch(error){log(`error: Open Arrangement: ${error.message??error}`);}finally{input.remove();}};input.click();return;
+    }
+    if(command==='playback-profile'){playbackProfile=JSON.parse(argument);return;}
     if(command==='window-mode-target'){const target=JSON.parse(argument);windowModeTargets.set(target.id,target);return;}
+    if(command==='help-load'){void requestHelp();return;}
     if(command==='help-catalog-view'){updateHelpRoute(argument==='true');return;}
     if(command==='help-playlist-route'){
       helpPlaylistRoute={...JSON.parse(argument),catalog:true,play:true};
@@ -237,8 +332,8 @@ globalThis.pdHost={
     }
     if(command==='help-audition-begin'){const value=JSON.parse(argument);post({type:'help-capture-begin',seconds:value.seconds});return;}
     if(command==='help-audition-save'){const report=JSON.parse(argument);if(node&&engineLoaded)post({type:'help-capture-finish',report});else void saveBrowserAudition(report,null);return;}
-    if(command==='test-assets'){const bundle=JSON.parse(argument);embeddedLibraries=embeddedLibraries.filter(library=>!library.manifest.examples.some(example=>example.id==='test-gop-arrays'));embeddedLibraries.push({manifest:bundle.manifest,bytes:Uint8Array.from(bundle.bytes)});libraryPromise=null;libraryMounted=false;return;}
-    if(command==='example'){initialExample=null;void openExample(argument);return;}
+    if(command==='test-assets'){const bundle=JSON.parse(argument);embeddedLibraries.splice(0,embeddedLibraries.length,...embeddedLibraries.filter(library=>!library.manifest.examples.some(example=>example.id==='test-gop-arrays')));embeddedLibraries.push({manifest:bundle.manifest,bytes:Uint8Array.from(bundle.bytes)});libraryPromise=null;libraryMounted=false;return;}
+    if(command==='example'){initialExample=null;return openExample(argument);}
     if(command==='start'&&initialExample){const example=initialExample;initialExample=null;void openExample(example);return;}
     if(command==='play-example'){
       if(!currentExample||!node||busy){log('Choose a music example first.');return;}
@@ -254,7 +349,7 @@ globalThis.pdHost={
     }
     if(command==='script'){
       const run=scriptSchedule.cancel();
-      const guarded=`const console=Object.freeze(Object.fromEntries(["log","info","warn","error"].map(name=>[name,(...values)=>globalThis.pd.print(values.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '))])));\nif (!globalThis.pd.scriptRunActive(${run})) throw new Error("Script cancelled");\n${argument}`;
+      const guarded=`const console=Object.freeze(Object.fromEntries(["log","info","warn","error"].map(name=>[name,(...values)=>globalThis.pd.print(values.map(v=>typeof v==='string'?v:JSON.stringify(v)).join(' '))])));\nif (globalThis[Symbol.for("gpui-pd.script-runs")]?.get(${JSON.stringify(scriptScope)})?.generation!==${run}) throw new Error("Script cancelled");\n${argument}`;
       const url=URL.createObjectURL(new Blob([guarded],{type:'text/javascript'}));
       import(url).catch(e=>{if(run===scriptSchedule.generation)scriptLog(`JavaScript: ${e.message??e}`);}).finally(()=>URL.revokeObjectURL(url));return;
     }
@@ -279,19 +374,38 @@ globalThis.pdHost={
       const input=document.createElement('input');input.type='file';input.accept='.json';
       input.onchange=async()=>{try{if(input.files[0])wasm.editor_command('assist',JSON.stringify({action:'load',recording:JSON.parse(await input.files[0].text())}));}catch(e){log(`Open assist failed: ${e.message??e}`);}};input.click();return;
     }
+    if(command==='save-patch-folder'){
+      const request=JSON.parse(argument),directory=patchDirectory;
+      return (async()=>{try{
+        const library=await musicLibrary();let runtime=[];
+        if(node&&engineLoaded){const id=++folderSnapshotId;runtime=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{folderSnapshots.delete(id);reject(Error('Timed out reading patch companion files'));},20000);folderSnapshots.set(id,{resolve,reject,timer});node.port.postMessage({type:'folder-snapshot',id,directory});});}
+        const files=folderFiles(restorePresets(library.files),directory,request.name,request.source,runtime);
+        const folder=request.name.replace(/\.pd$/i,'')||'patch';const result=await saveZip(zipFolder(files,folder),folder+'.zip');
+        log(`${result.pending?'Choose where to save patch folder':'Saved patch folder'}: ${result.name??folder+'.zip'} (${files.length} files)`);
+        return {files:files.length,...result};
+      }catch(error){log(`error: Save Patch Folder: ${error.message??error}`);throw error;}})();
+    }
     if(command==='save'){
       queueMicrotask(()=>{const url=URL.createObjectURL(new Blob([argument],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=wasm.editor_command('title','');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});return;
     }
     if(command==='open'){
       const input=document.createElement('input');input.type='file';input.accept='.pd';
-      input.onchange=async()=>{try{if(input.files[0]){currentExample=null;patchDirectory='/patches';wasm.editor_command('load',await input.files[0].text());wasm.editor_command('document-name',input.files[0].name);log(`Opened ${input.files[0].name}.`);}}catch(e){log(`Open failed: ${e.message??e}`);}};input.click();return;
+      input.onchange=async()=>{try{if(input.files[0]){wasm.editor_command('documents',JSON.stringify({action:'open',source:await input.files[0].text(),name:input.files[0].name,context:JSON.stringify({patchDirectory:'/patches',currentExample:null})}));log(`Opened ${input.files[0].name}.`);}}catch(e){log(`Open failed: ${e.message??e}`);}};input.click();return;
     }
     if(busy){log('Pd is loading; please wait.');return;}busy=true;
-    (async()=>{try{
+    return (async()=>{try{
       if(command==='resume'){dspRequested=true;await initAudio();resumeAudio();}
-      else if(command==='start'){dspRequested=true;const document=JSON.parse(argument);await initAudio();if(!engineLoaded)await loadPatch(document);else post({type:'sync',document,revision:++revision});resumeAudio();}
+      else if(command==='start'){
+        dspRequested=true;const document=JSON.parse(argument);await initAudio();
+        const library=await musicLibrary();
+        if(!libraryMounted){const mounted=waitFor('assets-ready');node.port.postMessage({type:'assets',files:restorePresets(library.files)});await mounted;libraryMounted=true;}
+        const example=playbackProfile&&library.manifest.examples.find(e=>e.id===playbackProfile.id||e.path.split('/').at(-1)===playbackProfile.name);
+        if(!engineLoaded)await loadPatch(document);else post({type:'sync',document,revision:++revision});
+        if(example&&profileApplied!==example.id){currentExample=example;playExample(document);profileApplied=example.id;}
+        resumeAudio();
+      }
       else throw new Error(`Unknown host command: ${command}`);
-    }catch(e){log(`Audio error: ${e.message??e}`);}finally{busy=false;drainExample();}})();
+    }catch(e){log(`Audio error: ${e.message??e}`);throw e;}finally{busy=false;drainExample();}})();
   }
 };
 function windowFullscreenCommand(argument=''){
@@ -300,8 +414,12 @@ function windowFullscreenCommand(argument=''){
   set:value=>wasm.editor_command('chrome',JSON.stringify({fullscreen_controls:value}))
  });
 }
-export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=true}={}) {
-  wasm=api;
+export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=true,session=false,pane=0}={}) {
+  const localCommands=new Set(['event','script-event','meters-reset','engine-loaded','meter-feedback','feedback','array-feedback','gop-feedback','load','sample-info','view-update','view-feedback','live-document','run-patch-script']);
+  wasm={...api,workspace_command:api.editor_command,editor_command:(command,argument='')=>api.editor_pane_command&&(session||localCommands.has(command))?api.editor_pane_command(pane,command,argument):api.editor_command(command,argument)};
+  extraLibraries=libraries.map(base=>new URL(base,document.baseURI));embeddedLibraries=embedded;helpLibrary=help;
+  if(session){for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});return;}
+  registerSessionHost(api,{libraries,embedded,help},import.meta.url,async()=>({pane:0,context:documentContext(),files:await snapshotFolderFiles()}));globalThis.pdHost=editorHost;
   removeWindowFullscreen?.();
   const removeModes=[0,1,2,3].map(id=>installWindowFullscreen(document,()=>{
     const target=windowModeTargets.get(id);if(!target)return null;
@@ -324,7 +442,7 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
   for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});
   extraLibraries=libraries.map(base=>new URL(base,document.baseURI));
   embeddedLibraries=embedded;helpLibrary=help;
-  const command=(name,arg='')=>name==='fullscreen'?windowFullscreenCommand(arg):wasm.editor_command(name,arg);
+  const command=(name,arg='')=>name==='fullscreen'?windowFullscreenCommand(arg):api.editor_command(name,arg);
   const canvasClipboard=()=>wasm.editor_canvas_focused()&&command('editing')==='true';
   for(const type of ['copy','cut','paste'])document.addEventListener(type,event=>{
     if(!canvasClipboard()||!event.clipboardData)return;
@@ -343,19 +461,37 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
     status:()=>JSON.parse(command('status')),
     sourceLine:line=>JSON.parse(command('source-line',line===undefined?'state':String(line))),
     assist:options=>JSON.parse(command('assist',options===undefined?'':JSON.stringify(options))),
+    group:(options={})=>{const result=command("group",JSON.stringify(options));try{return JSON.parse(result);}catch{return result;}},
+    saveGroup:()=>command("group",JSON.stringify({action:"save"})),
+    exportGroup:()=>command("group",JSON.stringify({action:"export"})),
+    openGroup:()=>command("group",JSON.stringify({action:"open"})),
+    openGroupBytes:(bytes,options={})=>openGroupArchive(bytes,options),
+    arrangement:(options={})=>{const result=command('arrangement',JSON.stringify(options));try{return JSON.parse(result);}catch{return result;}},
+    saveArrangement:()=>command('arrangement',JSON.stringify({action:'save'})),
+    openArrangement:()=>command('arrangement',JSON.stringify({action:'open'})),
+    openArrangementBytes:(bytes,options={})=>openArrangementArchive(bytes,options),
+    savePatchFolder:(options={})=>command('save-patch-folder',JSON.stringify(options)),
+    documentSpeech:(document,options={})=>JSON.parse(command('document-command',JSON.stringify({document,action:'speech',argument:JSON.stringify(options)}))),
     speech:options=>JSON.parse(command('speech',options===undefined?'':JSON.stringify(options))), stopAssistant:()=>command('assistant-stop'),
     reference:options=>JSON.parse(command('agent-reference',options===undefined?'':JSON.stringify(options))),
     fit:()=>JSON.parse(command('canvas-view','fit')), unfit:()=>JSON.parse(command('canvas-view','unfit')), canvasView:()=>JSON.parse(command('canvas-view','')),
     setStatus:(text,options={})=>JSON.parse(command('status',JSON.stringify({...options,text,progress:options.progress??null}))),
     dock:options=>JSON.parse(command('dock',options===undefined?'':JSON.stringify(options))),
-    scheduleCommand:(delay,name,argument='')=>{if(!Number.isInteger(delay)||delay<0||delay>60000||!['sidebar','status','chrome','dock'].includes(name))throw Error('Expected a UI command and delay 0..60000 ms');return scriptSchedule.schedule(delay,()=>command(name,typeof argument==='string'?argument:JSON.stringify(argument)));},
+    scheduleCommand:(delay,name,argument='')=>{if(!Number.isInteger(delay)||delay<0||delay>60000||!['sidebar','status','chrome','dock','menu','catalog','help','canvas-view','agent-pointer','session'].includes(name))throw Error('Expected a UI command and delay 0..60000 ms');return scriptSchedule.schedule(delay,()=>command(name,typeof argument==='string'?argument:JSON.stringify(argument)));},
     scriptRunActive:run=>run===scriptSchedule.generation,
     scheduleMessage:(delay,receiver,selector,values=[])=>scriptSchedule.schedule(delay,()=>send(receiver,selector,values)),
-    start:()=>pdHost.dispatch('start',command('live-document')),stop:()=>pdHost.dispatch('stop',''),
+    start:()=>command('start'),stop:()=>command('stop'),
     meters:()=>JSON.parse(command('meters')),
     source:()=>command('source'),snapshot:()=>JSON.parse(command('snapshot')),current:()=>JSON.parse(command('current')),
-    load:source=>{currentExample=null;return command('load',source);},enter:index=>command('enter',String(index)),parent:()=>command('parent'),
-    examples:async()=>(await musicLibrary()).manifest.examples,openExample,playExample:()=>pdHost.dispatch('play-example',''),
+    menu:(options={})=>JSON.parse(command('menu',JSON.stringify(options))),
+    catalog:(options={})=>JSON.parse(command('catalog',JSON.stringify(options))),
+    help:(options={})=>JSON.parse(command('help',JSON.stringify(options))),
+    scratch:(options={})=>JSON.parse(command('session',JSON.stringify({...options,action:'scratch'}))),
+    session:options=>JSON.parse(command('session',options===undefined?'':JSON.stringify(options))),
+    splitView:options=>JSON.parse(command('split-view',options===undefined?'':JSON.stringify(options))),
+    documents:options=>JSON.parse(command('documents',options===undefined?'':JSON.stringify(options))),
+    load:source=>{currentExample=null;return command('document-open',source);},enter:index=>command('enter',String(index)),parent:()=>command('parent'),
+    examples:async()=>(await musicLibrary()).manifest.examples,openExample,playExample:()=>editorHost.dispatch('play-example',''),
     navigate:id=>command('navigate',String(id)),
     add:(text,x=300,y=150,kind='obj')=>Number(command('add',JSON.stringify({text,x,y,kind}))),
     connect:(from,outlet,to,inlet)=>command('connect',JSON.stringify({from,outlet,to,inlet})),disconnect:index=>command('disconnect',String(index)),
@@ -365,8 +501,8 @@ export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=
     paste:source=>command('paste',source??''),duplicate:()=>command('duplicate'),delete:()=>command('delete'),
     nudge:(x,y)=>command('nudge',JSON.stringify([x,y])),
     connectSelection:()=>command('connect-selection'),triggerize:()=>command('triggerize'),tidy:()=>command('tidy'),
-    sendFloat:(receiver,value)=>{if(!Number.isFinite(value))throw new Error('Expected finite number');send(receiver,'float',[value]);},
-    sendBang:receiver=>send(receiver,'bang'),sendMessage:send,
+    sendFloat:(receiver,value)=>{if(!Number.isFinite(value))throw new Error('Expected finite number');command('message',JSON.stringify({receiver,selector:'float',values:[value]}));},
+    sendBang:receiver=>command('message',JSON.stringify({receiver,selector:'bang',values:[]})),sendMessage:(receiver,selector,values=[])=>command('message',JSON.stringify({receiver,selector,values})),
   });
   setInterval(()=>{if(node&&!busy&&context?.state==='running')node.port.postMessage({type:'arrays'});},250);
 }
@@ -388,13 +524,13 @@ async function mcpCommand(action,argument=''){
     case 'fullscreen':return windowFullscreenCommand(argument);
     case 'fullscreen_controls':return windowFullscreenCommand(argument===''?'':JSON.stringify({enabled:JSON.parse(argument),fullscreen_controls:true}));
     case 'examples':return JSON.stringify((await musicLibrary()).manifest.examples);
-    case 'example':await openExample(argument);return 'accepted';
-    case 'message':{const message=JSON.parse(argument);send(message.receiver,message.selector,message.values??[]);return 'accepted';}
-    case 'levels':return JSON.stringify(Array.from(readEditorLevels()));
-    case 'volume':{const value=Number(argument);if(!argument.trim()||!Number.isFinite(value)||value<0||value>1)throw new Error('Volume must be 0..1');setEditorVolume(value);return '';}
-    case 'mute':if(!['true','false'].includes(argument))throw new Error('Mute must be true or false');setEditorMute(argument==='true');return '';
-    case 'load':currentExample=null;return wasm.editor_command('load',argument);
-    default:return wasm.editor_command(action,argument);
+    case 'example':return (wasm.workspace_command??wasm.editor_command)('example',argument);
+    case 'message':await editorHost.dispatch('message',argument);return 'sent';
+    case 'levels':return globalThis.pd.command('levels');
+    case 'volume':{const value=Number(argument);if(!argument.trim()||!Number.isFinite(value)||value<0||value>1)throw new Error('Volume must be 0..1');globalThis.pd.command('volume',String(value));return '';}
+    case 'mute':if(!['true','false'].includes(argument))throw new Error('Mute must be true or false');globalThis.pd.command('mute',argument);return '';
+    case 'load':currentExample=null;return wasm.editor_command('document-open',argument);
+    default:return globalThis.pd.command(action,argument);
   }
 }
 /** Explicitly authorize this browser tab to connect to a local MCP relay. */
@@ -403,3 +539,5 @@ export function connectEditorMcp(options){if(!mcpAllowed)throw new Error('MCP is
 export function disconnectEditorMcp(){mcpBridge?.disconnect();mcpBridge=null;wasm?.mcp_editor_command('editor','mcp-connection','');}
 
 export function screenshotEditor(argument=''){if(!wasm)throw new Error('Editor is still starting');return captureEditorScreenshot(wasm,argument);}
+
+export function disposeEditorSession(){scriptRuns.delete(scriptScope);sessionDisposed=true;outgoing=[];currentExample=null;playbackProfile=null;outputGain?.disconnect();outputGain=null;capturedTouches.clear();for(const request of folderSnapshots.values()){clearTimeout(request.timer);request.reject(Error("Document session closed"));}folderSnapshots.clear();libraryPromise=null;embeddedLibraries=[];if(node)node.port.onmessage=null;scriptSchedule.cancel();node?.disconnect();void context?.close();node=null;context=null;for(const type of ['pointerdown','keydown'])document.removeEventListener(type,resumeAudio,{capture:true});}

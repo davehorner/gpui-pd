@@ -37,12 +37,24 @@ pub(crate) fn mcp_panel_available()->bool{
 mod assistant_view;
 mod assistant_scene;
 mod narration_comment;
+mod tour_layout;
+mod assistant_document;
+mod floating_assistant;
+mod overlay_window;
+mod window_state;
+mod settings;
+mod split_view;
+mod session_document;
+#[cfg(target_family="wasm")]
+mod browser_session;
 mod assistant_console;
 mod assistant_catalog;
 mod virtual_pointer;
 mod speech;
 #[cfg(target_family="wasm")]
 mod device_speech_web;
+#[cfg(all(not(target_family="wasm"),any(windows,target_os="android",target_os="macos")))]
+mod device_speech_pcm;
 #[cfg(all(feature="mcp",not(target_family="wasm")))]
 mod codex_chat;
 #[cfg(all(feature="mcp",not(target_family="wasm")))]
@@ -51,6 +63,12 @@ mod remote_assistant;
 mod capture;
 mod source_edit;
 mod companions;
+#[cfg(feature="ui")]mod arrangement;
+#[cfg(all(feature="native-host",not(target_family="wasm")))]mod group_format;
+#[cfg(all(feature="native-host",not(target_family="wasm")))]mod group_archive;
+#[cfg(all(feature="native-host",not(target_family="wasm")))]mod arrangement_archive;
+#[cfg(all(feature="native-host",not(target_family="wasm")))]
+mod patch_folder;
 mod monitor;
 #[cfg(all(feature="native-host",not(target_family="wasm")))]
 mod native_js;
@@ -71,6 +89,20 @@ pub use workspace::PdMenuAction;
 /// Services supplied by the application hosting an editor. Implementations may
 /// route audio, files and scripts without giving the editor application ownership.
 pub trait EditorHost {
+    /// Hosts with a shared audio graph apply master gain once, after document mixing.
+    fn configure_session_mix(&self,_gain:f32,_muted:bool,_master:f32,_master_muted:bool)->bool{false}
+    fn session_mix_levels(&self)->Option<[f32;7]>{None}
+    /// Discover or connect document audio ports in a shared native session.
+    fn session_audio_routes(&self,_request:&str)->Result<Option<String>,String>{Ok(None)}
+    fn delivered_assets(&self)->std::collections::BTreeMap<String,Vec<u8>>{Default::default()}
+    fn prepare_playback(&self,_name:&str,_sample_id:Option<&str>){}
+    fn fork_session(&self,_id:u64)->Result<std::rc::Rc<dyn EditorHost>,String>{Err("This host does not support independent Pd sessions".into())}
+    fn document_context(&self)->Option<String>{None}
+    fn companion_context(&self,context:Option<String>)->Option<String>{context}
+    fn release_session(&self)->Result<(),String>{self.dispatch("stop","")}
+    fn restore_document_context(&self,_context:&str)->Result<(),String>{Ok(())}
+    fn load_settings(&self)->Result<Option<String>,String>{crate::settings::read()}
+    fn save_settings(&self,text:&str)->Result<(),String>{crate::settings::write(text)}
     /// Companion image bytes, resolved by the host within the opened library.
     fn asset_bytes(&self,_name:&str)->Option<Vec<u8>>{None}
     /// Offline tour data resolved relative to the mounted application library.
@@ -88,6 +120,17 @@ pub struct BrowserHost;
 #[wasm_bindgen::prelude::wasm_bindgen(module="/web/help-audition.js")]
 extern "C" {#[wasm_bindgen::prelude::wasm_bindgen(js_name=takeHelpResults)] fn browser_help_results()->String;}
 impl EditorHost for BrowserHost {
+    #[cfg(target_family="wasm")]
+    fn release_session(&self)->Result<(),String>{dispatch("release-session","")}
+    fn prepare_playback(&self,name:&str,sample_id:Option<&str>){let _=dispatch("playback-profile",&serde_json::json!({"name":name,"id":sample_id}).to_string());}
+    #[cfg(target_family="wasm")]
+    fn fork_session(&self,id:u64)->Result<std::rc::Rc<dyn EditorHost>,String>{crate::browser_session::BrowserSession::new(id)}
+    #[cfg(target_family="wasm")]
+    fn document_context(&self)->Option<String>{Some(browser_document_context())}
+    #[cfg(target_family="wasm")]
+    fn companion_context(&self,context:Option<String>)->Option<String>{crate::arrangement::browser_folder_context(context)}
+    #[cfg(target_family="wasm")]
+    fn restore_document_context(&self,context:&str)->Result<(),String>{restore_browser_document_context(context);Ok(())}
     #[cfg(target_family="wasm")]
     fn take_help_results(&self)->Vec<serde_json::Value>{serde_json::from_str(&browser_help_results()).unwrap_or_default()}
     fn dispatch(&self, command: &str, argument: &str) -> Result<(), String> { dispatch(command, argument) }
@@ -127,11 +170,16 @@ pub fn set_active(active: bool) {
     let _=changed;
 }
 pub fn retain_application(handle: ApplicationHandle) { APPLICATION.with(|app| *app.borrow_mut() = Some(handle)); }
+pub(crate) fn set_active_editor(editor:&Entity<Editor>){EDITOR.with(|current|*current.borrow_mut()=Some(editor.clone()));}
 #[cfg(target_family="wasm")]
 #[wasm_bindgen::prelude::wasm_bindgen(module="/web/embedded-host.js")]
 extern "C" {
     #[wasm_bindgen::prelude::wasm_bindgen(js_name=preparePdEditorHost)]
     pub fn prepare_browser_host(libraries:&str);
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=pdEditorDocumentContext)]
+    fn browser_document_context()->String;
+    #[wasm_bindgen::prelude::wasm_bindgen(js_name=restorePdEditorDocumentContext)]
+    fn restore_browser_document_context(context:&str);
     #[wasm_bindgen::prelude::wasm_bindgen(js_name=preparePdEditorHost)]
     pub fn prepare_browser_host_with_library(libraries:&str,manifest:&str,assets:&[u8]);
     #[wasm_bindgen::prelude::wasm_bindgen(js_name=setPdEditorActive)]
@@ -230,7 +278,7 @@ fn launch(cx: &mut App) {
     });
     gpui_kit::open_window(
         WindowOptions {
-            window_bounds: initial_bounds.map(WindowBounds::Windowed),
+            window_bounds: window_state::bounds("main",cx).or_else(||initial_bounds.map(WindowBounds::Windowed)),
             titlebar: Some(TitlebarOptions {
                 title: Some("gpui-pd".into()),
                 ..Default::default()
@@ -243,6 +291,11 @@ fn launch(cx: &mut App) {
             let editor = cx.new(|cx| Editor::new(window, cx));
             EDITOR.with(|e| *e.borrow_mut() = Some(editor.clone()));
             let workspace=cx.new(|cx| Workspace::new(editor, window, cx));
+            #[cfg(any(target_os="windows",target_os="macos",target_os="linux"))]
+            workspace.update(cx,|workspace,cx|{
+                workspace.fullwindow_command(r#"{"enabled":true,"fullwindow_controls":true}"#,window,cx)
+                    .expect("Configure desktop fullwindow controls");
+            });
             #[cfg(not(target_family="wasm"))]
             {let workspace=workspace.downgrade();cx.defer(move|cx|{
                 // Startup opens one bundled upstream example; timed catalog playback is opt-in.
@@ -285,7 +338,7 @@ pub fn editor_command(command: &str, argument: &str) -> Result<String, JsValue> 
     APPLICATION.with(|app| {
         if let Some(app) = app.borrow().as_ref() {
             app.update(|cx| {
-                if crate::assist::allowed(command)||matches!(command,"assist"|"new"|"speech"|"narrate"|"assistant-stop"|"agent-pointer"|"catalog"|"capture-view"|"assistant"|"help"|"help-metadata"|"chrome"|"fullwindow"|"fullscreen"|"fullscreen_controls"|"javascript"|"sidebar"|"status"|"dock"){result=control::execute("editor",command,argument,cx);return;}
+                if crate::assist::allowed(command)||matches!(command,"group"|"arrangement"|"assist"|"new"|"speech"|"narrate"|"assistant-stop"|"agent-pointer"|"catalog"|"capture-view"|"assistant"|"help"|"help-examples"|"help-metadata"|"chrome"|"fullwindow"|"fullscreen"|"fullscreen_controls"|"javascript"|"sidebar"|"status"|"dock"|"menu"|"session"|"split-view"|"documents"){result=control::execute("editor",command,argument,cx);return;}
                 EDITOR.with(|e| {
                     if let Some(editor) = e.borrow().as_ref() {
                         result = editor.update(cx, |e, cx| e.command(command, argument, cx));
@@ -296,6 +349,9 @@ pub fn editor_command(command: &str, argument: &str) -> Result<String, JsValue> 
     });
     result.map_err(|e| JsValue::from_str(&e))
 }
+#[cfg(target_family="wasm")]
+#[wasm_bindgen]
+pub fn editor_pane_command(key:u32,command:&str,argument:&str)->Result<String,JsValue>{let mut result=Err("Editor is still starting".to_owned());APPLICATION.with(|app|if let Some(app)=app.borrow().as_ref(){app.update(|cx|result=crate::control::pane_command(key as u64,command,argument,cx));});result.map_err(|e|JsValue::from_str(&e))}
 
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen]
@@ -391,3 +447,6 @@ pub fn mcp_editor_command(workspace:&str,action:&str,argument:&str)->Result<Stri
 
 #[cfg(all(feature="mcp",not(target_family="wasm")))]
 mod mcp_remote;
+
+/// Saved native main-window geometry for applications embedding the Pd workspace.
+pub fn restored_window_bounds(cx:&App)->Option<WindowBounds>{window_state::bounds("main",cx)}

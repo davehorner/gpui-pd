@@ -8,13 +8,13 @@ const WIDTH:f32=180.;
 const HEIGHT:f32=112.;
 pub(crate) enum Event{Mute,Close,Volume(u8)}
 pub(crate) struct VuMonitor{
-    pub source_pd:bool,pub muted:bool,volume:u8,levels:Levels,
+    pub breakout:crate::overlay_window::Breakout,pub source_pd:bool,pub muted:bool,volume:u8,levels:Levels,
     hold:[f32;2],held_at:[u32;2],last_update:u32,
     position:Option<[f32;2]>,drag:Option<[f32;2]>,sliding:bool,
 }
 impl EventEmitter<Event> for VuMonitor{}
 impl VuMonitor{
-    pub fn new()->Self{let now=0;Self{source_pd:false,muted:false,volume:40,levels:Default::default(),hold:[-100.;2],held_at:[now;2],last_update:now,position:None,drag:None,sliding:false}}
+    pub fn new()->Self{let now=0;Self{breakout:crate::overlay_window::Breakout::new("vu-monitor"),source_pd:false,muted:false,volume:40,levels:Default::default(),hold:[-100.;2],held_at:[now;2],last_update:now,position:{let saved=crate::window_state::get("vu-monitor");if saved.detached{None}else{saved.overlay}},drag:None,sliding:false}}
     pub fn update_levels(&mut self,levels:Levels,pd:bool,muted:bool,volume:u8,cx:&mut Context<Self>){
         let now=self.last_update.wrapping_add(1);let dt=0.033;self.last_update=now;
         if self.source_pd!=pd{self.hold=[-100.;2];self.held_at=[now;2];}
@@ -28,29 +28,36 @@ impl VuMonitor{
         let (origin,width)=self.geometry(size);
         cx.emit(Event::Volume((((f32::from(position.x)-origin[0]-5.)/(width-10.)).clamp(0.,1.)*100.).round() as u8));
     }
-    pub fn drag_to(&mut self,position:Point<Pixels>,size:Size<Pixels>,cx:&mut Context<Self>){
+    pub fn drag_to(&mut self,position:Point<Pixels>,window:&mut Window,cx:&mut Context<Self>){
+        let size=window.viewport_size();
         if self.sliding{self.slide(position,size,cx);}
-        else if let Some(offset)=self.drag{self.position=Some([f32::from(position.x)+offset[0],f32::from(position.y)+offset[1]]);cx.notify();}
+        else if let Some(offset)=self.drag{let at=[f32::from(position.x)+offset[0],f32::from(position.y)+offset[1]];self.position=Some(at);crate::window_state::update("vu-monitor",cx,|p|p.overlay=Some(at));
+            if crate::overlay_window::Breakout::supported()&&!self.breakout.active()&&crate::overlay_window::outside_fraction([at[0],at[1],WIDTH,HEIGHT],[f32::from(size.width),f32::from(size.height)])>0.100001{self.end_drag();self.breakout.detach(cx.entity(),"gpui-pd - VU monitor",[at[0],at[1],WIDTH,HEIGHT],window,cx);self.position=None;crate::window_state::update("vu-monitor",cx,|p|p.overlay=None);}cx.notify();}
     }
     pub fn end_drag(&mut self){self.drag=None;self.sliding=false;}
     pub fn dragging(&self)->bool{self.drag.is_some()||self.sliding}
     pub fn geometry(&self,size:Size<Pixels>)->([f32;2],f32){
+        if self.breakout.active(){return ([0.,28.],WIDTH.min(f32::from(size.width)));}
         let width=WIDTH.min(f32::from(size.width));
         let right=(f32::from(size.width)-width-8.).max(0.);
         let bottom=(f32::from(size.height)-HEIGHT-8.).max(24.);
         let position=self.position.unwrap_or([right,bottom]);
-        ([position[0].clamp(0.,right),position[1].clamp(24.,bottom)],width)
+        (if self.drag.is_some()&&crate::overlay_window::Breakout::supported(){position}else{[position[0].clamp(0.,right),position[1].clamp(24.,bottom)]},width)
     }
 }
 impl Render for VuMonitor{
-    fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+    fn render(&mut self,window:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+        self.breakout.restore(cx.entity(),"gpui-pd - VU monitor",[0.,0.,WIDTH,HEIGHT],window,cx);
         let fraction=|db:f32|((db+60.)/60.).clamp(0.,1.);
         div().id("floating-vu-monitor").w_full().occlude().rounded_md().border_1().border_color(rgb(0x5b738b))
+            .on_mouse_move(cx.listener(|this,event:&MouseMoveEvent,window,cx|{if this.breakout.active()&&this.dragging(){this.drag_to(event.position,window,cx);}}))
+            .on_mouse_up(MouseButton::Left,cx.listener(|this,_,_,_|this.end_drag()))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,_,_,_|this.end_drag()))
             .bg(rgb(0x111e2d)).text_color(rgb(0xe5edf7)).text_size(px(10.)).shadow_lg()
             .on_mouse_down(MouseButton::Left,cx.listener(|_,_,_,cx|cx.stop_propagation()))
             .child(div().flex().items_center().px_1().border_b_1().border_color(rgb(0x35475c))
                 .child(div().id("vu-drag-handle").flex_1().h(px(28.)).flex().items_center().cursor_move().child(if self.source_pd{"VU · Pd"}else{"VU · Music"})
-                    .on_mouse_down(MouseButton::Left,cx.listener(|this,event:&MouseDownEvent,window,cx|{let (position,_)=this.geometry(window.viewport_size());this.drag=Some([position[0]-f32::from(event.position.x),position[1]-f32::from(event.position.y)]);cx.stop_propagation();})))
+                    .on_mouse_down(MouseButton::Left,cx.listener(|this,event:&MouseDownEvent,window,cx|{if this.breakout.active(){crate::window_mode::WindowMode::move_window(window);return;}let (position,_)=this.geometry(window.viewport_size());this.drag=Some([position[0]-f32::from(event.position.x),position[1]-f32::from(event.position.y)]);cx.stop_propagation();})))
                 )
             .child(div().flex().flex_col().gap_1().p_1().children((0..2).map(|i|{
                 let color=if self.levels.rms[i]>=-3.{0xed6666}else if self.levels.rms[i]>=-12.{0xeac65a}else{0x54d2aa};

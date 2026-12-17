@@ -298,6 +298,9 @@ impl Node {
             "inlet" | "inlet~" | "r" | "receive" | "r~" | "receive~" | "loadbang" => (0, 1),
             "outlet" | "outlet~" | "s" | "send" | "s~" | "send~" | "print" => (1, 0),
             "+" | "-" | "*" | "/" | "+~" | "-~" | "*~" | "/~" | "osc~" | "phasor~" => (2, 1),
+            // Both expose a cutoff inlet. In upstream Pd 0.57 lop~ accepts
+            // an audio-rate cutoff; hip~ keeps its float cutoff inlet.
+            "lop~" | "hip~" => (2, 1),
             _ => (1, 1),
         }
     }
@@ -1119,4 +1122,10 @@ fn pack_and_unpack_ports_follow_creation_arguments() {
     assert_eq!(patch.ports(0),(2,1));assert_eq!(patch.ports(1),(1,2));
     assert_eq!(patch.ports(2),(1,1));assert_eq!(patch.ports(3),(16,1));
     assert_eq!(patch.ports(4),(1,3));assert_eq!(patch.ports(5),(0,3));
+}
+
+#[test]
+fn one_pole_filters_expose_the_cutoff_inlet() {
+    let patch=Patch::parse("#N canvas 0 0 100 100 12;#X obj 0 0 lop~ 2400;#X obj 0 30 hip~ 60;").unwrap();
+    assert_eq!(patch.ports(0),(2,1));assert_eq!(patch.ports(1),(2,1));
 }

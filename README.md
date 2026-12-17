@@ -167,7 +167,7 @@ there is no separate runtime or song asset executable.
 Prerequisites: Rust, Git, Python 3 and a native Rust build toolchain. On Windows:
 
 ```powershell
-# Once: install workspace-local Emscripten 7.0.4 and wasm-bindgen 0.2.127,
+# Once: install workspace-local Emscripten 7.0.4 and wasm-bindgen 0.2.130,
 # obtain the pinned official Pd checkout, and install the Rust WASM target.
 .\scripts\setup.ps1
 
@@ -399,7 +399,7 @@ Click either `[text define -k name]` in Run mode (or double-click in Edit mode) 
 
 The JavaScript console is available on desktop and Android with `native-host`, and in WASM with browser JavaScript. Open **Window > JavaScript Console**. **Inspect example** reports the current patch without changing it. **Demo example** is the default script; **Run JavaScript** loads the editor demo, changes frequency and triggers a waveform change each second for 15 seconds, then closes the gate to silence the voice. Replaying cancels the previous run. The patchÃ¢â‚¬â„¢s **js demo** bang runs its embedded `[text define -k demo]` script via `[js demo]`; click either the `[js demo]` object or its text object to read or edit it. Another bang cancels the prior animation and restarts its timing. `pd.scheduleMessage(delayMs, receiver, selector, values)` schedules Pd messages without blocking the UI. **Stop** pauses it. Native evaluation uses QuickJS with a fresh context per Run, a one-second execution limit, and bounded memory; JavaScript errors appear below the source. The same `pd` editing API applies to the current abstraction view.
 
-The optional native GPUI Shell panel uses GPUI Shell 0.13.0 with its QuickJS/JIT runtime:
+The optional native GPUI Shell panel uses GPUI Shell 1.0.0 with its QuickJS/JIT runtime:
 
 ```powershell
 cargo run --features shell
@@ -545,3 +545,41 @@ Build and development commands are available in the root [justfile](justfile), f
 The MCP chat has an opt-in **Read aloud** toggle using installed device voices. Native platforms use the MIT-licensed `lector-tts` Rust crate; WASM uses retained Web Speech API callbacks. Tours narrate each visible pointer target and wait for speech completion before moving on, at the current zoom. **Stop** cancels both narration and movement. While active, the status bar shows virtual-pointer coordinates and speech state; click it to stop. Device voice availability varies by platform. No OpenAI speech API key or usage charge is required.
 
 Assistant tours can highlight referenced controls in translucent yellow and show their live Pd source lines. The embedded assistant draws visible cable previews between measured ports before connecting objects; whole-source replacement is rejected for assistant edits. Tour and editing skills are included in fresh sessions.
+
+### Save Patch Folder
+
+File > Save Patch Folder exports the active patch with its companion files. Desktop asks for a new destination directory. Android exports a ZIP to Downloads (Android 8/9 use the system file picker); browsers download a ZIP. The export keeps nested paths and binary files, including abstractions, audio, JavaScript, presets and `.assist.json` files. The active `.pd` uses its current live source rather than its original disk/library bytes. Browser exports include companion files written by the running Pd worklet.
+
+The folder rooted at the active document directory is copied recursively; assets outside that directory are not implicitly copied. Keep portable companion files beneath the patch folder and use relative paths. Standard Pd/ELSE/Cyclone objects still require the corresponding engine extensions. This is an export of a patch folder, not a save of the entire multi-document workspace. Desktop requires a new destination and rejects symbolic links rather than following them outside the project. Export does not overwrite the source project or clear its unsaved-change marker.
+
+JavaScript: `pd.savePatchFolder()` opens the desktop chooser or exports a ZIP. Desktop automation can use `pd.savePatchFolder({destination:"/absolute/new-folder"})`; MCP provides the same `save-patch-folder` command.
+
+Regression checks: `node scripts/test-patch-folder.mjs` tests ZIP content/transport; native folder snapshot tests run with `cargo test --lib --features native-host`.
+
+For an interactive desktop round trip, run `python scripts/test-save-patch-folder.py --url <local-MCP-url>`. It creates a disposable nested fixture, exports it, verifies the files, reopens it and checks stereo audio. Android hosts should use the updated `scripts/pd-shell/PdDeviceWindow.java` ZIP-download bridge.
+
+### Groups
+
+File > **New Group** creates an explicit collection. **Add Patch to Group** or **Duplicate Group Instance** adds an independent instance of the current patch. Opening examples or help does not enroll them. Each instance keeps its own edits, controls, volume, mute and playback state. The Group also saves its Session.pd mixer.
+
+**Save Group…** writes a desktop directory containing `pd-group.json` and an `assets/` content store. **Export Group…** writes a `.pd-group.zip`; Android and WASM use ZIP downloads for both Save and Export. **Open Group…** accepts a directory, manifest or ZIP on desktop, and a ZIP on Android/WASM. Reopening asks before replacing unsaved work.
+
+The manifest stores each immutable base patch once and records differences for each instance. Identical companion files share one SHA-256 blob, including files at different nested paths. Assets already delivered with the app are referenced by hash instead of copied into the Group. Reopening requires those exact delivered bytes; a missing or changed asset produces an error rather than silently substituting another version. Custom assets are included once. Re-saving a desktop Group does not rewrite unchanged blobs.
+
+JavaScript: `pd.group({action:"new",name:"My Group"})`, `pd.group({action:"add"})`, `pd.group({action:"duplicate"})`, `pd.saveGroup()`, `pd.exportGroup()` and `pd.openGroup()`. MCP `group` supports `new`, `add`, `duplicate`, `remove`, `select`, `status`, `snapshot`, `save`, `export`, `open` and `import`. Native save/export/open can take an absolute `path`; explicit automation replacement uses `replace:true`.
+
+Regression checks: `node scripts/test-group.mjs` checks differences, deduplicated assets, delivered references, corruption rejection and ZIP interoperability. Native library tests exercise directory save, incremental save, ZIP export and reopen. `python scripts/test-group.py --url <isolated-MCP-url>` tests duplicate instances and the mixer against a live desktop editor after removing access to the original patch folder. These live scripts replace only their designated test workspace.
+
+### Save and reopen an arrangement
+
+File > **Save Arrangement…** writes one portable `.pdarr.zip`. **Open Arrangement…** reopens it as a workspace, including every open tab (even inactive and unsaved patches), Session.pd, Scratch.pd, the selected split panes and their layout, active document, master/channel volume and mute, running/stopped state, and supported live GUI values. Custom session-mixer wiring and comments are preserved. Opening asks before replacing unsaved work. Saving the archive leaves the original patch files and dirty markers unchanged.
+
+Each document's companion directory is included recursively, with nested abstractions, audio, JavaScript, presets and assist files. Shared folders are stored once; browser sessions with different runtime companion data get separate copies. Keep dependencies beneath these directories and use relative paths. Archives contain patch data and assets, not the Pd engine or extensions; the receiving app needs the same object support. Playback restarts from the restored patches and controls, rather than resuming an exact DSP memory/sample position. External devices and remote network services are not recreated.
+
+Desktop saves/opens an archive using native file dialogs. Android saves to Downloads and opens through the system document picker; WASM downloads and imports the same ZIP format. Extracted companions use a fresh temporary desktop folder or an isolated browser worklet directory. Maximum archive payload: 512 MiB. Invalid manifests, duplicate/unsafe paths and checksum errors are rejected before replacing the open documents.
+
+JavaScript: `pd.arrangement()` inspects the workspace; `pd.saveArrangement()` and `pd.openArrangement()` open the platform file flow. MCP `arrangement` accepts `snapshot`, `save` and `open`; native automation can pass an absolute `path`. Use `replace:true` only when replacement of unsaved work is intended.
+
+Tests: `node scripts/test-arrangement.mjs` checks portable ZIP data and browser session isolation. `python scripts/test-arrangement.py --url <isolated-MCP-url>` replaces an isolated editor with a five-document fixture, removes access to the original companions, and verifies two reopen cycles, custom mixer data, unsaved tabs, controls, layout, clocks and stereo output.
+
+Concurrent assistant-tool regression: `python scripts/test-concurrent-platforms.py --url <relay-MCP-url>` replaces the listed test workspaces with disposable two-document arrangements. Back up native work first. It checks six simultaneous device voices across desktop, Android and WASM, pointer/wire previews, object creation, connection and editing during narration, independent Stop, and cleanup. This exercises the assistant/MCP execution path without model calls. The Android 50-document recovered arrangement remains a known low-memory stress failure; passing the smaller concurrent test does not establish that larger-workspace limit.

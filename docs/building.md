@@ -5,7 +5,7 @@ The root justfile follows the Python-driven conventions in gpui-pd-chord-bank. P
 | Command | Result |
 | --- | --- |
 | `just doctor` | Tool locations and platform/features |
-| `just setup` | Pinned Emscripten 7.0.4, wasm-bindgen 0.2.127, Rust WASM target |
+| `just setup` | Pinned Emscripten 7.0.4, wasm-bindgen 0.2.130, Rust WASM target |
 | `just run` | Existing scripts/help-browser JavaScript app through the local Pd shell |
 | `just dev` | Same app with JavaScript hot reload |
 | `just run "../Live-Electronics-Tutorial/app"` | Another shell app through this checkout's current host |
@@ -29,6 +29,12 @@ The root justfile follows the Python-driven conventions in gpui-pd-chord-bank. P
 Native builds require the platform GPUI/audio development libraries. `windows`, `macos` and `linux` recipes must be run on their corresponding OS; these build executables, not signed installers. GStreamer is excluded from the default feature set. Customize native features using, for example, `just --set features shell-bindings,ext-else,ext-cyclone host`. Use `just help-none native` or `just help-none web-ui` to disable runtime help. The regular Pages build retains runtime help support.
 
 With the default `mcp` feature, `run` and `dev` start a localhost endpoint on a random port and record its URL/PID in target/mcp-runtime.json. `just mcp-info` reads it. Existing GPUI_PD_MCP_PORT / GPUI_PD_MCP_INFO_FILE environment settings take precedence; remote bridges additionally need your session token. The entry points use Cargo's normal dependency tracking, including new untracked source modules.
+
+## Dependency compatibility
+
+The workspace uses GPUI Kit/Shell 1.0.0 and QuickJS 0.15.1. A local `vendor/gpui-shell` override updates the shell's QuickJS requirements so native builds link one C engine. `vendor/accesskit_windows_034` ports the existing stale-window accessibility fix to the AccessKit 0.34 API used by GPUI 1.0. Keep these overrides until upstream releases include the corresponding changes; details are in each directory's `PATCH.md`.
+
+The WASM Rust bindings and workspace-local CLI both use wasm-bindgen 0.2.130. Run `just setup` after upgrading an older checkout. For optional GStreamer builds and tests on Windows, prepend the SDK's `bin` directory to `PATH` as shown in [the media backend setup](media-gstreamer.md), so unrelated DLLs elsewhere on `PATH` do not shadow the SDK runtime.
 
 ## Android recordings
 

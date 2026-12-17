@@ -10,6 +10,8 @@ struct Endpoint {
     assist:std::rc::Rc<RefCell<crate::assist::Session>>,
 }
 thread_local! { static ENDPOINTS: RefCell<BTreeMap<String,Endpoint>>=RefCell::new(BTreeMap::new()); }
+pub(crate) fn activate_editor(editor:&Entity<crate::Editor>){ENDPOINTS.with(|entries|{for entry in entries.borrow_mut().values_mut(){entry.editor=editor.downgrade();}});crate::set_active_editor(editor);}
+pub(crate) fn pane_command(key:u64,command:&str,argument:&str,cx:&mut App)->Result<String,String>{let workspace=ENDPOINTS.with(|entries|entries.borrow().get("editor").and_then(|e|e.workspace.upgrade())).ok_or("Workspace closed")?;let editor=workspace.update(cx,|w,cx|w.pane_event_target(key,command,argument,cx))?;if let Some(editor)=editor{editor.update(cx,|e,cx|e.command(command,argument,cx))}else{Ok(String::new())}}
 pub(crate) fn register(editor: &Entity<crate::Editor>, examples: &[crate::library::Example], workspace:WeakEntity<crate::Workspace>,window:AnyWindowHandle) {
     ENDPOINTS.with(|entries| {
         entries.borrow_mut().insert(
@@ -42,20 +44,48 @@ pub(crate) fn execute(
     if action == "workspaces" {
         return ENDPOINTS.with(|entries|Ok(serde_json::to_string(&entries.borrow().iter().filter(|(_,entry)|entry.editor.upgrade().is_some()).map(|(id,_)|serde_json::json!({"id":id,"ready":true,"platform":std::env::consts::OS})).collect::<Vec<_>>()).unwrap()));
     }
-    let endpoint = ENDPOINTS
-        .with(|entries| entries.borrow().get(id).cloned())
+    if action=="document-command"{
+        let request:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;
+        let document=request["document"].as_u64().ok_or("Document pane key required")?;
+        let action=request["action"].as_str().ok_or("Document action required")?;
+        if !matches!(action,"audio-route"|"current"|"source"|"controls"|"console"|"levels"|"canvas-view"|"agent-pointer"|"agent-reference"|"agent-wire"|"wire-geometry"|"add"|"edit-object"|"connect"|"disconnect"|"select"|"selection"|"delete"|"interact"|"enter"|"parent"|"undo"|"redo"|"title"|"capture-view"|"screenshot"|"narrate"|"speech"|"narration-comment"|"thinking-comment"|"progress-comment"|"tour-comment"|"assist-target"){return Err("This action is workspace-wide; use the workspace command".into());}
+        return execute(&format!("{id}/pane/{document}"),action,request["argument"].as_str().unwrap_or(""),cx);
+    }
+    let (base,pane)=if let Some((base,key))=id.rsplit_once("/pane/"){(base,Some(key.parse::<u64>().map_err(|_|"Invalid document pane key")?))}else{(id,None)};
+    let mut endpoint = ENDPOINTS
+        .with(|entries| entries.borrow().get(base).cloned())
         .ok_or("Unknown workspace")?;
+    if let Some(key)=pane{
+        let workspace=endpoint.workspace.upgrade().ok_or("Workspace closed")?;
+        endpoint.editor=workspace.update(cx,|w,cx|w.assistant_document_target(key,cx))?.downgrade();
+    }
+    if let Some(key)=pane{if action=="agent-pointer"&&!argument.is_empty()&&argument!="state"{endpoint.workspace.upgrade().ok_or("Workspace closed")?.read(cx).assistant_pointer_slot(key,cx)?;}}
+    if action=="audio-route"{
+        let workspace=endpoint.workspace.upgrade().ok_or("Workspace closed")?;let document=pane.unwrap_or_else(||workspace.read(cx).split_active());
+        let mut request:serde_json::Value=if argument.is_empty(){serde_json::json!({"action":"routing"})}else{serde_json::from_str(argument).map_err(|e|e.to_string())?};
+        if !request.is_object()||request["document"].as_u64().is_some_and(|key|key!=document)||request["from"].as_u64().is_some_and(|key|key!=document){return Err("Audio routes may only change this document's output".into());}
+        if !matches!(request["action"].as_str().unwrap_or("connect"),"connect"|"disconnect"|"routing"){return Err("Use connect, disconnect or routing".into());}
+        if request.get("action").is_none(){request["action"]="connect".into();}request["document"]=document.into();
+        return endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|w.session_command(&request.to_string(),window,cx))).map_err(|e|e.to_string())?;
+    }
     let editor = endpoint.editor.upgrade().ok_or("Editor has closed")?;
     if action=="assist" {return assist_command(id,&endpoint,argument,cx)}
     let spoken=if action=="narrate"{Some(argument.to_owned())}else if action=="speech"{serde_json::from_str::<serde_json::Value>(argument).ok().filter(|v|v["action"]=="speak").and_then(|v|v["text"].as_str().map(str::to_owned))}else{None};
     if let Some(text)=spoken.filter(|s|!s.trim().is_empty()){execute(id,"narration-comment",&text,cx)?;}
     let result=match action {
-        "new"=>{if let Some(workspace)=endpoint.workspace.upgrade(){workspace.update(cx,|w,cx|w.leave_help(cx));}editor.update(cx,|e,cx|e.command("new","",cx))},
-        "speech"=>{let result=crate::speech::command(argument);if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}result},
-        "narrate"=>crate::speech::command(&serde_json::json!({"action":"speak","text":argument}).to_string()),
-        "assistant-stop"=>{execute(id,"thinking-comment","false",cx)?;execute(id,"narration-comment","",cx)?;endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.stop_assistant(cx));Ok("stopped".into())},
+        "new"|"load"=>{if let Some(workspace)=endpoint.workspace.upgrade(){workspace.update(cx,|w,cx|w.leave_help(cx));}editor.update(cx,|e,cx|e.command(if action=="load"{"document-open"}else{"new"},argument,cx))},
+        "documents"=>{if !argument.is_empty(){let request:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;if matches!(request["action"].as_str(),Some("open"|"select"|"close")){if let Some(workspace)=endpoint.workspace.upgrade(){workspace.update(cx,|w,cx|w.leave_help(cx));}}}editor.update(cx,|e,cx|e.command("documents",argument,cx))},
+        "speech"=>{let result=crate::speech::command_for(&editor.read(cx).speech_channel(),argument);if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}result},
+        "narrate"=>crate::speech::command_for(&editor.read(cx).speech_channel(),&serde_json::json!({"action":"speak","text":argument}).to_string()),
+        "assistant-stop"=>{execute(id,"progress-comment","",cx)?;execute(id,"thinking-comment","false",cx)?;execute(id,"narration-comment","",cx)?;endpoint.assist.borrow_mut().stop();endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.stop_assistant(cx));Ok("stopped".into())},
         "user-pointer"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.user_pointer_command(argument,cx)),
+        "progress-comment"|"thinking-comment" if pane.is_none()=>endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.assistant_annotation(action,argument,cx)),
+        "agent-pointer" if pane.is_some()=>{
+            let argument=if argument.is_empty()||argument=="state"{argument.to_owned()}else{let mut value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;if value["space"].as_str().is_some_and(|s|s!="canvas"){return Err("A document pointer uses canvas space; workspace navigation belongs to the coordinator".into());}value.as_object_mut().ok_or("Expected pointer options")?.remove("space");value.to_string()};
+            let result=editor.update(cx,|e,cx|e.command(action,&argument,cx))?;let mut value:serde_json::Value=serde_json::from_str(&result).map_err(|e|e.to_string())?;value["document"]=pane.unwrap().into();value["space"]="canvas".into();Ok(value.to_string())
+        },
         "agent-pointer"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.agent_pointer_command(argument,cx)),
+        "menu"=>{let workspace=endpoint.workspace.upgrade().ok_or("Workspace closed")?;endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|w.menu_command(argument,window,cx))).map_err(|e|e.to_string())?},
         "catalog"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.catalog_command(argument,cx)),
         "capture-view"=>{let visible=endpoint.workspace.upgrade().ok_or("Workspace has closed")?.read(cx).document_view_visible(cx);let view=editor.update(cx,|editor,cx|editor.command("canvas-view","",cx))?;let mut view:serde_json::Value=serde_json::from_str(&view).map_err(|e|e.to_string())?;view["document_visible"]=visible.into();Ok(view.to_string())},
         "screenshot"=>{
@@ -66,6 +96,12 @@ pub(crate) fn execute(
             #[cfg(not(all(feature="mcp",not(target_family="wasm"))))]
             {Err("Use the browser screenshot host bridge, or enable native mcp screenshot support".into())}
         },
+        "tour-comment" if pane.is_some()=>editor.update(cx,|e,cx|e.command(action,argument,cx)),
+        "tour-comment"=>{let w=endpoint.workspace.upgrade().ok_or("Workspace closed")?;let target=w.read(cx).assistant_panel.read(cx).conversation_target();target.update(cx,|e,cx|e.command(action,argument,cx))},
+        "group"=>{let workspace=endpoint.workspace.upgrade().ok_or("Workspace closed")?;endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|w.group_command(argument,window,cx))).map_err(|e|e.to_string())?},
+        "arrangement"=>{let workspace=endpoint.workspace.upgrade().ok_or("Workspace closed")?;endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|w.arrangement_command(argument,window,cx))).map_err(|e|e.to_string())?},
+        "session"=>{let workspace=endpoint.workspace.upgrade().ok_or("Workspace closed")?;endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|w.session_command(argument,window,cx))).map_err(|e|e.to_string())?},
+        "split-view"=>{let workspace=endpoint.workspace.upgrade().ok_or("Workspace closed")?;endpoint.window.update(cx,|_,window,cx|workspace.update(cx,|w,cx|w.split_command(argument,window,cx))).map_err(|e|e.to_string())?},
         "source-line"=>endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.source_line_command(argument,cx)),
         "assist-caption"=>endpoint.workspace.upgrade().ok_or("Workspace closed")?.update(cx,|w,cx|w.assist_caption(argument,cx)),
         "assistant"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.assistant_command(argument,cx)),
@@ -89,6 +125,7 @@ pub(crate) fn execute(
         "sidebar"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.sidebar_command(argument,cx)),
         "status"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.status_command(argument,cx)),
         "dock"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.dock_command(argument,cx)),
+        "help-examples"=>{crate::library::set_help_examples(serde_json::from_str(argument).map_err(|e|e.to_string())?);Ok(String::new())}
         "help-metadata"=>{crate::help_catalog::set_host_metadata(argument)?;endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.refresh_help_metadata(cx));Ok(String::new())}
         "help"=>endpoint.workspace.upgrade().ok_or("Workspace has closed")?.update(cx,|w,cx|w.help_command(argument,cx)),
         "examples" => serde_json::to_string(&endpoint.examples).map_err(|e| e.to_string()),
@@ -99,7 +136,7 @@ pub(crate) fn execute(
         }
         _ => editor.update(cx, |editor, cx| editor.command(action, argument, cx)),
     };
-    if result.is_ok(){let mut session=endpoint.assist.borrow_mut();if action=="user-pointer"&&!argument.is_empty()&&argument!="state"{session.user_activity();}session.capture(action,argument);}
+    if result.is_ok(){let mut session=endpoint.assist.borrow_mut();if action=="user-pointer"&&!argument.is_empty()&&argument!="state"{session.user_activity();}if let Some(document)=pane{let speech=if action=="speech"{serde_json::from_str::<serde_json::Value>(argument).ok().zip(result.as_ref().ok().and_then(|r|serde_json::from_str::<serde_json::Value>(r).ok())).filter(|(v,_)|v["action"]=="speak").map(|(mut options,state)|{options["voice"]=state["voice"].clone();options["profile"]=state["profile"].clone();options.to_string()})}else{None};session.capture("document-command",&serde_json::json!({"document":document,"action":action,"argument":speech.as_deref().unwrap_or(argument)}).to_string());}else{let speech=if action=="speech"{serde_json::from_str::<serde_json::Value>(argument).ok().zip(result.as_ref().ok().and_then(|r|serde_json::from_str::<serde_json::Value>(r).ok())).filter(|(v,_)|v["action"]=="speak").map(|(mut options,state)|{options["voice"]=state["voice"].clone();options["profile"]=state["profile"].clone();options.to_string()})}else{None};session.capture(action,speech.as_deref().unwrap_or(argument));}}
     result
 }
 pub(crate) fn capture_user_pointer(editor:gpui_kit::EntityId,argument:&str){ENDPOINTS.with(|entries|{let mut seen=std::collections::BTreeSet::new();for entry in entries.borrow().values(){if entry.editor.entity_id()==editor&&seen.insert(std::rc::Rc::as_ptr(&entry.assist) as usize){let mut session=entry.assist.borrow_mut();session.user_activity();session.capture("user-pointer",argument);}}});}
@@ -174,7 +211,8 @@ fn assist_command(id:&str,endpoint:&Endpoint,argument:&str,cx:&mut App)->Result<
                 let patch={let s=endpoint.assist.borrow();let r=s.recording.as_ref().ok_or("Load or record an assist first")?;r.validate()?;restore_state(r)?};
                 execute(id,"assist-restore",&patch,cx)?;
                 let enabled={let session=endpoint.assist.borrow();let recording=session.recording.as_ref().unwrap();recording.speech_enabled()};
-                execute(id,"speech",&serde_json::json!({"enabled":enabled}).to_string(),cx)?;
+                let has_narration=endpoint.assist.borrow().recording.as_ref().unwrap().has_narration();
+                if has_narration{execute(id,"speech",&serde_json::json!({"enabled":enabled}).to_string(),cx)?;}
                 let mut s=endpoint.assist.borrow_mut();s.position=0;s.next=0;
             }
             endpoint.assist.borrow_mut().playing_since=Some(web_time::Instant::now());
@@ -189,7 +227,7 @@ pub(crate) fn assist_tick(cx:&mut App){
     for (id,endpoint) in endpoints {
         if !seen.insert(std::rc::Rc::as_ptr(&endpoint.assist) as usize){continue}
         if crate::speech::state()["speaking"]!=true{
-            if endpoint.editor.upgrade().is_some_and(|e|!e.read(cx).tour_narration_empty()) {let _=execute(&id,"narration-comment","",cx);}
+            if endpoint.editor.upgrade().is_some_and(|e|e.read(cx).tour_narration_finished()) {let _=execute(&id,"narration-comment","",cx);}
         }
         if endpoint.assist.borrow().recording_since.is_some()||endpoint.assist.borrow().playing_since.is_some(){if let Some(w)=endpoint.workspace.upgrade(){w.update(cx,|_,cx|cx.notify());}}
         if endpoint.assist.borrow().recording_since.is_some(){

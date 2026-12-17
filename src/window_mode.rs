@@ -318,7 +318,7 @@ impl WindowMode {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             use windows_sys::Win32::UI::{
                 Input::KeyboardAndMouse::ReleaseCapture,
-                WindowsAndMessaging::{GetCursorPos, HTCAPTION, PostMessageW, WM_NCLBUTTONDOWN},
+                WindowsAndMessaging::{GetCursorPos, HTCAPTION, PostMessageW, SC_MOVE, WM_SYSCOMMAND},
             };
             if let Ok(handle) = HasWindowHandle::window_handle(window) {
                 if let RawWindowHandle::Win32(handle) = handle.as_raw() {
@@ -330,8 +330,12 @@ impl WindowMode {
                             ((cursor.y as u32 & 0xffff) << 16) | (cursor.x as u32 & 0xffff);
                         PostMessageW(
                             handle.hwnd.get() as *mut std::ffi::c_void,
-                            WM_NCLBUTTONDOWN,
-                            HTCAPTION as usize,
+                            // Enter the native move command directly. Posting
+                            // another caption press re-enters GPUI's mouse
+                            // handlers, which can consume it before Windows
+                            // starts moving the window.
+                            WM_SYSCOMMAND,
+                            (SC_MOVE | HTCAPTION as u32) as usize,
                             position as isize,
                         );
                     }

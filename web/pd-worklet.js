@@ -46,7 +46,13 @@ class PureDataProcessor extends AudioWorkletProcessor {
   handle(data) {
     try {
       const e=this.engine,a=this.api;
-      if(data.type==='help-capture-begin'){this.helpCapture=new AuditionAudio(sampleRate,data.seconds);}
+      if(data.type==='folder-snapshot'){
+        try{const root=data.directory;if(!/^\/(pd|patches)(\/|$)/.test(root)||root.split('/').includes('..'))throw Error('Invalid export directory');
+          const files=[];const walk=dir=>{for(const name of e.FS.readdir(dir)){if(name==='.'||name==='..')continue;const path=dir+'/'+name;const stat=e.FS.lstat(path);if(e.FS.isLink(stat.mode))throw Error('Cannot export symbolic links');if(e.FS.isDir(stat.mode))walk(path);else if(e.FS.isFile(stat.mode))files.push({path,bytes:new Uint8Array(e.FS.readFile(path))});}};
+          walk(root.replace(/\/$/,''));this.port.postMessage({type:'folder-snapshot',id:data.id,files},files.map(f=>f.bytes.buffer));
+        }catch(error){this.port.postMessage({type:'folder-snapshot',id:data.id,error:String(error.message??error)});}
+      }
+      else if(data.type==='help-capture-begin'){this.helpCapture=new AuditionAudio(sampleRate,data.seconds);}
       else if(data.type==='help-capture-finish'){const capture=this.helpCapture?.finish();this.helpCapture=null;this.port.postMessage({type:'help-capture',report:data.report,capture},capture?[capture.wav]:[]);}
       else if(data.type==='assets') {this.live.mount(data.files);this.port.postMessage({type:'assets-ready'});}
       else if(data.type==='music-level') {e._gpui_pd_music_level(data.value);this.live.api.gopValues();}

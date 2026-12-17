@@ -17,6 +17,27 @@ pub fn run(source:&str,command:impl FnMut(&str,&str)->Result<String,String>+'sta
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn ui_patch_triggers_request_their_named_embedded_scripts(){
+        let mut patch=crate::model::Patch::parse(include_str!("../patches/tests/javascript-ui.pd")).unwrap();patch.ensure_ids(&mut 1);
+        let mut engine=pd_runtime::native::Engine::new(48000).unwrap();engine.editor_sync(crate::live::LiveDocument::new(&patch,false,true),&std::env::temp_dir()).unwrap();engine.take_prints();
+        for wire in &patch.wires{let name=patch.nodes[wire.to].text.strip_prefix("js ").unwrap();engine.message(&format!("__gpui_in_{}",patch.ids[wire.from]),"bang",&[]).unwrap();let output=engine.take_prints();assert!(output.contains(&format!("__GPUI_JS__:{name}")),"{name}: {output}");assert!(!output.contains("couldn't create"));}
+    }
+    #[test]fn all_ui_patch_scripts_round_trip_and_use_supported_ui_commands(){
+        let patch=crate::model::Patch::parse(include_str!("../patches/tests/javascript-ui.pd")).unwrap();let round=crate::model::Patch::parse(&patch.source()).unwrap();
+        let names=patch.nodes.iter().filter_map(|n|n.text.strip_prefix("js ")).collect::<Vec<_>>();assert_eq!(names.len(),14);
+        for name in names{
+            let script=crate::patch_script::read(&patch,name).unwrap();assert_eq!(crate::patch_script::read(&round,name).unwrap(),script);
+            let nodes=serde_json::to_value(&patch.nodes).unwrap();
+            run(&script,move|command,argument|{if command=="schedule-command"{let v:serde_json::Value=serde_json::from_str(argument).unwrap();assert!(matches!(v["command"].as_str().unwrap(),"sidebar"|"status"|"chrome"|"dock"|"menu"|"catalog"|"help"|"canvas-view"|"agent-pointer"|"session"));}
+                Ok(match command{"current"=>serde_json::json!({"nodes":nodes}).to_string(),"sidebar"=>r#"{"visible":true,"width":220}"#.into(),"dock"=>r#"{"open":false,"selected_panel":"source"}"#.into(),"status"=>r#"{"text":"","level":"info","progress":null,"visible":true}"#.into(),"canvas-view"=>r#"{"fitted":false}"#.into(),_=>"{}".into()})
+            }).unwrap_or_else(|error|panic!("{name}: {error}"));
+        }
+    }
+    #[test]fn scratch_helper_uses_shared_session_api(){
+        let calls=Rc::new(RefCell::new(Vec::new()));let saved=calls.clone();
+        run("pd.scratch();pd.scratch({activate:true});",move|name,arg|{saved.borrow_mut().push((name.to_owned(),serde_json::from_str::<serde_json::Value>(arg).unwrap()));Ok("{}".into())}).unwrap();
+        let calls=calls.borrow();assert_eq!(calls.len(),2);assert_eq!(calls[0].0,"session");assert_eq!(calls[0].1,serde_json::json!({"action":"scratch"}));assert_eq!(calls[1].1,serde_json::json!({"action":"scratch","activate":true}));
+    }
     #[test]fn console_example_and_errors_reach_the_host(){let calls=Rc::new(RefCell::new(vec![]));let recorded=calls.clone();let logs=run(include_str!("console-inspect.js"),move |name,_|{recorded.borrow_mut().push(name.to_owned());Ok(r#"{"nodes":[],"wires":[],"ids":[]}"#.into())}).unwrap();assert_eq!(*calls.borrow(),["current"]);assert!(logs.join(" ").contains("0 objects"));assert!(run("throw new Error('test failure')",|_,_|Ok(String::new())).unwrap_err().contains("test failure"));}
     #[test]fn tone_example_produces_stereo_audio_and_a_live_plot(){
         let engine=Rc::new(RefCell::new(pd_runtime::native::Engine::new(48000).unwrap()));let host=engine.clone();let started=Rc::new(std::cell::Cell::new(false));let host_started=started.clone();

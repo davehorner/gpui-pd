@@ -69,9 +69,7 @@ impl TabGroupRenderer for DocumentTabs {
         self.inner.content_frame(g, w, cx)
     }
     fn render_tab_bar(&self, g: &TabGroupContext, w: &mut Window, cx: &mut App) -> AnyElement {
-        if !self.visible.get()
-            && g.active_panel()
-                .is_some_and(|p| p.panel_name(cx) == "PdCanvas")
+        if g.active_panel().is_some_and(|p| p.panel_name(cx) == "PdCanvas")
         {
             Empty.into_any_element()
         } else {

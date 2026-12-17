@@ -60,7 +60,18 @@ struct PdShellTitleBar { id:String, title:String }
 impl Render for PdShellTitleBar {
     fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
         let fullwindow=SESSIONS.with(|sessions|sessions.borrow().get(&self.id).and_then(|s|s.workspace.clone())).is_some_and(|w|w.read(cx).window_mode.enabled);
-        if fullwindow {Empty.into_any_element()}else{gpui_kit::component::TitleBar::new().child(div().text_size(px(13.)).child(self.title.clone())).into_any_element()}
+        if fullwindow {Empty.into_any_element()}else{gpui_kit::component::TitleBar::new().child(
+            div().id("pd-titlebar-drag").flex_1().h_full().flex().flex_row().items_center()
+                .text_size(px(13.)).child(self.title.clone())
+                // GPUI's Windows start_window_move is a no-op. Handle this
+                // region directly rather than relying on caption hit-test
+                // propagation through the title bar's selection handlers.
+                .when(cfg!(target_os="windows"),|bar|bar.on_mouse_down(MouseButton::Left,|event,window,cx|{
+                    window.prevent_default();cx.stop_propagation();
+                    if event.click_count>=2{crate::window_mode::WindowMode::toggle_maximize(window);}
+                    else{crate::window_mode::WindowMode::move_window(window);}
+                }))
+        ).into_any_element()}
     }
 }
 struct PdTitleBarMaterializer;
@@ -207,7 +218,7 @@ pub fn register(registry: &mut gpui_shell::ComponentRegistry) -> Result<(), Stri
         .function("command",|args|{
             let id=args.string(0)?;let name=args.string(1)?;let argument=args.string(2)?;
             let workspace=SESSIONS.with(|sessions|sessions.borrow().get(id).and_then(|s|s.workspace.clone())).ok_or_else(||HostError::new("Editor is not mounted yet"))?;
-            gpui_shell::with_current_app(|cx|if crate::assist::allowed(name)||matches!(name,"assist"|"sidebar"|"status"|"chrome"|"dock"|"fullwindow"|"fullscreen"|"fullscreen_controls"){crate::control::execute(&id,name,argument,cx)}else{workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})}).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
+            gpui_shell::with_current_app(|cx|if crate::assist::allowed(name)||matches!(name,"menu"|"session"|"split-view"|"documents"|"assist"|"sidebar"|"status"|"chrome"|"dock"|"fullwindow"|"fullscreen"|"fullscreen_controls"){crate::control::execute(&id,name,argument,cx)}else{workspace.update(cx,|workspace,cx|if name=="help"{workspace.help_command(argument,cx)}else{workspace.editor_command(name,argument,cx)})}).ok_or_else(||HostError::new("No app context"))?.map(HostValue::from).map_err(HostError::new)
         })).map_err(|e|e.to_string())
 }
 

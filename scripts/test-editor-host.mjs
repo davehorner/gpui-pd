@@ -16,7 +16,7 @@ test('embedded host leaves application ownership to its caller and stops hidden 
     const documentHandlers=new Map();
     globalThis.document={addEventListener(type,fn){let callbacks=documentHandlers.get(type);if(!callbacks){callbacks=new Set();documentHandlers.set(type,callbacks);}callbacks.add(fn);listeners.set(type,event=>{for(const callback of callbacks)callback(event);});},removeEventListener(type,fn){documentHandlers.get(type)?.delete(fn);}};
     globalThis.AudioContext=class{
-        constructor(){context=this;this.state='suspended';this.destination={};this.audioWorklet={addModule:async()=>{}};}
+        constructor(){context??=this;this.state='suspended';this.destination={};this.audioWorklet={addModule:async()=>{}};}
         async resume(){this.state='running';}async suspend(){this.state='suspended';}async close(){this.state='closed';}
         createGain(){gain={gain:{value:1},connect(){}};return gain;}
     };

@@ -7,12 +7,14 @@ use std::{cell::Cell, ffi::CString, marker::PhantomData, path::PathBuf, ptr::Non
 static LOCK: Mutex<()> = Mutex::new(());
 static INIT: OnceLock<()> = OnceLock::new();
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Virtual channels for independently routed stereo document parts.
+pub const AUDIO_CHANNELS:usize=64;
 
 pub struct Engine {
     instance: NonNull<std::ffi::c_void>,
     patch: NonNull<std::ffi::c_void>,
     directory: PathBuf,
-    samples: [f32; 128],
+    samples: [f32; AUDIO_CHANNELS*64],
     cursor: usize,
     receiver: Option<CString>,
     transpose: i8,
@@ -124,7 +126,7 @@ impl Engine {
                 ffi::libpd_add_to_search_path(c(directory.join("else").to_str().ok_or("Invalid ELSE path")?)?.as_ptr());
             }
             ffi::libpd_set_printhook(Some(editor::capture_print));
-            if ffi::libpd_init_audio(0,2,sample_rate as i32) != 0 {
+            if ffi::libpd_init_audio(AUDIO_CHANNELS as i32,AUDIO_CHANNELS as i32,sample_rate as i32) != 0 {
                 ffi::libpd_set_instance(ffi::libpd_main_instance());ffi::libpd_free_instance(instance.as_ptr());
                 return Err("Pd audio initialization failed".into());
             }
@@ -133,7 +135,7 @@ impl Engine {
             ffi::libpd_finish_message(c"pd".as_ptr(),c"dsp".as_ptr());
             ffi::libpd_set_instance(ffi::libpd_main_instance());
             if let Some(patch) = patch {
-                Ok(Self { instance, patch, directory, samples:[0.;128], cursor:64, receiver:None, transpose:0, editor:std::ptr::null_mut(),document:None,views:Default::default(), bindings:vec![], gops_dirty:false,gops_snapshot:String::new(),runtime_arrays:vec![], _not_sync:PhantomData })
+                Ok(Self { instance, patch, directory, samples:[0.;AUDIO_CHANNELS*64], cursor:64, receiver:None, transpose:0, editor:std::ptr::null_mut(),document:None,views:Default::default(), bindings:vec![], gops_dirty:false,gops_snapshot:String::new(),runtime_arrays:vec![], _not_sync:PhantomData })
             } else { ffi::libpd_free_instance(instance.as_ptr());Err("Pd MIDI patch failed to open".into()) }
         }
     }
@@ -168,10 +170,23 @@ impl Engine {
     pub fn next_stereo(&mut self) -> [f32;2] {
         if self.cursor==64 {
             let _lock=LOCK.lock().unwrap_or_else(|e|e.into_inner());
-            unsafe { ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_process_float(1,std::ptr::null(),self.samples.as_mut_ptr());ffi::libpd_set_instance(ffi::libpd_main_instance()); }
+            unsafe { ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_process_float(1,[0_f32;AUDIO_CHANNELS*64].as_ptr(),self.samples.as_mut_ptr());ffi::libpd_set_instance(ffi::libpd_main_instance()); }
             self.cursor=0;
         }
-        let i=self.cursor*2;self.cursor+=1;[self.samples[i],self.samples[i+1]]
+        let i=self.cursor*AUDIO_CHANNELS;self.cursor+=1;[self.samples[i],self.samples[i+1]]
+    }
+    /// Process a virtual multichannel block without summing independent parts.
+    pub fn render_audio_input(&mut self,input:&[[f32;AUDIO_CHANNELS];64])->[[f32;AUDIO_CHANNELS];64]{
+        let interleaved:[f32;AUDIO_CHANNELS*64]=std::array::from_fn(|i|input[i/AUDIO_CHANNELS][i%AUDIO_CHANNELS]);
+        let _lock=LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_process_float(1,interleaved.as_ptr(),self.samples.as_mut_ptr());ffi::libpd_set_instance(ffi::libpd_main_instance());}
+        self.cursor=64;
+        std::array::from_fn(|i|std::array::from_fn(|c|self.samples[i*AUDIO_CHANNELS+c]))
+    }
+    /// Stereo convenience API; higher virtual channels receive silence.
+    pub fn render_stereo_input(&mut self,input:&[[f32;2];64])->[[f32;2];64]{
+        let input=std::array::from_fn(|i|std::array::from_fn(|c|if c<2{input[i][c]}else{0.}));
+        let output=self.render_audio_input(&input);std::array::from_fn(|i|[output[i][0],output[i][1]])
     }
 }
 impl Drop for Engine {

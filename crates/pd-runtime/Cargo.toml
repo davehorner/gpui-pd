@@ -38,4 +38,4 @@ required-features = ["native"]
 
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-gstreamer = { version = "0.24.5", optional = true }
+gstreamer = { version = "0.25.4", optional = true }

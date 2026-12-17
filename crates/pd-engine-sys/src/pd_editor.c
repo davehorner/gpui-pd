@@ -202,7 +202,13 @@ int gpui_pd_wire(unsigned source,int outlet,unsigned destination,int inlet,int c
     t_slot *a=slot(source),*b=slot(destination);
     if(!a||!b||a->owner!=b->owner||outlet<0||inlet<0)return -1;
     t_object *from=pd_checkobject(&a->object->g_pd),*to=pd_checkobject(&b->object->g_pd);
-    if(!from||!to||outlet>=obj_noutlets(from)||inlet>=obj_ninlets(to))return -2;
+    if(!from||!to||outlet>=obj_noutlets(from)||inlet>=obj_ninlets(to)) {
+        /* A failed object remains a text box in Pd. Its saved wires have no
+           corresponding runtime ports. Keep the document editable so the user
+           can correct that object rather than aborting every future sync. */
+        if(connect)pd_error(a->object,"editor: connection %u:%d -> %u:%d has no matching port",source,outlet,destination,inlet);
+        return connect ? 1 : 0;
+    }
     if(connect) {
         if(!canvas_isconnected(a->owner,from,outlet,to,inlet)&&!obj_connect(from,outlet,to,inlet))return -3;
     }else{

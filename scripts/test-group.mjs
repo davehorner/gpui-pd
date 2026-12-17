@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {writeFile,mkdir,readFile} from 'node:fs/promises';
+import {encodeGroup,decodeGroup,groupZip,readGroupZip,difference,applyDifference} from '../web/group.js';
+const enc=new TextEncoder(),base='#N canvas 0 0 400 300 12;\n#X obj 20 20 osc~ 440;\n';
+const pane=(key,source)=>({key,tag:'instance-'+key,selected:true,gain:key===1?.25:.5,muted:key===2,running:false,controls:[],documents:[{id:'instance-'+key,name:'main.pd',source,dirty:true,folder:key-1,active:true}]});
+const workspace={format:'gpui-pd-arrangement',version:1,folders:[{id:0,context:'/private/one'},{id:1,context:'/private/two'}],panes:[pane(1,base),pane(2,base.replace('440','660'))],active:2,master_volume:.3,master_muted:true,layout:null};
+const snapshot={id:'test-group',name:'Duplicate voices',workspace,bases:{'instance-1':base,'instance-2':base}};
+const wave=new Uint8Array([0,255,128,5]),modified=new Uint8Array([0,255,128,7]);
+const assets=[{path:'0/audio/nested/hit.wav',bytes:wave},{path:'1/audio/nested/hit.wav',bytes:wave},{path:'1/edited.wav',bytes:modified}];
+const delivered=[{path:'/pd/core/main.pd',bytes:enc.encode(base)},{path:'/pd/core/hit.wav',bytes:wave}];
+for(const [a,b] of [['a\nb\nc','c\na\nb'],['same\nsame\n','same\n'],['','x'],['x',''],['é\r\n','é\r\n新\n']])assert.equal(await applyDifference(a,await difference(a,b)),b);
+const full=await encodeGroup(snapshot,assets);assert.equal(Object.keys(full.manifest.bases).length,1);assert.equal(full.blobs.size,3);assert.deepEqual(full.manifest.workspace.panes[0].documents[0].differences,[]);assert(!JSON.stringify(full.manifest).includes('/private/'));
+const encoded=await encodeGroup(snapshot,assets,delivered);assert.equal(encoded.blobs.size,1);assert.equal(Object.values(encoded.manifest.bases)[0].delivered,'/pd/core/main.pd');assert(!('source' in encoded.manifest.workspace.panes[1].documents[0]));
+const archive=await groupZip(encoded).arrayBuffer(),read=readGroupZip(archive),decoded=await decodeGroup(read.manifest,read.blobs,delivered);assert.deepEqual(decoded.workspace.panes,workspace.panes);assert.deepEqual(decoded.files,assets);assert.deepEqual(decoded.bases,snapshot.bases);
+assert.deepEqual((await encodeGroup({...decoded,workspace:decoded.workspace},decoded.files,delivered)).manifest,encoded.manifest);
+await assert.rejects(()=>decodeGroup(read.manifest,read.blobs,[]),/Missing delivered asset/);
+const bad=new Map(read.blobs);bad.set([...bad.keys()][0],new Uint8Array([3]));await assert.rejects(()=>decodeGroup(read.manifest,bad,delivered),/checksum/);
+const corrupt=structuredClone(encoded.manifest);corrupt.workspace.panes[1].documents[0].source_sha256='broken';await assert.rejects(()=>decodeGroup(corrupt,read.blobs,delivered),/Instance source checksum/);
+await mkdir('target/group-codec-tests',{recursive:true});await writeFile('target/group-codec-tests/javascript.pd-group.zip',new Uint8Array(await groupZip(full).arrayBuffer()));await writeFile('target/group-codec-tests/expected.json',JSON.stringify(workspace));
+console.log('PASS Groups: duplicate bases, independent edits, nested companions, unique blobs, delivered references, ZIP reopen, stable re-export, corruption and missing-asset rejection.');
+try{const native=await readFile('target/group-codec-tests/native.pd-group.zip'),archive=readGroupZip(native.buffer.slice(native.byteOffset,native.byteOffset+native.byteLength)),decoded=await decodeGroup(archive.manifest,archive.blobs);assert.deepEqual(decoded.workspace.panes,workspace.panes);assert.deepEqual(decoded.files,assets);console.log('PASS native ZIP reopens with the JavaScript Group codec.');}catch(error){if(error.code!=='ENOENT')throw error;}

@@ -13,6 +13,7 @@ use std::{
 };
 actions!(pd_editor, [ShowConsole,ShowJavaScript]);
 
+#[derive(Clone)]
 struct RuntimeFrame{owner:u32,name:String,patch:Patch,undo:Vec<History>,redo:Vec<History>}
 
 enum Drag {
@@ -42,6 +43,7 @@ enum Drag {
         last: usize,
     },
 }
+#[derive(Clone)]
 struct History {
     patch: Patch,
     arrays: bool,
@@ -53,7 +55,21 @@ struct CanvasViewState {
     padding:(f32,f32),
     auto_home:bool,
 }
+struct DocumentTab {
+    context:Option<String>,
+    id:u64,patch:Patch,name:String,description:Option<String>,sample_id:Option<String>,
+    path:Vec<usize>,next_id:u32,undo:Vec<History>,redo:Vec<History>,dirty:bool,edit_mode:bool,
+    view:CanvasViewState,frames:Vec<RuntimeFrame>,values:BTreeMap<String,f32>,
+    conversation:crate::assistant_document::Document,conversation_scroll:ScrollHandle,
+    conversation_input:Entity<gpui_kit::component::input::TextareaState>,
+}
+pub(crate) struct DocumentSnapshot{pub name:String,pub source:String,pub dirty:bool,pub context:Option<String>}
 pub struct Editor {
+    speech_identity:String,
+    pub(crate) shared_toolbar:bool,pub(crate) workspace_overlay:bool,
+    pub(crate) auto_start:bool,
+    pub(crate) pane_active:bool,
+    document_tabs:Vec<DocumentTab>,document_tab_id:u64,next_document_tab_id:u64,
     interaction_recorder:crate::interaction::Recorder,
     help_console:Option<crate::help_audition::Console>,
     help_interactions:crate::interaction::Recorder,
@@ -79,9 +95,11 @@ pub struct Editor {
     zoom: f32,
     canvas_scroll: ScrollHandle,
     canvas_padding: (f32,f32),
+    pub(crate) content_bounded:bool,
     canvas_home_pending: bool,
     canvas_auto_home: bool,
     fit_restore: Option<CanvasViewState>,
+    overlay_view:Option<(CanvasViewState,Option<CanvasViewState>)>,
     mouse_pan: crate::canvas_pan::MousePan,
     canvas_press_value: Option<(u32,f32)>,
     find_input: Entity<InputState>,
@@ -89,6 +107,17 @@ pub struct Editor {
     last_find: Option<u32>,
     pointer: (f32, f32),
     agent_pointer:Option<(f32,f32,bool)>,
+    agent_follow:crate::assistant_view::PointerFollow,
+    tour_placement:Option<crate::tour_layout::Rect>,
+    tour_band:bool,
+    pub(crate) assistant_document:crate::assistant_document::Document,
+    pub(crate) conversation_scroll:ScrollHandle,
+    conversation_input:Entity<gpui_kit::component::input::TextareaState>,
+    document_upload:Option<(serde_json::Value,String)>,
+    pub(crate) multi_view_parent:bool,
+    pub(crate) preferences:crate::settings::Preferences,
+    source_layout:crate::tour_layout::SourceStrip,
+    source_layout_key:String,
     agent_scene:crate::assistant_scene::Scene,
     narration_comments:BTreeSet<u32>,
     tour_comment:crate::narration_comment::Transient,
@@ -121,6 +150,7 @@ pub struct Editor {
     pub(crate) script_logs:Vec<String>,
     pub(crate) console_revision:u64,
     error_overlay:crate::assistant_console::Overlay,
+    console_recovery:crate::assistant_console::Recovery,
     pub(crate) script_overlay:crate::output_overlay::OutputOverlay,
     script_overlay_task:Option<Task<()>>,
     error_overlay_bounds:Rc<Cell<Option<[f32;4]>>>,
@@ -129,6 +159,160 @@ pub struct Editor {
     pub audio: String,
 }
 impl Editor {
+    pub(crate) fn set_overlay_view(&mut self,enabled:bool){
+        if enabled==self.overlay_view.is_some(){return;}
+        if enabled{
+            self.overlay_view=Some((CanvasViewState{zoom:self.zoom,offset:self.canvas_scroll.offset(),padding:self.canvas_padding,auto_home:self.canvas_auto_home},self.fit_restore.take()));
+            self.zoom=1.;self.canvas_auto_home=false;
+            let shift=self.canvas_shift();let target=self.current().nodes.iter().find(|n|n.widget().is_some()||n.kind=="floatatom");
+            self.canvas_padding=target.map(|n|((n.x+shift[0]-8.).max(0.),(n.y+shift[1]-28.).max(0.))).unwrap_or((0.,0.));
+            self.canvas_home_pending=true;self.source_layout=Default::default();self.source_layout_key.clear();
+        }else if let Some((view,fit))=self.overlay_view.take(){
+            self.zoom=view.zoom;self.canvas_padding=view.padding;self.canvas_auto_home=view.auto_home;self.canvas_scroll.set_offset(view.offset);self.canvas_home_pending=false;self.fit_restore=fit;self.source_layout_key.clear();
+        }
+    }
+    pub(crate) fn overview_preview(&self,width:f32,height:f32)->AnyElement{
+        let patch=self.patch.clone();let mut left=0_f32;let mut top=0_f32;let mut right=1_f32;let mut bottom=1_f32;
+        for(i,n)in patch.nodes.iter().enumerate(){let(w,h)=patch.dimensions(i);left=left.min(n.x);top=top.min(n.y);right=right.max(n.x+w);bottom=bottom.max(n.y+h);}
+        let zoom=((width-12.).max(1.)/(right-left+12.)).min((height-12.).max(1.)/(bottom-top+12.)).clamp(0.01,1.);
+        let shift=[6.-left*zoom,6.-top*zoom];let values=self.values.clone();let labels=patch.nodes.iter().enumerate().filter(|(_,n)|n.widget().is_none()&&n.kind!="array").take(250).map(|(i,n)|{
+            div().absolute().left(px(shift[0]+n.x*zoom)).top(px(shift[1]+n.y*zoom)).text_size(px(12.*zoom)).line_height(relative(1.)).text_color(rgb(0)).child(patch.comment_lines(i).join(" ")).into_any_element()
+        }).collect::<Vec<_>>();
+        div().relative().size_full().overflow_hidden().bg(rgb(0xffffff))
+            .child(canvas(|_,_,_|{},move|b,_,window,_|{
+                let origin=CanvasSpace{origin:b.origin+point(px(shift[0]),px(shift[1])),zoom};
+                for wire in patch.wires.iter().filter(|w|w.from<patch.nodes.len()&&w.to<patch.nodes.len()){let(a,b)=wire_points(&patch,wire);line(window,origin,a,b,1.,0x555555);}
+                for(i,node)in patch.nodes.iter().enumerate(){let(w,h)=patch.dimensions(i);
+                    if let Some(widget)=node.widget(){let value=patch.ids.get(i).and_then(|id|values.get(&id.to_string())).copied().unwrap_or(widget.initial);paint_widget(window,origin,node,&widget,value,-100.,None,0);}
+                    else if let Some(child)=patch.children.get(&i).filter(|p|p.graph_size().is_some()){paint_graph(window,origin,child,node.x,node.y,w,h,0);}
+                    else if node.kind!="text"&&node.kind!="declare"{rect(window,origin,node.x,node.y,w,h,0xffffff,0);}
+                }
+            }).absolute().size_full()).children(labels).into_any_element()
+    }
+    pub(crate) fn document_id(&self)->u64{self.document_tab_id}
+    pub(crate) fn document_items(&self)->Vec<(u64,String,bool)>{if self.document_tabs.is_empty(){return vec![(self.document_tab_id,self.document_name.clone(),self.dirty)];}self.document_tabs.iter().map(|t|if t.id==self.document_tab_id{(t.id,self.document_name.clone(),self.dirty)}else{(t.id,t.name.clone(),t.dirty)}).collect()}
+    pub(crate) fn restore_arrangement_document(&mut self,document:&crate::arrangement::Document,context:Option<&str>,first:bool,cx:&mut Context<Self>)->Result<u64,String>{
+        if first{if let Some(context)=context{self.host_bridge.restore_document_context(context)?;}self.command("load",&document.source,cx)?;self.document_name=document.name.clone();}
+        else{self.open_document_source(&document.source,&document.name,context,cx)?;}
+        self.dirty=document.dirty;self.remember_document();Ok(self.document_tab_id)
+    }
+    pub(crate) fn document_snapshot(&mut self,id:u64)->Result<DocumentSnapshot,String>{self.remember_document();let t=self.document_tabs.iter().find(|t|t.id==id).ok_or("Unknown document")?;Ok(DocumentSnapshot{name:t.name.clone(),source:t.patch.source(),dirty:t.dirty,context:t.context.clone()})}
+    pub(crate) fn conversation_element(&mut self,rect:crate::tour_layout::Rect,window:&mut Window,cx:&mut Context<Self>)->AnyElement{
+        let scroll=self.conversation_scroll.clone();let offset=scroll.offset();let (next,animate)=self.assistant_document.reader.step(f32::from(offset.y),f32::from(scroll.max_offset().y),web_time::Instant::now());
+        if (next-f32::from(offset.y)).abs()>0.01{scroll.set_offset(point(offset.x,px(next)));}if animate{window.request_animation_frame();}
+        let follow=self.assistant_document.reader.following;
+        let conversation_placement=Some(rect);let source_layout:crate::tour_layout::SourceStrip=Default::default();
+            use gpui_kit::component::{bubble::{Bubble,BubbleVariant},message::MessageAlignment,text::TextView,menu::PopupMenuItem};
+            div().id("assistant-canvas-document").occlude().on_scroll(|_,_,cx|cx.stop_propagation()).v_flex().min_w_0().overflow_hidden().rounded_lg().border_1().border_color(rgba(0x7894b044)).bg(rgba(0xf0f4f838))
+                .when_some(conversation_placement,|d,r|d.absolute().left(px(r[0])).top(px(r[1]+if !source_layout.overlay&&!source_layout.below{source_layout.height}else{0.})).w(px(r[2])).h(px(r[3])))
+                .when(conversation_placement.is_none(),|d|d.flex_shrink_0().h(relative(0.3)).max_h(px(260.)).min_h_0())
+                .child(div().h_flex().items_center().gap_1().px_1().py_1().text_size(px(11.))
+                    .child(div().flex_1().min_w_0().whitespace_nowrap().text_ellipsis().child(if self.assistant_document.status.is_empty(){"Assistant conversation".to_owned()}else{format!("Assistant conversation - {}",self.assistant_document.status)}))
+                    .child(Button::new("canvas-assistant-voice").label(if crate::speech::state()["enabled"]==true{"Voice: On"}else{"Voice: Off"}).small().on_click(cx.listener(|editor,_,window,cx|{
+                        let enabled=crate::speech::state()["enabled"]!=true;
+                        let result=editor.set_voice_preference(enabled,cx);
+                        if let Err(error)=result{window.push_notification(error,cx);}cx.notify();
+                    })))
+                    .child(Button::new("canvas-assistant-stop").label("Stop").small().on_click(|_,_,cx|cx.defer(|cx|{let _=crate::control::execute("editor","assistant-stop","",cx);})))
+                    .child(Button::new("canvas-assistant-hide").label("Hide").small().on_click(cx.listener(|editor,_,_,cx|{editor.assistant_document.visible=false;cx.notify();}))))
+                .child(div().relative().flex_1().min_h_0()
+                    .child(div().id("assistant-canvas-messages").on_mouse_down(MouseButton::Left,cx.listener(|editor,_,_,_|editor.assistant_document.reader.following=false)).track_scroll(&self.conversation_scroll).on_prepaint({let scroll=scroll.clone();move|_,window,_|{if follow&&f32::from(scroll.max_offset().y)+f32::from(scroll.offset().y)>0.5{window.request_animation_frame();}}})
+                    .on_scroll(cx.listener(|editor,event:&ScrollEvent,window,cx|{let delta=event.delta.pixel_delta(window.line_height());editor.assistant_document.reader.manual_scroll(f32::from(editor.conversation_scroll.offset().y+delta.y),f32::from(editor.conversation_scroll.max_offset().y));if delta.y>px(0.){editor.assistant_document.reader.following=false;}cx.notify();})).size_full().overflow_y_scroll().v_flex().gap_2().p_2().pr(px(16.))
+                    .children(self.assistant_document.rows.iter().enumerate().map(|(i,(role,text))|{
+                        let user=role=="user";
+                        Bubble::new().alignment(if user{MessageAlignment::End}else{MessageAlignment::Start}).with_variant(BubbleVariant::Ghost).rounded_lg().p_2().bg(rgba(if user{0xd6e8ff48}else{0xffffff40}))
+                            .child(div().h_flex().items_center().justify_between().gap_2().text_size(px(10.)).text_color(rgb(0x47617b)).child(if user{"You"}else if role=="assistant"{"Assistant"}else{"Status"}).child(Button::new(("copy-conversation-message",i)).label("Copy").xsmall().on_click({let text=text.clone();move|_,_,cx|cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))})))
+                            .child(TextView::markdown(("canvas-assistant-message",i),text.clone()).selectable(true))
+                            .when(i+1==self.assistant_document.rows.len()&&self.assistant_document.pending_question().is_some(),|bubble|bubble.child(div().h_flex().items_center().gap_2().mt_2()
+                                .child(Button::new("canvas-assistant-yes").label("Yes").small().on_click(cx.listener(|editor,_,window,cx|editor.send_conversation_prompt("Yes".into(),false,window,cx))))
+                                .child(Button::new("canvas-assistant-no").label("No").small().on_click(cx.listener(|editor,_,window,cx|{if let Err(error)=editor.set_auto_yes(false,cx){editor.logs.push(error);}editor.send_conversation_prompt("No".into(),false,window,cx);})))
+                                .child(gpui_kit::component::checkbox::Checkbox::new("canvas-assistant-auto-yes").label("Auto yes").checked(self.preferences.auto_yes).on_click(cx.listener(|editor,checked:&bool,window,cx|{if let Err(error)=editor.set_auto_yes(*checked,cx){window.push_notification(error,cx);}})))))
+                    })))
+                    .child(gpui_kit::base::Scrollbar::vertical(&self.conversation_scroll).mode(gpui_kit::base::ScrollbarMode::Always)))
+                .child(div().v_flex().when(conversation_placement.is_none(),|d|d.flex_row().items_end()).gap_1().p_1().flex_shrink_0()
+                    .child(div().w_full().when(conversation_placement.is_none(),|d|d.flex_1()).min_w_0().capture_action(cx.listener(|editor,event:&gpui_kit::component::input::Enter,window,cx|{
+                        if editor.conversation_input.read(cx).is_composing(){cx.propagate();return;}
+                        cx.stop_propagation();
+                        if event.secondary{editor.conversation_input.update(cx,|input,cx|input.replace("\n",window,cx));}
+                        else{editor.send_conversation(window,cx);}
+                    })).child(gpui_kit::component::input::Textarea::new(&self.conversation_input).h(px(if conversation_placement.is_none(){32.}else{52.})).w_full()))
+                    .child(div().h_flex().flex_wrap().flex_shrink_0().justify_end().gap_1().child(gpui_kit::component::button::DropdownButton::new("canvas-assistant-continue-menu").menu_accessibility_label("Choose assistant prompt")
+                    .button(Button::new("canvas-assistant-continue").label(self.preferences.primary_prompt(self.assistant_document.quick_prompt_started).to_owned()).on_click(cx.listener(|editor,_,window,cx|{let prompt=editor.preferences.primary_prompt(editor.assistant_document.quick_prompt_started).to_owned();editor.send_conversation_prompt(prompt,false,window,cx);})))
+                    .dropdown_menu({let editor=cx.entity().downgrade();let prompts=self.preferences.quick_prompts.clone();move|mut menu,_,_|{
+                        for prompt in &prompts{let editor=editor.clone();let prompt=prompt.clone();menu=menu.item(PopupMenuItem::new(prompt.clone()).on_click(move|_,window,cx|{let _=editor.update(cx,|e,cx|e.send_conversation_prompt(prompt.clone(),false,window,cx));}));}
+                        let editor=editor.clone();menu.item(PopupMenuItem::new("Settings...").on_click(move|_,window,cx|{if let Some(editor)=editor.upgrade(){crate::settings::show(editor,window,cx);}}))
+                    }}))
+                    .child(Button::new("canvas-assistant-send").label("Send").on_click(cx.listener(|editor,_,window,cx|editor.send_conversation(window,cx))))))
+        .into_any_element()
+    }
+    pub(crate) fn document_toolbar(&mut self,window:&mut Window,cx:&mut Context<Self>)->AnyElement{let edit=self.edit_mode;let zoom=self.zoom;let _=window;div().v_flex().flex_shrink_0()
+        .when(self.toolbar_visible,|view|view.child(div().id("canvas-toolbar").h_flex().overflow_x_scroll().flex_shrink_0().items_center().gap_2().p_2().border_b_1().border_color(cx.theme().border)
+            .child(Button::new("parent").label("Parent").small().disabled(self.path.is_empty()&&self.runtime_frames.is_empty()&&!self.multi_view_parent).on_click(cx.listener(|e,_,_,cx|{e.parent_view(cx);cx.notify();})))
+            .child(Button::new("edit-mode").label(if edit{"Edit mode"}else{"Run mode"}).small().on_click(cx.listener(|e,_,_,cx|{e.edit_mode=!e.edit_mode;e.pending_wire=None;e.drag=None;cx.notify();})))
+            .child(div().on_key_down(cx.listener(|e,ev:&KeyDownEvent,w,cx|{if ev.keystroke.key=="enter"{e.commit_text(cx);e.focus.focus(w,cx);cx.stop_propagation();}else if ev.keystroke.key=="escape"{e.focus.focus(w,cx);cx.stop_propagation();}})).child(Input::new(&self.object_input).w(px(230.))))
+            .child(Button::new("set-text").label(if edit{"Set text"}else{"Set value"}).small().disabled(self.selection.len()!=1).on_click(cx.listener(|e,_,_,cx|e.commit_text(cx))))
+            .child(Button::new("properties").label("Properties").small().disabled(self.selection.len()!=1).on_click(cx.listener(|e,_,window,cx|e.properties(window,cx)))))
+        .child(div().h_flex().items_center().gap_2().px_2().py_1().flex_shrink_0()
+            .children([("copy","Copy"),("cut","Cut"),("paste","Paste"),("duplicate","Duplicate"),("select-all","Select all")].into_iter().map(|(id,label)|{
+                Button::new(id).label(label).small().disabled(!edit||(!matches!(id,"paste"|"select-all")&&self.selection.is_empty())).on_click(cx.listener(move|e,_,window,cx|{
+                    if id=="paste"{e.paste_clipboard(cx);}else if let Ok(source)=e.command(id,"",cx){if matches!(id,"copy"|"cut")&&!source.is_empty(){cx.write_to_clipboard(ClipboardItem::new_string(source));}}
+                    e.focus.focus(window,cx);
+                }))
+            }))
+            .child(div().text_xs().child(format!("{} selected | {:.0}%",self.selection.len(),zoom*100.)))))
+        .into_any_element()}
+    pub(crate) fn patch_extent(&self)->[f32;2]{let p=self.current();let left=p.nodes.iter().map(|n|n.x).fold(0.,f32::min);let top=p.nodes.iter().map(|n|n.y).fold(0.,f32::min);let right=p.nodes.iter().enumerate().map(|(i,n)|n.x+p.dimensions(i).0).fold(left+100.,f32::max);let bottom=p.nodes.iter().enumerate().map(|(i,n)|n.y+p.dimensions(i).1).fold(top+100.,f32::max);[right-left+24.,bottom-top+24.]}
+    pub(crate) fn activate_runtime(&mut self,cx:&mut Context<Self>)->Result<(),String>{
+        let document=crate::live::LiveDocument::new(&self.patch,true,true);self.host_bridge.dispatch("sync",&serde_json::to_string(&document).unwrap())?;
+        let controls=self.gop_controls();
+        for(key,value)in &self.values{if let Ok(id)=key.parse::<u32>(){
+            let node=self.patch.find_id(id).map(|(path,index)|&self.patch.at(&path).nodes[index]).or_else(||controls.iter().find(|(key,_)|*key==id).map(|(_,node)|node));
+            if node.is_some_and(crate::split_view::persistent_control){let _=self.host_bridge.dispatch("message",&serde_json::json!({"receiver":format!("__gpui_in_{id}"),"selector":"float","values":[value]}).to_string());}
+        }}
+        self.engine_started=true;self.pending_structure=false;self.replace_document=false;self.restore_arrays=false;cx.notify();Ok(())
+    }
+    fn open_document_source(&mut self,source:&str,name:&str,context:Option<&str>,cx:&mut Context<Self>)->Result<String,String>{
+        Patch::parse(source)?;self.remember_document();
+        let mut conversation=self.assistant_document.clone();
+        if let Some(context)=context{self.host_bridge.restore_document_context(context)?;}
+        self.command("load",source,cx)?;
+        self.document_tab_id=self.next_document_tab_id;self.next_document_tab_id+=1;self.document_name=name.into();
+        if conversation.visible{conversation.owner=self.document_name.clone();self.assistant_document=conversation;}
+        self.undo.clear();self.redo.clear();self.remember_document();cx.notify();Ok(self.documents_state())
+    }
+    pub(crate) fn initialize_blank(&mut self,cx:&mut Context<Self>)->Result<(),String>{
+        self.command("load","#N canvas 0 0 900 650 12;",cx)?;self.document_name="Untitled.pd".into();self.edit_mode=true;self.undo.clear();self.redo.clear();self.dirty=false;Ok(())
+    }
+    pub(crate) fn remove_document_tab(&mut self,id:u64,discard:bool,cx:&mut Context<Self>)->Result<bool,String>{
+        self.remember_document();let index=self.document_tabs.iter().position(|t|t.id==id).ok_or("Unknown document tab")?;
+        if self.document_tabs[index].dirty&&!discard{return Err("Document has unsaved changes".into());}
+        if id==self.document_tab_id{
+            self.host("stop",cx);
+            if self.document_tabs.len()>1{let next=self.document_tabs[if index==0{1}else{index-1}].id;self.select_document(next,cx)?;}
+        }
+        crate::speech::forget_channel(&format!("{}/{}",self.speech_identity,id));self.document_tabs.retain(|t|t.id!=id);cx.notify();Ok(self.document_tabs.is_empty())
+    }
+    fn remember_document(&mut self){
+        let tab=DocumentTab{context:self.host_bridge.document_context(),id:self.document_tab_id,patch:self.patch.clone(),name:self.document_name.clone(),description:self.sample_info.clone(),sample_id:self.sample_id.clone(),path:self.path.clone(),next_id:self.next_id,undo:self.undo.clone(),redo:self.redo.clone(),dirty:self.dirty,edit_mode:self.edit_mode,view:CanvasViewState{zoom:self.zoom,offset:self.canvas_scroll.offset(),padding:self.canvas_padding,auto_home:self.canvas_auto_home},frames:self.runtime_frames.clone(),values:self.values.clone(),conversation:self.assistant_document.clone(),conversation_scroll:self.conversation_scroll.clone(),conversation_input:self.conversation_input.clone()};
+        if let Some(existing)=self.document_tabs.iter_mut().find(|t|t.id==tab.id){*existing=tab;}else{self.document_tabs.push(tab);}
+    }
+    fn documents_state(&self)->String{
+        serde_json::json!({"active":self.document_tab_id,"tabs":self.document_tabs.iter().map(|t|{let active=t.id==self.document_tab_id;serde_json::json!({"id":t.id,"name":if active{&self.document_name}else{&t.name},"dirty":if active{self.dirty}else{t.dirty},"active":active})}).collect::<Vec<_>>()}).to_string()
+    }
+    fn select_document(&mut self,id:u64,cx:&mut Context<Self>)->Result<String,String>{
+        if id==self.document_tab_id{return Ok(self.documents_state());}
+        let index=self.document_tabs.iter().position(|t|t.id==id).ok_or("Unknown document tab")?;
+        self.remember_document();
+        // Take the target out while loading; no second editor or audio engine is created.
+        let tab=self.document_tabs.remove(index);
+        if let Some(context)=&tab.context{self.host_bridge.restore_document_context(context)?;}
+        self.command("load",&tab.patch.source(),cx)?;
+        self.patch=tab.patch.clone();self.document_name=tab.name.clone();self.sample_info=tab.description.clone();self.sample_id=tab.sample_id.clone();self.path=tab.path.clone();self.next_id=tab.next_id;
+        self.undo=tab.undo.clone();self.redo=tab.redo.clone();self.dirty=tab.dirty;self.edit_mode=tab.edit_mode;self.runtime_frames=tab.frames.clone();self.values=tab.values.clone();
+        self.zoom=tab.view.zoom;self.canvas_padding=tab.view.padding;self.canvas_auto_home=tab.view.auto_home;self.canvas_scroll.set_offset(tab.view.offset);
+        self.assistant_document=tab.conversation.clone();self.conversation_scroll=tab.conversation_scroll.clone();self.conversation_input=tab.conversation_input.clone();
+        self.document_tab_id=id;self.document_tabs.insert(index,tab);self.pending_structure=true;self.replace_document=true;self.sync_live();cx.notify();Ok(self.documents_state())
+    }
     pub(crate) fn begin_help_capture(&mut self){self.help_console=Some(Default::default());self.help_interactions.clear();self.help_interactions.active=true;}
     pub(crate) fn end_help_capture(&mut self)->serde_json::Value{self.help_interactions.active=false;let console=self.help_console.take().unwrap_or_default();let mut data=console.value();data["interactions"]=serde_json::json!(self.help_interactions.events);data["interaction_dropped"]=serde_json::json!(self.help_interactions.dropped);data}
     fn log_line(&mut self,text:String){if crate::assistant_console::is_error(&text){if let Some(previous)=self.logs.last().filter(|line|line.starts_with("verbose(")){self.error_overlay.push(&format!("{previous}\n{text}"));}else{self.error_overlay.push(&text);}}self.console_revision=self.console_revision.wrapping_add(1);if let Some(console)=self.help_console.as_mut(){console.push(&text);}self.logs.push(text);}
@@ -143,9 +327,16 @@ impl Editor {
         }
         cx.notify();
     }
-    pub(crate) fn clear_console(&mut self){self.logs.clear();self.console_clear_generation=self.console_clear_generation.wrapping_add(1);self.error_overlay.clear();self.error_overlay_bounds.set(None);self.error_close_bounds.set(None);}
+    pub(crate) fn clear_console(&mut self){self.console_recovery.clear();self.logs.clear();self.console_clear_generation=self.console_clear_generation.wrapping_add(1);self.error_overlay.clear();self.error_overlay_bounds.set(None);self.error_close_bounds.set(None);}
     fn console_state(&self)->serde_json::Value {serde_json::json!({"generation":self.console_clear_generation,"revision":self.console_revision,"lines":self.logs,"overlay":{"visible":self.error_overlay.visible(),"messages":self.error_overlay.messages,"bounds":self.error_overlay_bounds.get(),"dismiss_bounds":self.error_close_bounds.get()}})}
     fn uncovered_canvas_height(&self)->f32 {let bounds=self.canvas_scroll.bounds();let height=f32::from(bounds.size.height);if self.error_overlay.visible(){if let Some(rect)=self.error_overlay_bounds.get(){return (rect[1]-f32::from(bounds.origin.y)-8.).clamp(0.,height)}}height}
+    fn tour_viewport(&self)->[f32;4]{
+        let size=self.canvas_scroll.bounds().size;
+        let top=if self.source_layout.overlay&&!self.source_layout.below{self.source_layout.height+8.}else{0.};
+        let bottom=if self.source_layout.overlay&&self.source_layout.below{self.source_layout.height+8.}else{0.};
+        let script=if self.script_overlay.opacity(web_time::Instant::now())>0.{24.+self.script_overlay.lines.len().min(3) as f32*18.}else{0.};
+        [0.,top,f32::from(size.width),(self.uncovered_canvas_height()-top-bottom-script).max(0.)]
+    }
     pub(crate) fn help_ready(&self,id:&str,generation:u64)->bool{self.console_generation!=generation&&self.sample_id.as_deref()==Some(id)&&self.engine_started&&!self.replace_document}
     pub fn menu_state(&self) -> (bool, bool, bool, bool, bool) {
         (
@@ -156,7 +347,38 @@ impl Editor {
             !self.path.is_empty()||!self.runtime_frames.is_empty(),
         )
     }
-    pub(crate) fn tour_narration_empty(&self)->bool{self.tour_comment.narration.is_empty()}
+    fn conversation_state(&self)->serde_json::Value{let mut value=self.assistant_document.state();value["scroll_y"]=f32::from(self.conversation_scroll.offset().y).into();value["max_scroll_y"]=f32::from(self.conversation_scroll.max_offset().y).into();value["following_latest"]=self.conversation_follows_latest().into();value["scroll_mode"]="paced".into();value["scroll_pixels_per_second"]=24.into();value["confirmation_pending"]=self.assistant_document.pending_question().is_some().into();value["auto_yes"]=self.preferences.auto_yes.into();value["primary_prompt"]=self.preferences.primary_prompt(self.assistant_document.quick_prompt_started).into();value}
+    pub(crate) fn set_voice_preference(&mut self,enabled:bool,cx:&mut Context<Self>)->Result<String,String>{
+        let result=crate::speech::command(&serde_json::json!({"enabled":enabled}).to_string())?;
+        let mut prefs=self.preferences.clone();prefs.voice_enabled=enabled;
+        if let Err(error)=self.host_bridge.save_settings(&serde_json::to_string_pretty(&prefs).unwrap()){crate::speech::configure(self.preferences.voice_enabled);return Err(error);}
+        self.preferences=prefs;cx.notify();Ok(result)
+    }
+    pub(crate) fn conversation_follows_latest(&self)->bool{self.assistant_document.reader.following}
+    fn set_auto_yes(&mut self,enabled:bool,cx:&mut Context<Self>)->Result<(),String>{let mut prefs=self.preferences.clone();prefs.auto_yes=enabled;self.host_bridge.save_settings(&serde_json::to_string_pretty(&prefs).unwrap())?;self.preferences=prefs;cx.notify();Ok(())}
+    fn send_conversation(&mut self,window:&mut Window,cx:&mut Context<Self>){
+        let prompt=self.conversation_input.read(cx).value().to_string();self.send_conversation_prompt(prompt,true,window,cx);
+    }
+    fn send_conversation_prompt(&mut self,prompt:String,clear:bool,window:&mut Window,cx:&mut Context<Self>){
+        if prompt.trim().is_empty(){return;}
+        let argument=serde_json::json!({"action":"canvas-send","prompt":prompt}).to_string();
+        let handle=window.window_handle();let editor=cx.entity().downgrade();
+        cx.defer(move|cx|{
+            let accepted=crate::control::execute("editor","assistant",&argument,cx).is_ok();
+            if accepted{let _=handle.update(cx,|_,window,cx|editor.update(cx,|editor,cx|{
+                if prompt==editor.preferences.primary_prompt(false){editor.assistant_document.quick_prompt_started=true;}
+                editor.assistant_document.reader.resume();
+                if clear&&editor.conversation_input.read(cx).value().as_ref()==prompt{editor.conversation_input.update(cx,|input,cx|input.set_value("",window,cx));}
+                cx.notify();
+            }));}
+        });
+    }
+    pub(crate) fn speech_channel(&self)->String{format!("{}/{}",self.speech_identity,self.document_tab_id)}
+    pub(crate) fn clear_assistant_step(&mut self,cx:&mut Context<Self>){
+        if self.agent_pointer.is_some()||self.tour_comment.thinking||!self.tour_comment.progress.is_empty()||!self.tour_comment.narration.is_empty(){self.stop_agent_pointer();self.tour_comment=Default::default();self.tour_placement=None;self.tour_band=false;cx.notify();}
+    }
+    pub(crate) fn assistant_thinking(&self)->bool{self.tour_comment.thinking}
+    pub(crate) fn tour_narration_finished(&self)->bool{self.tour_comment.finished()}
     fn canvas_shift(&self)->[f32;2]{
         crate::assistant_view::canvas_shift(self.current().nodes.iter().map(|n|[n.x,n.y]))
     }
@@ -169,7 +391,7 @@ impl Editor {
         self.canvas_auto_home=false;
         self.canvas_scroll.set_offset(point(px(0.),px(0.)));
     }
-    fn parent_view(&mut self){self.sync_live();if self.runtime_frames.pop().is_none(){self.path.pop();}if let Some(view)=self.runtime_frames.last(){let _=self.host_bridge.dispatch("view-refresh",&view.owner.to_string());}self.reset_selection();self.drag=None;self.reset_canvas_view();}
+    fn parent_view(&mut self,cx:&mut Context<Self>){if self.path.is_empty()&&self.runtime_frames.is_empty()&&self.multi_view_parent{self.multi_view_parent=false;cx.defer(|cx|{let _=crate::control::execute("editor","session",r#"{"action":"focus","overview":true}"#,cx);});return;}self.sync_live();if self.runtime_frames.pop().is_none(){self.path.pop();}if let Some(view)=self.runtime_frames.last(){let _=self.host_bridge.dispatch("view-refresh",&view.owner.to_string());}self.reset_selection();self.drag=None;self.reset_canvas_view();}
     pub fn menu_action(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
 
 
@@ -189,10 +411,11 @@ impl Editor {
                 "stop-recording" => self.interaction_recorder.active=false,
                 "copy-interactions" => {let data=self.command("interaction-log","",cx).unwrap_or_default();cx.write_to_clipboard(ClipboardItem::new_string(data));}
                 "clear-interactions" => self.interaction_recorder.clear(),
+                "settings"=>{let editor=cx.entity().clone();let handle=window.window_handle();cx.defer(move|cx|{let _=handle.update(cx,|_,window,cx|crate::settings::show(editor,window,cx));});}
                 "new" => {
-                    let _ = self.command("load", "#N canvas 0 0 900 650 12;", cx);
+                    let _ = self.command("new", "", cx);
                 }
-                "open" | "save" | "start" | "stop" => self.host(command, cx),
+                "open" | "save" | "save-patch-folder" | "start" | "stop" => self.host(command, cx),
                 "edit-mode" => {
                     self.edit_mode = !self.edit_mode;
                     self.drag = None;
@@ -245,7 +468,7 @@ impl Editor {
     pub fn with_host(host_bridge: Rc<dyn crate::EditorHost>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_activation(window,|_,_,cx|cx.notify()).detach();
         cx.spawn(async move |editor,cx|{
-            if editor.update(cx, |editor,cx| editor.host("start",cx)).is_err(){return;}
+            if editor.update(cx, |editor,cx| if editor.auto_start{editor.host("start",cx)}).is_err(){return;}
             loop{
             cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
             #[cfg(all(feature="mcp",not(target_family="wasm")))]
@@ -256,15 +479,17 @@ impl Editor {
             }).is_err(){break;}
             }
         }).detach();
+        let preferences=host_bridge.load_settings().ok().flatten().and_then(|s|crate::settings::Preferences::parse(&s).ok()).unwrap_or_default();
+        crate::speech::configure(preferences.voice_enabled);
         let mut patch = Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
         let mut next_id = 1;
         patch.ensure_ids(&mut next_id);
         Self {
-            host_canvas_scope:None,host_window_origin:(0.,0.),
+            speech_identity:format!("document-{:?}",cx.entity_id()),host_canvas_scope:None,host_window_origin:(0.,0.),
             interaction_recorder:Default::default(),help_console:None,help_interactions:Default::default(),
             cancel_scripts:false,console_generation:0,console_clear_generation:0,script_requested:None,onload_source:None,script_source_requested:None,
-            host_bridge,
-            patch,
+            host_bridge,preferences,document_upload:None,multi_view_parent:false,shared_toolbar:false,workspace_overlay:false,auto_start:true,pane_active:true,
+            patch,document_tabs:vec![],document_tab_id:1,next_document_tab_id:2,
             document_name: "editor-demo.pd".into(),
             sample_info: None,
             sample_id: None,
@@ -276,16 +501,16 @@ impl Editor {
             paste_serial: 0,
             zoom: 1.,
             canvas_scroll: ScrollHandle::new(),
-            canvas_padding: (0.,0.),
+            canvas_padding: (0.,0.),content_bounded:false,
             canvas_home_pending: false,
             canvas_auto_home: false,
-            fit_restore: None,
+            fit_restore: None,overlay_view:None,
             mouse_pan: Default::default(),
             canvas_press_value: None,
             find_input: cx.new(|cx| InputState::new(window, cx).placeholder("Find object text")),
             show_find: false,
             last_find: None,
-            pointer: (300., 130.),agent_pointer:None,agent_reveal:None,agent_scene:Default::default(),narration_comments:Default::default(),tour_comment:Default::default(),agent_source_links:Default::default(),agent_wire:None,
+            pointer: (300., 130.),agent_pointer:None,agent_follow:Default::default(),tour_placement:None,tour_band:false,assistant_document:Default::default(),conversation_scroll:ScrollHandle::new(),conversation_input:cx.new(|cx|gpui_kit::component::input::TextareaState::new(window,cx).rows(2)),source_layout:Default::default(),source_layout_key:String::new(),agent_reveal:None,agent_scene:Default::default(),narration_comments:Default::default(),tour_comment:Default::default(),agent_source_links:Default::default(),agent_wire:None,
             selected_wire: None,
             pending_wire: None,
             drag: None,
@@ -305,7 +530,7 @@ impl Editor {
             values: BTreeMap::new(),bang_flashes:BTreeMap::new(),
             #[cfg(target_os="android")]last_tap:None,
             pressed_buttons:BTreeSet::new(),gops:BTreeMap::new(),runtime_frames:vec![],runtime_arrays:BTreeMap::new(),runtime_nodes:BTreeMap::new(),pictures:BTreeMap::new(),
-            logs: vec![],script_logs:vec![],error_overlay:Default::default(),script_overlay:Default::default(),script_overlay_task:None,error_overlay_bounds:Default::default(),error_close_bounds:Default::default(),console_revision:0,script_revision:0,
+            logs: vec![],script_logs:vec![],error_overlay:Default::default(),console_recovery:Default::default(),script_overlay:Default::default(),script_overlay_task:None,error_overlay_bounds:Default::default(),error_close_bounds:Default::default(),console_revision:0,script_revision:0,
             audio: "DSP off".into(),
         }
     }
@@ -520,7 +745,7 @@ impl Editor {
                     ("-" | "minus" | "subtract", _) => {self.fit_restore=None;self.zoom = (self.zoom - 0.25).max(0.5);}
                     ("0", _) => {self.fit_restore=None;self.zoom = 1.;}
                     ("n", false) => {
-                        let _ = self.command("load", "#N canvas 0 0 900 650 12;", cx);
+                        let _ = self.command("new", "", cx);
                     }
                     ("s", _) => self.host("save", cx),
                     ("o", _) => self.host("open", cx),
@@ -641,17 +866,56 @@ impl Editor {
         if wire.from>=p.nodes.len()||wire.to>=p.nodes.len()||wire.outlet>=p.ports(wire.from).1||wire.inlet>=p.ports(wire.to).0{return Err("Invalid object or port".into());}
         let (from,to)=wire_points(p,&wire);Ok(serde_json::json!({"from":[from.0,from.1],"to":[to.0,to.1],"wire":wire}))
     }
+    pub(crate) fn overlay_occupancy(&self)->(Vec<crate::tour_layout::Rect>,Vec<crate::tour_layout::Segment>){
+        let b=self.canvas_scroll.bounds();let offset=self.canvas_scroll.offset();let shift=self.canvas_shift();let p=self.current();let z=self.zoom;
+        let point=|x:f32,y:f32|[f32::from(b.origin.x)+(x+shift[0])*z+f32::from(offset.x),f32::from(b.origin.y)+(y+shift[1])*z+f32::from(offset.y)];
+        let viewport=[f32::from(b.origin.x),f32::from(b.origin.y),f32::from(b.size.width),f32::from(b.size.height)];
+        let mut objects=p.nodes.iter().enumerate().filter_map(|(i,n)|{let at=point(n.x,n.y);let(w,h)=p.dimensions(i);crate::tour_layout::intersection(viewport,[at[0],at[1],w*z,h*z])}).collect::<Vec<_>>();
+        if let Some((x,y,_))=self.agent_pointer{let at=point(x,y);objects.push([at[0]-8.,at[1]-8.,40.,40.]);}
+        if let Some(r)=self.error_overlay_bounds.get(){objects.push(r);}
+        if let Some(r)=self.tour_placement{objects.push([r[0]+viewport[0],r[1]+viewport[1],r[2],r[3]]);}
+        let wires=p.wires.iter().filter(|w|w.from<p.nodes.len()&&w.to<p.nodes.len()).filter_map(|w|{let(a,b)=wire_points(p,w);crate::tour_layout::clip_segment(viewport,[point(a.0,a.1),point(b.0,b.1)])}).collect();
+        (objects,wires)
+    }
     pub(crate) fn agent_canvas_height(&self)->Option<f32>{self.agent_pointer.map(|_|self.uncovered_canvas_height())}
-    pub(crate) fn agent_pointer_state(&self)->serde_json::Value{let bounds=self.canvas_scroll.bounds();let offset=self.canvas_scroll.offset();let viewport=[f32::from(bounds.size.width),f32::from(bounds.size.height)];let shift=self.canvas_shift();let scroll=[f32::from(offset.x)+shift[0]*self.zoom,f32::from(offset.y)+shift[1]*self.zoom];serde_json::json!({"pointer":self.agent_pointer.map(|(x,y,pressed)|serde_json::json!({"x":x,"y":y,"pressed":pressed,"screen":[f32::from(bounds.origin.x)+x*self.zoom+scroll[0],f32::from(bounds.origin.y)+y*self.zoom+scroll[1]]})),"active":self.agent_pointer.is_some(),"occlusions":self.error_overlay_bounds.get(),"visible":self.agent_pointer.map(|(x,y,_)|crate::assistant_view::visible([x,y],self.zoom,[viewport[0],self.uncovered_canvas_height()],scroll)),"viewport":{"origin":[f32::from(bounds.origin.x),f32::from(bounds.origin.y)],"size":viewport},"offset":scroll,"zoom":self.zoom})}
+    pub(crate) fn agent_pointer_state(&self)->serde_json::Value{let bounds=self.canvas_scroll.bounds();let offset=self.canvas_scroll.offset();let viewport=[f32::from(bounds.size.width),f32::from(bounds.size.height)];let shift=self.canvas_shift();let scroll=[f32::from(offset.x)+shift[0]*self.zoom,f32::from(offset.y)+shift[1]*self.zoom];serde_json::json!({"pointer":self.agent_pointer.map(|(x,y,pressed)|serde_json::json!({"x":x,"y":y,"pressed":pressed,"screen":[f32::from(bounds.origin.x)+x*self.zoom+scroll[0],f32::from(bounds.origin.y)+y*self.zoom+scroll[1]]})),"active":self.agent_pointer.is_some(),"following":self.agent_follow.enabled,"occlusions":self.error_overlay_bounds.get(),"visible":self.agent_pointer.map(|(x,y,_)|crate::assistant_view::visible_in([x,y],self.zoom,self.tour_viewport(),scroll)),"viewport":{"origin":[f32::from(bounds.origin.x),f32::from(bounds.origin.y)],"size":viewport},"offset":scroll,"zoom":self.zoom})}
     pub fn command(
         &mut self,
         command: &str,
         argument: &str,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
+        if self.console_recovery.resolved(web_time::Instant::now(),self.console_revision){self.clear_console();cx.notify();}
         match command {
+            "save-patch-folder"=>{let mut request:serde_json::Value=if argument.is_empty(){serde_json::json!({})}else{serde_json::from_str(argument).map_err(|e|e.to_string())?};if !request.is_object(){return Err("Save Patch Folder expects an options object".into());}if request.get("destination").is_none(){self.host("save-patch-folder",cx);}else{request["name"]=self.save_name().into();request["source"]=self.save_source().into();self.host_bridge.dispatch("save-patch-folder",&request.to_string())?;}return Ok("accepted".into());}
             "redraw"=>{cx.notify();return Ok(String::new());},
-            "new"=>return self.command("load","#N canvas 0 0 900 650 12;",cx),
+            "new"=>return self.command("document-open","#N canvas 0 0 900 650 12;",cx),
+            "document-open"=>{
+                return self.open_document_source(argument,"patch.pd",None,cx);
+            }
+            "documents"=>{
+                if argument.is_empty(){self.remember_document();return Ok(self.documents_state());}
+                let request:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;
+                return match request["action"].as_str().unwrap_or("list"){
+                    "list"=>{self.remember_document();Ok(self.documents_state())},
+                    "open-begin"=>{self.document_upload=Some((request,String::new()));Ok("{\"upload\":\"ready\"}".into())},
+                    "open-append"=>{let text=request["text"].as_str().ok_or("Source chunk required")?;let(_,source)=self.document_upload.as_mut().ok_or("Begin a document upload first")?;if source.len()+text.len()>32*1024*1024{return Err("Document exceeds 32 MiB".into());}source.push_str(text);Ok(serde_json::json!({"bytes":source.len()}).to_string())},
+                    "open-finish"=>{let(options,source)=self.document_upload.take().ok_or("No pending document upload")?;self.open_document_source(&source,options["name"].as_str().unwrap_or("patch.pd"),options["context"].as_str(),cx)?;if let Some(dirty)=options["dirty"].as_bool(){self.dirty=dirty;}self.remember_document();Ok(self.documents_state())},
+                    "open-cancel"=>{self.document_upload=None;Ok(self.documents_state())},
+                    "select"=>self.select_document(request["id"].as_u64().ok_or("Document id required")?,cx),
+                    "open"=>{self.open_document_source(request["source"].as_str().ok_or("Pd source required")?,request["name"].as_str().unwrap_or("patch.pd"),request["context"].as_str(),cx)?;if let Some(dirty)=request["dirty"].as_bool(){self.dirty=dirty;}self.remember_document();Ok(self.documents_state())},
+                    "rename"=>{self.document_name=request["name"].as_str().ok_or("Document name required")?.into();cx.notify();Ok(self.documents_state())},
+                    "close"=>{
+                        let id=request["id"].as_u64().ok_or("Document id required")?;
+                        self.remember_document();let index=self.document_tabs.iter().position(|t|t.id==id).ok_or("Unknown document tab")?;
+                        if self.document_tabs.len()==1{return Err("Cannot close the last document".into());}
+                        if self.document_tabs[index].dirty&&request["discard_changes"]!=true{return Err("Document has unsaved changes; save it before closing or explicitly set discard_changes".into());}
+                        if id==self.document_tab_id{let next=self.document_tabs[if index==0{1}else{index-1}].id;self.select_document(next,cx)?;}
+                        crate::speech::forget_channel(&format!("{}/{}",self.speech_identity,id));self.document_tabs.retain(|t|t.id!=id);cx.notify();Ok(self.documents_state())
+                    },
+                    _=>Err("Expected documents action list, open, select or close".into())
+                };
+            }
             "assist-target"=>{
                 let event:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;
                 let action=event["action"].as_str().unwrap_or("");let argument=event["argument"].as_str().unwrap_or("");
@@ -670,9 +934,14 @@ impl Editor {
                 if let Some(index)=index{let node=self.current().nodes.get(index).ok_or("Missing object")?;let(width,height)=self.current().dimensions(index);return Ok(serde_json::json!({"point":[node.x+width/2.,node.y+height/2.],"objects":[index]}).to_string());}
                 return Ok("null".into());
             },
-            "thinking-comment"=>{self.tour_comment.thinking=argument.parse().map_err(|_|"Expected thinking boolean")?;cx.notify();}
-            "tour-comment"=>return Ok(serde_json::json!({"thinking":self.tour_comment.thinking,"narration":self.tour_comment.narration,"visible":self.tour_comment.text(crate::speech::state()["speaking"]==true)}).to_string()),
-            "narration-comment"=>{self.tour_comment.narration=argument.trim().to_owned();cx.notify();return Ok("transient".into());}
+            "thinking-comment"=>{self.tour_comment.thinking=argument.parse().map_err(|_|"Expected thinking boolean")?;self.tour_band=false;cx.notify();}
+            "settings"=>{
+                if !argument.is_empty(){let prefs=crate::settings::Preferences::parse(argument)?;self.host_bridge.save_settings(&serde_json::to_string_pretty(&prefs).unwrap())?;crate::speech::configure(prefs.voice_enabled);self.preferences=prefs;cx.notify();}
+                return serde_json::to_string(&self.preferences).map_err(|e|e.to_string());
+            }
+            "progress-comment"=>{self.tour_comment.progress=argument.chars().take(240).collect();cx.notify();}
+            "tour-comment"=>return Ok(serde_json::json!({"thinking":self.tour_comment.thinking,"progress":self.tour_comment.progress,"narration":self.tour_comment.narration,"visible":if self.overlay_view.is_some(){None}else{self.tour_comment.text(crate::speech::speaking(&self.speech_channel()))},"placement":self.tour_placement,"separate_row":self.tour_band,"conversation":self.conversation_state()}).to_string()),
+            "narration-comment"=>{self.tour_comment.set_narration(argument,crate::speech::state()["enabled"]==true);self.tour_band=false;self.tour_placement=None;cx.notify();return Ok("transient".into());}
             "agent-reference"=>{let result=self.reference(argument);cx.notify();return result;},
             "wire-geometry"=>return self.wire_geometry(argument).map(|v|v.to_string()),
             "agent-wire"=>{
@@ -693,7 +962,8 @@ impl Editor {
                 if !ids.is_empty(){self.reference(&serde_json::json!({"ids":ids}).to_string())?;}
                 let result=self.reference("");cx.notify();return result;
             },
-            "agent-pointer"=>{if argument=="state"{return Ok(self.agent_pointer_state().to_string());}if argument.is_empty(){if let Some((x,y,_))=self.agent_pointer{self.agent_reveal=Some((x,y,web_time::Instant::now()+std::time::Duration::from_millis(750)));}self.agent_pointer=None;self.agent_scene=Default::default();self.agent_wire=None;}else{#[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct Pointer{x:f32,y:f32,#[serde(default)]pressed:bool}let p:Pointer=serde_json::from_str(argument).map_err(|e|e.to_string())?;if !p.x.is_finite()||!p.y.is_finite(){return Err("Pointer coordinates must be finite".into());}self.agent_pointer=Some((p.x,p.y,p.pressed));}cx.notify();return Ok(self.agent_pointer_state().to_string());},
+            "agent-pointer"=>{if argument=="state"{return Ok(self.agent_pointer_state().to_string());}if argument.is_empty(){if self.agent_follow.enabled{if let Some((x,y,_))=self.agent_pointer{self.agent_reveal=Some((x,y,web_time::Instant::now()+std::time::Duration::from_millis(750)));}}self.agent_pointer=None;self.agent_scene=Default::default();self.agent_wire=None;}else{#[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct Pointer{x:f32,y:f32,#[serde(default)]pressed:bool}let p:Pointer=serde_json::from_str(argument).map_err(|e|e.to_string())?;if !p.x.is_finite()||!p.y.is_finite(){return Err("Pointer coordinates must be finite".into());}if self.agent_pointer.map(|p|[p.0,p.1])!=Some([p.x,p.y]){let desired=self.preferences.assistant_follow_zoom_percent as f32/100.;self.zoom+=(desired-self.zoom)*0.25;if (desired-self.zoom).abs()<0.01{self.zoom=desired;}self.fit_restore=None;}
+                self.agent_follow.movement(self.agent_pointer.map(|p|[p.0,p.1]),[p.x,p.y]);self.agent_pointer=Some((p.x,p.y,p.pressed));}cx.notify();return Ok(self.agent_pointer_state().to_string());},
             "canvas-gesture"=>{
                 #[derive(serde::Deserialize)]
                 struct Gesture{delta:[f32;2],scale:f32,anchor:[f32;2],basis:Option<Basis>}
@@ -704,6 +974,7 @@ impl Editor {
                 let current=self.canvas_scroll.offset();
                 let (previous,offset)=g.basis.map(|b|(b.zoom,b.offset)).unwrap_or((self.zoom,[f32::from(current.x),f32::from(current.y)]));
                 if previous<=0.||!previous.is_finite()||!offset.iter().all(|v|v.is_finite()){return Err("Invalid gesture basis".into());}
+                self.agent_follow.suspend();self.agent_reveal=None;self.source_layout_key.clear();
                 self.zoom=(previous*g.scale).clamp(0.1,4.);
                 let scale=self.zoom/previous;
                 self.fit_restore=None;self.canvas_home_pending=false;
@@ -737,7 +1008,7 @@ impl Editor {
                     cx.notify();
                 }
                 let offset=self.canvas_scroll.offset();let bounds=self.canvas_scroll.bounds();
-                return Ok(serde_json::json!({"zoom":self.zoom,"fitted":self.fit_restore.is_some(),"offset":[f32::from(offset.x),f32::from(offset.y)],"origin":[f32::from(bounds.origin.x),f32::from(bounds.origin.y)],"document_origin":[f32::from(self.bounds.get().origin.x),f32::from(self.bounds.get().origin.y)],"document_min":self.canvas_shift().map(|v|-v),"viewport":[f32::from(bounds.size.width),f32::from(bounds.size.height)]}).to_string());
+                return Ok(serde_json::json!({"zoom":self.zoom,"fitted":self.fit_restore.is_some(),"offset":[f32::from(offset.x),f32::from(offset.y)],"origin":[f32::from(bounds.origin.x),f32::from(bounds.origin.y)],"document_origin":[f32::from(self.bounds.get().origin.x),f32::from(self.bounds.get().origin.y)],"document_min":self.canvas_shift().map(|v|-v),"viewport":[f32::from(bounds.size.width),f32::from(bounds.size.height)],"scroll_limit":[f32::from(self.canvas_scroll.max_offset().x),f32::from(self.canvas_scroll.max_offset().y)],"content_bounded":self.content_bounded,"overlay":self.overlay_view.is_some()}).to_string());
             }
             "controls" => {
                 let mut result=crate::interaction::inventory(self.edit_root());
@@ -914,6 +1185,7 @@ impl Editor {
             "load" | "assist-restore" => {
                 let restore:Option<serde_json::Value>=if command=="assist-restore"{Some(serde_json::from_str(argument).map_err(|e|e.to_string())?)}else{None};
                 let p = if let Some(state)=&restore {serde_json::from_value(state["patch"].clone()).map_err(|e|e.to_string())?} else {Patch::parse(argument)?};
+                self.assistant_document=Default::default();
                 self.agent_pointer=None;self.agent_reveal=None;self.agent_scene=Default::default();self.narration_comments.clear();self.tour_comment=Default::default();self.agent_wire=None;self.agent_source_links.borrow_mut().clear();
                 self.fit_restore=None;
                 // Each newly opened document starts at its own top-left, rather
@@ -982,7 +1254,7 @@ impl Editor {
                 self.reset_selection();
             }
             "parent" => {
-                self.parent_view();
+                self.parent_view(cx);
                 self.reset_selection();
             }
             "script-event"=>{self.script_revision=self.script_revision.wrapping_add(1);self.script_logs.push(argument.into());if self.script_logs.len()>200{self.script_logs.remove(0);}}
@@ -1140,6 +1412,13 @@ impl Editor {
         Ok(String::new())
     }
     pub fn host(&mut self, command: &str, cx: &mut Context<Self>) {
+        if command=="save-patch-folder"{
+            #[cfg(all(feature="native-host",not(any(target_family="wasm",target_os="android"))))]
+            if self.host_bridge.native_files(){self.native_patch_folder(cx);return;}
+            let request=serde_json::json!({"name":self.save_name(),"source":self.save_source()});
+            if let Err(error)=self.host_bridge.dispatch(command,&request.to_string()){self.log_line(format!("error: Save Patch Folder: {error}"));}cx.notify();return;
+        }
+        if command=="start"{self.host_bridge.prepare_playback(&self.document_name,self.sample_id.as_deref());}
         if command=="stop"{self.cancel_scripts=true;cx.notify();}
         self.sync_live();
         if command=="start"&&!self.runtime_frames.is_empty(){if let Err(error)=self.host_bridge.dispatch("resume",""){self.logs.push(error);}cx.notify();return;}
@@ -1157,6 +1436,7 @@ impl Editor {
         if let Err(e) = self.host_bridge.dispatch(command, &source) {
             self.logs.push(e);
         } else if command == "start" {
+            self.engine_started=true;
             self.pending_structure = false;
             self.replace_document = false;
             self.restore_arrays = false;
@@ -1173,8 +1453,9 @@ impl Editor {
         if let Some(view)=self.runtime_frames.last_mut(){view.patch=patch;}else{self.patch=patch;if !self.patch.valid_path(&self.path){self.path.clear();}self.replace_document|=templates;}
         self.restore_arrays=arrays;self.reset_selection();self.sync_live();Ok(())
     }
+    fn correction_applied(&mut self){if self.error_overlay.visible(){self.console_recovery.begin(web_time::Instant::now(),self.console_revision);}}
     pub fn sync_live(&mut self) {
-        if let Some(view)=self.runtime_frames.last_mut(){view.patch.ensure_ids(&mut self.next_id);if self.engine_started&&self.pending_structure{let doc=crate::live::LiveDocument::scoped(&view.patch,view.owner,self.restore_arrays);match self.host_bridge.dispatch("sync",&serde_json::to_string(&doc).unwrap()){Ok(())=>{self.pending_structure=false;self.restore_arrays=false;},Err(error)=>self.logs.push(error)}}return;}
+        if let Some(view)=self.runtime_frames.last_mut(){view.patch.ensure_ids(&mut self.next_id);if self.engine_started&&self.pending_structure{let doc=crate::live::LiveDocument::scoped(&view.patch,view.owner,self.restore_arrays);match self.host_bridge.dispatch("sync",&serde_json::to_string(&doc).unwrap()){Ok(())=>{self.pending_structure=false;self.restore_arrays=false;self.correction_applied();},Err(error)=>self.logs.push(error)}}return;}
         self.patch.ensure_ids(&mut self.next_id);
         if !self.engine_started || !self.pending_structure {
             return;
@@ -1186,12 +1467,23 @@ impl Editor {
                 self.pending_structure = false;
                 self.restore_arrays = false;
                 self.replace_document = false;
+                self.correction_applied();
             }
             Err(error) => self.logs.push(error),
         }
     }
+    fn prepare_control_runtime(&mut self)->Result<(),String>{
+        if !self.engine_started{
+            self.patch.ensure_ids(&mut self.next_id);
+            self.host_bridge.prepare_playback(&self.document_name,self.sample_id.as_deref());
+            let document=crate::live::LiveDocument::new(&self.patch,true,self.replace_document);
+            self.host_bridge.dispatch("start",&serde_json::to_string(&document).unwrap())?;
+            self.engine_started=true;self.pending_structure=false;self.restore_arrays=false;self.replace_document=false;
+        }else{self.sync_live();}
+        Ok(())
+    }
     fn send(&mut self, index: usize, selector: &str, values: serde_json::Value) {
-        self.sync_live();
+        if let Err(error)=self.prepare_control_runtime(){self.logs.push(format!("Cannot prepare Pd controls: {error}"));return;}
         self.record_control(self.current().ids[index],selector,&values);
         let data = serde_json::json!({"receiver":format!("__gpui_in_{}",self.current().ids[index]),"selector":selector,"values":values});
         if let Err(e) = self.host_bridge.dispatch("message", &data.to_string()) {
@@ -1504,6 +1796,7 @@ impl Editor {
         self.interaction_recorder.push(event.clone());self.help_interactions.push(event);
     }
     fn send_gop(&mut self,id:u32,selector:&str,values:serde_json::Value){
+        if let Err(error)=self.prepare_control_runtime(){self.logs.push(format!("Cannot prepare Pd controls: {error}"));return;}
         self.record_control(id,selector,&values);
         let argument=serde_json::json!({"receiver":format!("__gpui_in_{id}"),"selector":selector,"values":values});
         if let Err(error)=self.host_bridge.dispatch("message",&argument.to_string()){self.logs.push(error);}
@@ -1559,6 +1852,7 @@ impl Editor {
     pub(crate) fn stop_agent_pointer(&mut self){self.agent_pointer=None;self.agent_reveal=None;self.agent_scene=Default::default();self.agent_wire=None;}
     pub(crate) fn cancel_canvas_pointer(&mut self){self.restore_canvas_press();self.release_pointer();self.drag=None;self.pending_wire=None;self.mouse_pan=Default::default();}
     fn pan_canvas(&mut self,delta:[f32;2]){
+        self.agent_follow.suspend();self.agent_reveal=None;self.source_layout_key.clear();
         self.fit_restore=None;self.canvas_home_pending=false;
         let offset=self.canvas_scroll.offset();let max=self.canvas_scroll.max_offset();
         self.canvas_scroll.set_offset(point(px((f32::from(offset.x)+delta[0]).clamp(-f32::from(max.x).max(0.),0.)),px((f32::from(offset.y)+delta[1]).clamp(-f32::from(max.y).max(0.),0.))));
@@ -1576,6 +1870,10 @@ impl Editor {
             (numeric&&x>=node.x&&y>=node.y&&x<=node.x+node.width()&&y<=node.y+node.height()).then(||(id,self.values.get(&id.to_string()).copied().unwrap_or_else(||node.widget().map(|w|w.initial).unwrap_or(0.))))
         });
         self.mouse_down(event,window,cx);
+        let blank=self.current().hit_test(x,y,false).is_none()&&!self.gop_controls().iter().any(|(_,n)|x>=n.x&&x<=n.x+n.width()&&y>=n.y&&y<=n.y+n.height());
+        if blank&&!event.modifiers.shift&&self.selected_wire.is_none()&&self.pending_wire.is_none()&&(self.drag.is_none()||matches!(self.drag,Some(Drag::Marquee{..}))){
+            self.drag=None;self.mouse_pan.start_left([f32::from(event.position.x),f32::from(event.position.y)]);window.prevent_default();cx.stop_propagation();
+        }
     }
     fn canvas_mouse_move(&mut self,event:&MouseMoveEvent,cx:&mut Context<Self>){
         if self.mouse_pan.consuming(){if let Some(delta)=self.mouse_pan.movement([f32::from(event.position.x),f32::from(event.position.y)]){self.pan_canvas(delta);cx.notify();}cx.stop_propagation();return;}
@@ -1967,13 +2265,15 @@ impl Panel for Editor {
 
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.console_recovery.resolved(web_time::Instant::now(),self.console_revision){self.clear_console();}
+        if self.console_recovery.pending(){window.request_animation_frame();}
         #[cfg(not(target_family="wasm"))]
         {
             let scope=self.canvas_scope();let wb=window.window_bounds().get_bounds();self.host_window_origin=(f32::from(wb.origin.x),f32::from(wb.origin.y));
             if let Some(previous)=self.host_canvas_scope.filter(|previous|*previous!=scope){let _=self.host_bridge.dispatch("canvas-state",&serde_json::json!({"id":previous,"active":false,"visible":false,"editing":self.edit_mode,"bounds":[0,0,0,0]}).to_string());}
             self.host_canvas_scope=Some(scope);
         }
-        let state_scope=self.canvas_scope();let state_editing=self.edit_mode;let state_host=self.host_bridge.clone();
+        let state_scope=self.canvas_scope();let state_editing=self.edit_mode;let state_host=self.host_bridge.clone();let capture_active=self.pane_active;
         let p = self.current().clone();
         let mut pictures=Vec::new();let host=self.host_bridge.clone();
         for(i,node)in p.nodes.iter().enumerate(){
@@ -2029,40 +2329,78 @@ impl Render for Editor {
         let canvas_shift=self.canvas_shift();
         let zoom = self.zoom;
         let agent_pointer=self.agent_pointer;
-        let agent_scene=self.agent_scene.clone();let source_lines=agent_scene.display_lines();let source_links=self.agent_source_links.clone();source_links.borrow_mut().clear();
+        let agent_scene=self.agent_scene.clone();let source_lines=if self.overlay_view.is_some(){vec![]}else{agent_scene.display_lines()};let source_links=self.agent_source_links.clone();source_links.borrow_mut().clear();
         let highlight_objects=agent_scene.objects.clone();
         let preview=self.agent_wire.as_ref().filter(|wire|wire.from<p.nodes.len()&&wire.to<p.nodes.len()).map(|wire|wire_points(&p,wire).0);
-        let content_width = p
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| n.x + p.dimensions(i).0 + 80.)
-            .fold(1000., f32::max);
-        let content_height = p
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| n.y + p.dimensions(i).1 + 80.)
-            .fold(650., f32::max);
+        let [content_width,content_height]=crate::session_document::canvas_extent(&p,self.content_bounded);
         let content_width=content_width.max(pictures.iter().map(|v|v.1+v.3+20.).fold(0.,f32::max));
         let content_height=content_height.max(pictures.iter().map(|v|v.2+v.4+20.).fold(0.,f32::max));
         // Keep home positioning usable even when the desktop viewport is wider
         // than the patch; otherwise layout clamps the requested pan back to 0.
         let viewport=self.canvas_scroll.bounds().size;
         if self.canvas_home_pending&&f32::from(viewport.width)>0.{self.canvas_scroll.set_offset(point(px(-self.canvas_padding.0*zoom),px(-self.canvas_padding.1*zoom)));self.canvas_home_pending=false;}
-        let follow=self.agent_pointer.map(|p|(p.0,p.1)).or_else(||self.agent_reveal.filter(|p|p.2>web_time::Instant::now()).map(|p|(p.0,p.1)));
+        let script_reserved=if self.script_overlay.opacity(web_time::Instant::now())>0.{24.+self.script_overlay.lines.len().min(3) as f32*18.}else{0.};
+        let source_area_height=(self.uncovered_canvas_height()-script_reserved).max(0.);
+        let source_key=format!("{}:{:?}:{}:{}:{}",agent_scene.file,agent_scene.objects.iter().map(|o|o.id).collect::<Vec<_>>(),source_lines.len(),f32::from(viewport.width),zoom);
+        if source_lines.is_empty(){self.source_layout=Default::default();self.source_layout_key.clear();}
+        else if self.source_layout_key!=source_key || self.source_layout.overlay {
+            let off=self.canvas_scroll.offset();
+            let rect=|x:f32,y:f32,w:f32,h:f32|[(x+canvas_shift[0])*zoom+f32::from(off.x),(y+canvas_shift[1])*zoom+f32::from(off.y),w*zoom,h*zoom];
+            let mut objects:Vec<_>=p.nodes.iter().enumerate().map(|(i,n)|{let(w,h)=p.dimensions(i);rect(n.x,n.y,w,h)}).collect();
+            for (_,n) in &gop_controls{objects.push(rect(n.x,n.y,n.width(),n.height()));}
+            for n in p.nodes.iter().chain(gop_controls.iter().map(|(_,n)|n)){if let Some(w)=n.widget(){if !w.label.is_empty(){objects.push(rect(n.x+w.label_x,n.y+w.label_y-w.font_size/2.,w.label.chars().count() as f32*w.font_size*0.65,w.font_size*1.3));}}}
+            let wires:Vec<_>=p.wires.iter().filter(|w|w.from<p.nodes.len()&&w.to<p.nodes.len()).map(|w|{let(a,b)=wire_points(&p,w);let a=rect(a.0,a.1,0.,0.);let b=rect(b.0,b.1,0.,0.);[[a[0],a[1]],[b[0],b[1]]]}).collect();
+            let focus=self.agent_pointer.map(|(x,y,_)|rect(x,y,20.,20.)).or_else(||agent_scene.objects.first().map(|o|{let[x,y,w,h]=o.bounds;rect(x,y,w,h)})).unwrap_or([0.;4]);
+            if let Some((x,y,_))=self.agent_pointer{objects.push(rect(x-5.,y-5.,26.,26.));}
+            for (_,x,y,w,h,_) in &pictures{objects.push(rect(*x,*y,*w,*h));}
+            let layout=crate::tour_layout::source_strip([0.,0.,f32::from(viewport.width),source_area_height],(24.+source_lines.len() as f32*16.).min(144.),focus,&objects,&wires);
+            let changed=layout!=self.source_layout||self.source_layout_key!=source_key;
+            self.source_layout=layout;self.source_layout_key=source_key;
+            if changed{window.request_animation_frame();}
+        }
+        let source_layout=self.source_layout;
+        let source_y=if source_layout.below{(source_area_height-source_layout.height).max(0.)}else{0.};
+        let follow=self.agent_pointer.filter(|_|self.agent_follow.enabled).map(|p|(p.0,p.1)).or_else(||self.agent_reveal.filter(|p|p.2>web_time::Instant::now()).map(|p|(p.0,p.1)));
         if self.agent_pointer.is_none()&&follow.is_some(){window.request_animation_frame();}
         let content_width=content_width.max(follow.map(|p|p.0+20.+32./zoom).unwrap_or(0.));
         let content_height=content_height.max(follow.map(|p|p.1+20.+(32.+(f32::from(viewport.height)-self.uncovered_canvas_height()))/zoom).unwrap_or(0.));
-        if let Some((x,y))=follow{let old=self.canvas_scroll.offset();let offset=crate::assistant_view::reveal([x+canvas_shift[0],y+canvas_shift[1]],zoom,[f32::from(viewport.width),self.uncovered_canvas_height()],[f32::from(old.x),f32::from(old.y)]);if offset!=[f32::from(old.x),f32::from(old.y)]{let smooth=std::array::from_fn::<_,2,_>(|i|if (offset[i]-[f32::from(old.x),f32::from(old.y)][i]).abs()<0.5{offset[i]}else{[f32::from(old.x),f32::from(old.y)][i]+(offset[i]-[f32::from(old.x),f32::from(old.y)][i])*0.25});self.canvas_scroll.set_offset(point(px(smooth[0]),px(smooth[1])));window.request_animation_frame();}}
-        let tour_text=self.tour_comment.text(crate::speech::state()["speaking"]==true).map(str::to_owned);
+        if let Some((x,y))=follow{let old=self.canvas_scroll.offset();let offset=crate::assistant_view::reveal_in([x+canvas_shift[0],y+canvas_shift[1]],zoom,self.tour_viewport(),[f32::from(old.x),f32::from(old.y)]);if offset!=[f32::from(old.x),f32::from(old.y)]{let smooth=std::array::from_fn::<_,2,_>(|i|if (offset[i]-[f32::from(old.x),f32::from(old.y)][i]).abs()<0.5{offset[i]}else{[f32::from(old.x),f32::from(old.y)][i]+(offset[i]-[f32::from(old.x),f32::from(old.y)][i])*0.25});self.canvas_scroll.set_offset(point(px(smooth[0]),px(smooth[1])));window.request_animation_frame();}}
+        let tour_text=if self.overlay_view.is_some(){None}else{self.tour_comment.text(crate::speech::speaking(&self.speech_channel())).map(str::to_owned)};
         let comment_font=(12.*zoom).clamp(10.,20.);
-        let comment_width=(f32::from(viewport.width)-24.).clamp(1.,420.);
-        let comment_height=tour_text.as_ref().map(|s|((s.chars().count() as f32*comment_font*0.6/comment_width).ceil()+1.)*comment_font*1.3).unwrap_or(0.);
+        let conversation_visible=self.assistant_document.visible&&!self.workspace_overlay;
+        let mut conversation_placement=None;
+        let placement=if tour_text.is_some()||conversation_visible{
         let offset=self.canvas_scroll.offset();
-        let target=self.agent_pointer.map(|(x,y,_)|[(x+canvas_shift[0])*zoom+f32::from(offset.x),(y+canvas_shift[1])*zoom+f32::from(offset.y)]).unwrap_or([12.,12.]);
-        let comment_x=target[0].clamp(12.,(f32::from(viewport.width)-comment_width-12.).max(12.));
-        let comment_y=(target[1]+28.).max(if source_lines.is_empty(){12.}else{(24.+source_lines.len() as f32*16.).min(144.)+8.}).min((self.uncovered_canvas_height()-comment_height-12.).max(12.)).max(12.);
+        let screen=|x:f32,y:f32|[(x+canvas_shift[0])*zoom+f32::from(offset.x),(y+canvas_shift[1])*zoom+f32::from(offset.y)];
+        let screen_rect=|x:f32,y:f32,w:f32,h:f32|{let q=screen(x,y);[q[0],q[1],w*zoom,h*zoom]};
+        let mut obstacles:Vec<_>=p.nodes.iter().enumerate().map(|(i,n)|{let(w,h)=p.dimensions(i);screen_rect(n.x,n.y,w,h)}).collect();
+        // Embedded GOP controls, labels, images and array frames also occupy space.
+        for (_,n) in &gop_controls {obstacles.push(screen_rect(n.x,n.y,n.width(),n.height()));}
+        for n in p.nodes.iter().chain(gop_controls.iter().map(|(_,n)|n)) {if let Some(w)=n.widget(){if !w.label.is_empty(){obstacles.push(screen_rect(n.x+w.label_x,n.y+w.label_y-w.font_size/2.,w.label.chars().count() as f32*w.font_size*0.65,w.font_size*1.3));}}}
+        for (_,x,y,w,h,_) in &pictures {obstacles.push(screen_rect(*x,*y,*w,*h));}
+        for (_,frame,_) in self.runtime_array_frames(){obstacles.push(screen_rect(frame.0,frame.1,frame.2,frame.3));}
+        let mut wires:Vec<_>=p.wires.iter().filter(|w|w.from<p.nodes.len()&&w.to<p.nodes.len()).map(|w|{let(a,b)=wire_points(&p,w);[screen(a.0,a.1),screen(b.0,b.1)]}).collect();
+        let pointer=self.agent_pointer.map(|(x,y,_)|screen_rect(x-5.,y-5.,26.,26.));
+        if let Some(r)=pointer{obstacles.push(r);if let Some(from)=preview{if let Some((x,y,_))=self.agent_pointer{wires.push([screen(from.0,from.1),screen(x,y)]);}}}
+        let reference=agent_scene.objects.iter().map(|o|{let[x,y,w,h]=o.bounds;screen_rect(x,y,w,h)}).reduce(|a,b|{let x=a[0].min(b[0]);let y=a[1].min(b[1]);[x,y,(a[0]+a[2]).max(b[0]+b[2])-x,(a[1]+a[3]).max(b[1]+b[3])-y]});
+        let target=reference.or(pointer).unwrap_or([12.,12.,20.,20.]);
+        let view=self.tour_viewport();
+        let available=[8.,view[1]+8.,(view[2]-16.).max(0.),(view[3]-16.).max(0.)];
+        let placement=tour_text.as_ref().filter(|_|!self.tour_band).and_then(|text|crate::tour_layout::place(text,comment_font,available,target,&obstacles,&wires,self.tour_placement));
+        if let Some(p)=&placement{obstacles.push(p.rect);}
+        if conversation_visible{
+            conversation_placement=crate::tour_layout::largest_box(available,target,&obstacles,&wires,self.assistant_document.placement).and_then(|r|crate::assistant_document::bounded_placement(r,available,&self.assistant_document.rows,&self.assistant_document.status));
+        }
+        placement
+        }else{None};
+        if conversation_visible{
+            self.assistant_document.placement=conversation_placement;
+            self.assistant_document.separate_row=conversation_placement.is_none();
+        }
+        if tour_text.is_none(){self.tour_band=false;self.tour_placement=None;}
+        else if let Some(p)=&placement{self.tour_placement=Some(p.rect);}
+        else{self.tour_band=true;self.tour_placement=None;}
+        let band_lines=tour_text.as_ref().filter(|_|self.tour_band).map(|text|crate::tour_layout::wrap(text,f32::from(viewport.width)-16.,comment_font));
         let content_width=content_width.max(f32::from(viewport.width)/zoom+self.canvas_padding.0);
         let content_height=content_height.max(f32::from(viewport.height)/zoom+self.canvas_padding.1);
         let script_opacity=self.script_overlay.opacity(web_time::Instant::now());
@@ -2072,26 +2410,32 @@ impl Render for Editor {
         let error_messages=self.error_overlay.messages.clone();
         let error_bounds=self.error_overlay_bounds.clone();let error_close=self.error_close_bounds.clone();
         if error_messages.is_empty(){error_bounds.set(None);error_close.set(None);}
+        let conversation_view=if conversation_visible{Some(self.conversation_element(conversation_placement.unwrap_or([8.,8.,350.,260.]),window,cx))}else{None};
+        let source_widget=if source_lines.is_empty(){None}else{Some(div().id("agent-source-lines").when(source_layout.overlay,|d|d.absolute().top(px(source_y)).left_0().right_0()).flex_shrink_0().min_w_0().h(px((24.+source_lines.len() as f32*16.).min(144.))).overflow_scroll().px_2().py_1().bg(rgba(0xfff8cc80)).font_family("JetBrains Mono").text_size(px(11.)).line_height(relative(1.4)).text_color(rgb(0x463c00))
+            .child(format!("Pd source - {}",agent_scene.file))
+            .children(source_lines.iter().enumerate().map(|(index,line)|{
+                let number=line.line;let links=source_links.clone();
+                div().id(("agent-source-row",index)).h_flex().gap_2().h(px(16.)).whitespace_nowrap()
+                    .child(div().when(number.is_some(),|d|d.cursor_pointer().underline().text_color(rgb(0x2255bb)))
+                        .on_prepaint(move|bounds,_,_|{if let Some(number)=number{links.borrow_mut().insert(number,[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]);}})
+                        .on_mouse_down(MouseButton::Left,move|_,_,cx|{if let Some(number)=number{cx.stop_propagation();cx.defer(move|cx|{let _=crate::control::execute("editor","source-line",&number.to_string(),cx);});}})
+                        .child(number.map(|n|format!("L{n}")).unwrap_or_else(||if line.text.starts_with("Pending:"){ "Pending".into()}else{"GOP".into()})))
+                    .child(line.text.clone())
+            })))};
+        let (source_above,source_below,source_overlay)=if source_layout.overlay{(None,None,source_widget)}else if source_layout.below{(None,source_widget,None)}else{(source_widget,None,None)};
         div().relative().v_flex().size_full().min_w_0().min_h_0().overflow_hidden()
-        .when(self.toolbar_visible,|view|view.child(div().id("canvas-toolbar").h_flex().overflow_x_scroll().flex_shrink_0().items_center().gap_2().p_2().border_b_1().border_color(cx.theme().border)
-            .child(Button::new("parent").label("Parent").small().disabled(self.path.is_empty()&&self.runtime_frames.is_empty()).on_click(cx.listener(|e,_,_,cx|{e.parent_view();cx.notify();})))
-            .child(Button::new("edit-mode").label(if edit{"Edit mode"}else{"Run mode"}).small().on_click(cx.listener(|e,_,_,cx|{e.edit_mode=!e.edit_mode;e.pending_wire=None;e.drag=None;cx.notify();})))
-            .child(div().on_key_down(cx.listener(|e,ev:&KeyDownEvent,w,cx|{if ev.keystroke.key=="enter"{e.commit_text(cx);e.focus.focus(w,cx);cx.stop_propagation();}else if ev.keystroke.key=="escape"{e.focus.focus(w,cx);cx.stop_propagation();}})).child(Input::new(&self.object_input).w(px(230.))))
-            .child(Button::new("set-text").label(if edit{"Set text"}else{"Set value"}).small().disabled(self.selection.len()!=1).on_click(cx.listener(|e,_,_,cx|e.commit_text(cx))))
-            .child(Button::new("properties").label("Properties").small().disabled(self.selection.len()!=1).on_click(cx.listener(|e,_,window,cx|e.properties(window,cx)))))
-        .child(div().h_flex().items_center().gap_2().px_2().py_1().flex_shrink_0()
-            .children([("copy","Copy"),("cut","Cut"),("paste","Paste"),("duplicate","Duplicate"),("select-all","Select all")].into_iter().map(|(id,label)|{
-                Button::new(id).label(label).small().disabled(!edit||(!matches!(id,"paste"|"select-all")&&self.selection.is_empty())).on_click(cx.listener(move|e,_,window,cx|{
-                    if id=="paste"{e.paste_clipboard(cx);}else if let Ok(source)=e.command(id,"",cx){if matches!(id,"copy"|"cut")&&!source.is_empty(){cx.write_to_clipboard(ClipboardItem::new_string(source));}}
-                    e.focus.focus(window,cx);
-                }))
-            }))
-            .child(div().text_xs().child(format!("{} selected | {:.0}%",self.selection.len(),zoom*100.)))))
+        .when(self.document_tabs.len()>1&&!self.shared_toolbar,|d|d.child(div().id("pd-document-tabs").h_flex().flex_shrink_0().overflow_x_scroll().gap_1().border_b_1().border_color(cx.theme().border)
+            .children(self.document_tabs.iter().map(|tab|{
+                let id=tab.id;let active=id==self.document_tab_id;let name=if active{&self.document_name}else{&tab.name};let dirty=if active{self.dirty}else{tab.dirty};
+                Button::new(("pd-document-tab",id)).small().label(format!("{name}{}",if dirty{" *"}else{""})).when(active,|b|b.font_bold()).on_click(cx.listener(move|editor,_,_,cx|{if let Err(error)=editor.select_document(id,cx){editor.logs.push(error);}cx.notify();}))
+            })) ))
+        .when(self.toolbar_visible&&!self.shared_toolbar,|view|view.child(self.document_toolbar(window,cx)))
         .when(self.show_find,|d|d.child(div().h_flex().gap_2().px_2().py_1()
             .on_key_down(cx.listener(|e,ev:&KeyDownEvent,w,cx|{if ev.keystroke.key=="enter"{e.find_next(w,cx);cx.stop_propagation();}else if ev.keystroke.key=="escape"{e.show_find=false;e.focus.focus(w,cx);cx.stop_propagation();cx.notify();}}))
             .child(Input::new(&self.find_input).w(px(230.)))
             .child(Button::new("find-next").label("Find next | Ctrl+G").small().on_click(cx.listener(|e,_,w,cx|e.find_next(w,cx))))))
         .child(div().relative().v_flex().flex_1().min_h_0().min_w_0()
+        .when_some(source_above,|d,source|d.child(source))
         .child(div().id(SharedString::from(format!("pd-scroll-{}-{:?}",self.patch.ids.first().copied().unwrap_or(0),self.path))).on_prepaint(move|bounds,window,_|{
 
             #[cfg(not(target_family="wasm"))]
@@ -2107,10 +2451,10 @@ impl Render for Editor {
             .on_mouse_up(MouseButton::Right,cx.listener(|e,ev:&MouseUpEvent,_,cx|e.canvas_mouse_up(ev,cx)))
             .on_mouse_up_out(MouseButton::Left,cx.listener(|e,ev:&MouseUpEvent,_,cx|e.canvas_mouse_up(ev,cx)))
             .on_mouse_up_out(MouseButton::Right,cx.listener(|e,ev:&MouseUpEvent,_,cx|e.canvas_mouse_up(ev,cx)))
-            .on_scroll(cx.listener(|e,ev:&ScrollEvent,window,_|{let delta=ev.delta.pixel_delta(window.line_height());e.canvas_pointer(3,ev.position,(f32::from(delta.x),f32::from(delta.y)));}))
+            .on_scroll(cx.listener(|e,ev:&ScrollEvent,window,_|{e.agent_follow.suspend();e.agent_reveal=None;e.source_layout_key.clear();let delta=ev.delta.pixel_delta(window.line_height());e.canvas_pointer(3,ev.position,(f32::from(delta.x),f32::from(delta.y)));}))
             .on_key_down(cx.listener(Self::key_down))
             .child(div().absolute().left(px(canvas_shift[0]*zoom)).top(px(canvas_shift[1]*zoom)).w(px(content_width*zoom)).h(px(content_height*zoom))
-            .child(canvas(move |b,_,_|{bounds.set(b);*crate::CONTROL_REGIONS.lock().unwrap()=capture_rects.iter().map(|r|[f32::from(b.origin.x)+r.0*zoom,f32::from(b.origin.y)+r.1*zoom,r.2*zoom,r.3*zoom]).collect();},move|b,_,window,_|{let origin=CanvasSpace{origin:b.origin,zoom};
+            .child(canvas(move |b,_,_|{bounds.set(b);if capture_active{*crate::CONTROL_REGIONS.lock().unwrap()=capture_rects.iter().map(|r|[f32::from(b.origin.x)+r.0*zoom,f32::from(b.origin.y)+r.1*zoom,r.2*zoom,r.3*zoom]).collect();}},move|b,_,window,_|{let origin=CanvasSpace{origin:b.origin,zoom};
                 if let Some((a,c))=marquee {let(x,y)=(a.0.min(c.0),a.1.min(c.1));let(w,h)=((a.0-c.0).abs(),(a.1-c.1).abs());for(p,q)in [((x,y),(x+w,y)),((x+w,y),(x+w,y+h)),((x+w,y+h),(x,y+h)),((x,y+h),(x,y))]{line(window,origin,p,q,1.,0x0000ff);}}
                 for(i,w)in paint_patch.wires.iter().enumerate(){let(a,c)=wire_points(&paint_patch,w);let signal=paint_patch.signal_outlet(w.from,w.outlet);line(window,origin,a,c,if signal{2.}else{1.},if selected_wire==Some(i){0x0000ff}else{0});}
                 for(i,n)in paint_patch.nodes.iter().enumerate(){let(w,h)=paint_patch.dimensions(i);let value=paint_values.get(&paint_patch.ids[i].to_string()).copied().unwrap_or_else(||n.widget().map(|w|w.initial).unwrap_or(0.));
@@ -2141,7 +2485,7 @@ impl Render for Editor {
                 for object in &highlight_objects{let[x,y,w,h]=object.bounds;window.paint_quad(fill(Bounds::new(origin+point(px(x-3.),px(y-3.)),size(px((w+6.)*zoom),px((h+6.)*zoom))),rgba(0xffdf0048)));}
                 if let Some(from)=preview{if let Some((x,y,_))=agent_pointer{line(window,origin,from,(x,y),2.,0xe5a000);}}
             }).absolute().size_full())
-            .child(canvas(|_,_,_|{},move|bounds,_,window,_|{if let Some((x,y,pressed))=agent_pointer{let origin=CanvasSpace{origin:bounds.origin,zoom};let color=if pressed{0xe04c3b}else{crate::virtual_pointer::BLUE};for(a,b)in [((x,y),(x+4.,y+18.)),((x+4.,y+18.),(x+8.,y+12.)),((x+8.,y+12.),(x+16.,y+12.)),((x+16.,y+12.),(x,y))]{line(window,origin,a,b,2.,color);}if pressed{for(a,b)in [((x-5.,y-5.),(x+6.,y-5.)),((x-5.,y-5.),(x-5.,y+6.))]{line(window,origin,a,b,2.,color);}}}}).absolute().size_full())
+            .child(canvas(|_,_,_|{},move|bounds,_,window,_|{if let Some((x,y,pressed))=agent_pointer{crate::virtual_pointer::paint(window,f32::from(bounds.origin.x)+x*zoom,f32::from(bounds.origin.y)+y*zoom,pressed);}}).absolute().size_full())
             .children(p.nodes.iter().enumerate().filter(|(_,n)|n.kind!="declare").flat_map(|(i,n)|{
                 if picture_indices.contains(&i)||n.kind=="scalar"{return Vec::<AnyElement>::new();}
                 let mut labels:Vec<AnyElement>=vec![];if let Some(view)=label_gops.get(&p.ids[i]).filter(|view|view.graph){if !view.hide_text&&n.text.split_whitespace().next()!=Some("graph"){labels.push(div().absolute().whitespace_nowrap().left(px(n.x*zoom)).top(px((n.y-16.)*zoom)).font_family("JetBrains Mono").text_size(px(12.*zoom)).text_color(rgb(0)).child(n.text.clone()).into_any_element());}return labels;}let value=self.value(i);let widget=n.widget();
@@ -2164,25 +2508,18 @@ impl Render for Editor {
                 if let Some(w)=&widget{if w.name=="vu"&&w.draw_scale{for &(step,text)in crate::vu::SCALE{labels.push(div().absolute().whitespace_nowrap().left(px((node.x+w.width+5.)*zoom)).top(px((node.y+w.height-step as f32*w.height/40.-5.)*zoom)).font_family("JetBrains Mono").text_size(px(9.*zoom)).text_color(rgb(w.label_color)).child(text).into_any_element());}}}
                 if let Some(w)=widget{if !w.label.is_empty(){labels.push(div().absolute().whitespace_nowrap().left(px((node.x+w.label_x)*zoom)).top(px((node.y+w.label_y-w.font_size/2.-1.)*zoom)).line_height(relative(1.)).font_family(widget_font(w.font_style)).text_size(px(w.font_size*zoom)).text_color(rgb(w.label_color)).child(w.label).into_any_element());}}labels
             })))))
-        .when_some(tour_text,|d,text|d.child(div().id("tour-transient-comment").absolute().left(px(comment_x)).top(px(comment_y)).w(px(comment_width)).font_family("JetBrains Mono").text_size(px(comment_font)).line_height(relative(1.3)).text_color(rgb(crate::virtual_pointer::BLUE)).child(text)))
-        .when(!source_lines.is_empty(),|d|d.child(div().id("agent-source-lines").absolute().top_0().left_0().right_0().min_w_0().h(px((24.+source_lines.len() as f32*16.).min(144.))).overflow_scroll().px_2().py_1().bg(rgba(0xfff8cc80)).font_family("JetBrains Mono").text_size(px(11.)).line_height(relative(1.4)).text_color(rgb(0x463c00))
-            .child(format!("Pd source - {}",agent_scene.file))
-            .children(source_lines.iter().enumerate().map(|(index,line)|{
-                let number=line.line;let links=source_links.clone();
-                div().id(("agent-source-row",index)).h_flex().gap_2().h(px(16.)).whitespace_nowrap()
-                    .child(div().when(number.is_some(),|d|d.cursor_pointer().underline().text_color(rgb(0x2255bb)))
-                        .on_prepaint(move|bounds,_,_|{if let Some(number)=number{links.borrow_mut().insert(number,[f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]);}})
-                        .on_mouse_down(MouseButton::Left,move|_,_,cx|{if let Some(number)=number{cx.stop_propagation();cx.defer(move|cx|{let _=crate::control::execute("editor","source-line",&number.to_string(),cx);});}})
-                        .child(number.map(|n|format!("L{n}")).unwrap_or_else(||if line.text.starts_with("Pending:"){ "Pending".into()}else{"GOP".into()})))
-                    .child(line.text.clone())
-            }))))
+        .when_some(placement,|d,p|d.child(div().id("tour-transient-comment").absolute().left(px(p.rect[0])).top(px(p.rect[1]+if !source_layout.overlay&&!source_layout.below{source_layout.height}else{0.})).w(px(p.rect[2])).h(px(p.rect[3])).p(px(6.)).overflow_hidden().bg(rgba(0xffffffb8)).font_family("JetBrains Mono").text_size(px(comment_font)).line_height(px(comment_font*1.3)).text_color(rgb(crate::virtual_pointer::BLUE)).children(p.lines.into_iter().map(|line|div().whitespace_nowrap().child(line)))))
+        .when_some(band_lines,|d,lines|d.child(div().id("tour-comment-row").flex_shrink_0().h(px((lines.len() as f32*comment_font*1.3+12.).min(100.))).overflow_y_scroll().p(px(6.)).bg(rgb(0xffffff)).font_family("JetBrains Mono").text_size(px(comment_font)).line_height(px(comment_font*1.3)).text_color(rgb(crate::virtual_pointer::BLUE)).children(lines.into_iter().map(|line|div().whitespace_nowrap().child(line)))))
+        .when_some(conversation_view,|d,conversation|d.child(conversation))
+        .when_some(source_below,|d,source|d.child(source))
+        .when_some(source_overlay,|d,source|d.child(source))
         )
         .when(script_opacity>0.,|d|d.child(div().id("javascript-output-overlay").absolute().left_2().right_2().bottom(px(script_bottom)).p_2().rounded_md().border_1().border_color(rgba(0x88888888)).bg(rgba(0x555555b8)).text_color(rgb(0xffffff)).opacity(script_opacity).shadow_md().overflow_hidden()
             .on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation())
             .child(div().h_flex().items_start().gap_2()
                 .child(div().v_flex().flex_1().min_w_0().children(script_lines.into_iter().map(|line|div().min_w_0().h(px(18.)).font_family("JetBrains Mono").text_size(px(12.)).line_height(px(18.)).whitespace_nowrap().text_ellipsis().child(line))))
                 .child(Button::new("dismiss-javascript-output").label("Dismiss").small().on_click(cx.listener(|editor,_,_,cx|{editor.script_overlay.dismiss();editor.script_overlay_task=None;cx.notify();}))))))
-        .when(!error_messages.is_empty(),|d|d.child(div().id("pd-error-overlay").absolute().left_2().right_2().bottom_2().p_2().rounded_md().border_1().border_color(rgb(0xe8a5a5)).bg(rgba(0xfff0f0f5)).text_color(rgb(0x8b1515)).text_size(px(12.)).shadow_md()
+        .when(!error_messages.is_empty(),|d|d.child(div().id("pd-error-overlay").absolute().left_2().right_2().bottom_2().p_2().rounded_md().border_1().border_color(rgb(0xe8a5a5)).bg(rgba(0xfff0f099)).text_color(rgb(0x8b1515)).text_size(px(12.)).shadow_md()
             .on_prepaint(move|bounds,window,_|{let rect=Some([f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]);if error_bounds.get()!=rect{error_bounds.set(rect);window.request_animation_frame();}})
             .on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation())
             .child(div().h_flex().items_start().gap_2()
@@ -2190,6 +2527,10 @@ impl Render for Editor {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Pd console"))
                     .children(error_messages.iter().map(|(text,count)|div().font_family("JetBrains Mono").child(if *count>1{format!("{text} (x{count})")}else{text.clone()}))))
                 .child(div().flex_shrink_0().on_prepaint(move|bounds,_,_|error_close.set(Some([f32::from(bounds.origin.x),f32::from(bounds.origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)])))
+                    .child(Button::new("copy-pd-error").label("Copy").small().on_click(cx.listener(|editor,_,_,cx|{
+                        let text=editor.error_overlay.messages.iter().map(|(text,count)|if *count>1{format!("{text} (x{count})")}else{text.clone()}).collect::<Vec<_>>().join("\n");
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    })))
                     .child(Button::new("dismiss-pd-error").label("Dismiss").small().on_click(cx.listener(|e,_,_,cx|{e.error_overlay.clear();e.error_overlay_bounds.set(None);e.error_close_bounds.set(None);cx.notify();})))))))
     }
 }
@@ -2556,6 +2897,48 @@ fn paint_widget(
 
 #[cfg(test)]
 mod canvas_tests {
+    #[cfg(not(target_family="wasm"))]
+    #[gpui_kit::test]
+    fn first_control_loads_runtime_before_delivering_play_and_stop(cx:&mut gpui_kit::TestAppContext){
+        use gpui_kit::{AppContext,Context};use std::{rc::Rc,cell::{RefCell,Cell}};
+        struct Host{engine:Rc<RefCell<pd_runtime::native::Engine>>,starts:Rc<Cell<usize>>}
+        impl crate::EditorHost for Host{fn dispatch(&self,command:&str,argument:&str)->Result<(),String>{match command{
+            "start"=>{let doc=serde_json::from_str(argument).unwrap();self.engine.borrow_mut().editor_sync(doc,&std::env::temp_dir())?;self.engine.borrow_mut().set_dsp(true)?;self.starts.set(self.starts.get()+1);},
+            "sync"=>self.engine.borrow_mut().editor_sync(serde_json::from_str(argument).unwrap(),&std::env::temp_dir())?,
+            "message"=>{let v:serde_json::Value=serde_json::from_str(argument).unwrap();self.engine.borrow_mut().message(v["receiver"].as_str().unwrap(),v["selector"].as_str().unwrap(),v["values"].as_array().unwrap())?;},_=>{}}
+            Ok(())}}
+        cx.update(gpui_kit::init);let engine=Rc::new(RefCell::new(pd_runtime::native::Engine::new(48000).unwrap()));let starts=Rc::new(Cell::new(0));let host=Rc::new(Host{engine:engine.clone(),starts:starts.clone()});let mut entity=None;
+        let handle=cx.add_window(|window,cx:&mut Context<gpui_kit::base::Root>|{let editor=cx.new(|cx|{let mut e=super::Editor::with_host(host,window,cx);e.auto_start=false;e});entity=Some(editor.clone());gpui_kit::base::Root::new(editor,window,cx)});let editor=entity.unwrap();
+        cx.update_window(handle.into(),|_,_,cx|editor.update(cx,|e,cx|{
+            e.command("load","#N canvas 0 0 400 300 12;#X obj 20 20 tgl 24 0 empty empty Play;#X obj 20 80 osc~ 220;#X obj 20 120 *~ 0;#X obj 20 160 dac~;#X connect 0 0 2 1;#X connect 1 0 2 0;#X connect 2 0 3 0;#X connect 2 0 3 1;",cx).unwrap();
+            let id=e.patch.ids[0];e.command("interact",&serde_json::json!({"id":id,"action":"value","value":1}).to_string(),cx).unwrap();assert!(e.logs.is_empty(),"{:?}",e.logs);
+        })).unwrap();
+        let energy=(0..4096).map(|_|engine.borrow_mut().next_stereo()[0].powi(2)).sum::<f32>();assert!(energy>1.);assert_eq!(starts.get(),1);
+        cx.update_window(handle.into(),|_,_,cx|editor.update(cx,|e,cx|{let id=e.patch.ids[0];e.command("interact",&serde_json::json!({"id":id,"action":"value","value":0}).to_string(),cx).unwrap();assert!(e.logs.is_empty());})).unwrap();
+        for _ in 0..128{engine.borrow_mut().next_stereo();}let energy=(0..4096).map(|_|engine.borrow_mut().next_stereo()[0].powi(2)).sum::<f32>();assert!(energy<1e-8);assert_eq!(starts.get(),1);
+    }
+    #[gpui_kit::test]
+    fn overlay_canvas_hides_tour_chrome_and_restores_full_document_view(cx:&mut gpui_kit::TestAppContext){
+        use gpui_kit::{AppContext,Context};
+        struct Host;impl crate::EditorHost for Host{fn dispatch(&self,_:&str,_:&str)->Result<(),String>{Ok(())}}
+        cx.update(gpui_kit::init);let mut entity=None;
+        let handle=cx.add_window(|window,cx:&mut Context<gpui_kit::base::Root>|{
+            let editor=cx.new(|cx|{let mut e=super::Editor::with_host(std::rc::Rc::new(Host),window,cx);e.auto_start=false;e});entity=Some(editor.clone());gpui_kit::base::Root::new(editor,window,cx)
+        });let editor=entity.unwrap();
+        cx.update_window(handle.into(),|_,_,cx|editor.update(cx,|e,cx|{
+            e.command("load","#N canvas 0 0 900 650 12;#X text 20 0 A very long heading;#X obj 20 90 tgl 24 0 empty empty Play;",cx).unwrap();
+            e.command("agent-reference",r#"{"objects":[1]}"#,cx).unwrap();assert!(!e.agent_scene.display_lines().is_empty());
+            e.tour_comment.thinking=true;e.zoom=2.5;e.fit_restore=Some(super::CanvasViewState{zoom:1.,offset:Default::default(),padding:(0.,0.),auto_home:true});
+            e.set_overlay_view(true);assert_eq!(e.zoom,1.);assert!(e.fit_restore.is_none());assert!(e.canvas_padding.1>0.);assert_eq!(e.source_layout.height,0.);
+            let state:serde_json::Value=serde_json::from_str(&e.command("tour-comment","",cx).unwrap()).unwrap();assert!(state["visible"].is_null());
+        })).unwrap();
+        cx.update_window(handle.into(),|_,window,cx|{window.draw(cx).clear(cx);}).unwrap();
+        cx.update_window(handle.into(),|_,_,cx|editor.update(cx,|e,cx|{
+            assert_eq!(e.source_layout.height,0.);assert!(e.tour_placement.is_none());assert!(!e.agent_scene.display_lines().is_empty());
+            e.set_overlay_view(false);assert_eq!(e.zoom,2.5);assert!(e.fit_restore.is_some());assert!(e.tour_comment.thinking);
+            let state:serde_json::Value=serde_json::from_str(&e.command("tour-comment","",cx).unwrap()).unwrap();assert!(!state["visible"].is_null());
+        })).unwrap();
+    }
     #[test]
     fn keyboard_black_keys_and_note_range_follow_else_arguments(){
         let patch=crate::model::Patch::parse("#N canvas 0 0 500 300 12;#X obj 0 0 else/keyboard 17 80 2 3 0 0 empty empty;").unwrap();
@@ -2585,3 +2968,5 @@ mod canvas_tests {
         assert_eq!(super::port_x(120.,15,16),116.);
     }
 }
+
+impl Drop for Editor{fn drop(&mut self){crate::speech::forget_document(&self.speech_identity);}}

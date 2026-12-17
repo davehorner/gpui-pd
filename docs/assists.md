@@ -50,3 +50,63 @@ Use `pd.assist({action: "record", include_model_wait: true})` to retain real-tim
 ## Configured shell-app assists
 
 A patch app may supply `assists: [{"id":"tour","title":"Full tour","file":"tour.assist.json"}]` in its library manifest (generated from `pd-app.json`). Keep each JSON file in the configured patch directory beside its companion patches. The workspace exposes Play, Pause, Resume and Stop controls without enabling MCP or connecting a model. Playback starts with a user click. Native and browser hosts resolve the configured asset from the mounted application library, validate the timeline, and use the same offline replay controller.
+
+Tour comments choose visible open space near referenced objects, avoiding object bounds, labels, wires and the virtual pointer. Crowded canvases use a separate annotation row. Source lines can appear above or below the canvas, or as a translucent overlay on a clear edge. These layouts preserve the Pd source and zoom.
+
+Manual wheel, touch or mouse panning suspends automatic pointer following until its next actual virtual movement. A press/release at unchanged coordinates does not resume following. Left-drag on empty canvas pans; Shift-drag retains marquee selection in Edit mode, and existing control/object drags retain their normal behavior.
+
+Show me around displays the conversation on the canvas as translucent GPUI bubbles without opening the dock. This auxiliary document is tracked separately from Pd objects and excluded from saved source, object counts and tours. It uses clear space near the discussion, or a separate row on crowded canvases; Hide dismisses the conversation and Stop cancels the tour. Recorded transcript captions restore these bubbles during offline assist playback.
+
+The canvas conversation maximizes its area within clear visible canvas space and uses transparent surfaces with opaque text. Its composer sends with Enter or Send; Ctrl+Enter inserts a new line. Messages use the same assistant connection as the Assistant panel without opening the dock.
+
+Blue narration comments remain readable when Voice is off. Voice can be toggled in the canvas conversation header. Short blue progress summaries describe visible inspection, editing and verification steps; progress-comment events are replayable and excluded from patch source. Caption-only replay preserves the current voice setting.
+
+Conversation size follows its contents up to the largest clear canvas region. New messages follow the tail only when the reader is already near the bottom; scrolling upward holds their place, and scrolling back to the bottom resumes following. No Latest button is shown. The combined prompt button starts with Settings prompt 1 (Show me something), then uses prompt 2 (Keep going) after the first is sent. Its attached dropdown offers all configured prompts. Settings (also in Tools) persists shortcuts and voice preference outside patch files: desktop user configuration storage or browser localStorage for the application URL.
+
+The conversation never fills the patch viewport: overlays are capped at 45% of its width and height, and crowded documents use a separate row capped at 30% of the editor height. A persistent scrollbar supports conversation-only wheel scrolling. Confirmation questions show Yes, No and Auto yes inside the question bubble; the controls disappear after an answer. Auto yes is a saved preference for live assistant offers only, never offline replay or system permission dialogs. No turns Auto yes off, and Stop suppresses a pending automatic reply.
+
+Temporary patches opened through MCP or JavaScript receive document tabs. `pd.documents()` lists them; `pd.documents({action:"open", name:"demo.pd", source})` opens one and `pd.documents({action:"select", id})` returns to it. Tab switching retains source, edits, undo/redo, canvas position, and the conversation without changing DSP. File New/Open also creates tabs. Catalog audition keeps its existing preview behavior.
+
+The Assistant tab's Overlay button moves the current conversation onto the canvas and closes the dock, without submitting a new prompt.
+
+### Assistant scratch canvas
+
+MCP `session` reports `scratch_document` (the live document ID, or null), `scratch_available`, and `scratch_action`. Call `session` with `{"action":"scratch","activate":true}` or JavaScript `pd.scratch({activate:true})` to create/reuse Scratch.pd and target it while keeping the main document selection. `pd.scratch()` ensures it exists without switching targets. Inspect its source and console using `session` details with the returned ID. The assistant overlay displays its separate Pd bubble. Tours use it for requested experiments and demonstrations, preserve existing scratch work, and return to the original document afterward. Session.pd remains the separate mixer.
+
+### Focus and floating canvases
+
+Double-clicking a document focuses it above a live, read-only overview of selected patches. Click an overview title or preview to focus that patch; Parent returns to the split layout. Settings > General > Split overview beneath a focused document controls its height (default 20%; Hidden disables it). Selected patches continue playing.
+
+The floating Assistant header has Scratch and Session buttons. They reuse the same Pd canvas bubble: Scratch shows editable Scratch.pd; Session shows the separate Session.pd mixer. Parent at the root of a full-size Scratch.pd returns it to the overlay (inside a subpatch, Parent first navigates upward). Clicking Scratch also returns it to the overlay without erasing its contents. MCP/JavaScript use session action `scratch` or `mixer-overlay`; `bubble` targets whichever canvas is currently in the bubble.
+
+Scratch/Session floating canvases use their own viewport: normal zoom and a home position near the first interactive control. Full-document zoom/fit/scroll are restored when expanded. Source strips and transient narration/Thinking comments are suppressed inside these small bubbles; reference data and narration remain available when expanded. `canvas-view` reports `overlay:true` while embedded, and `tour-comment.visible` is null there. Hidden auxiliary canvases are excluded from automatic split fitting.
+
+### Adjustable document panes
+
+Normal TOC selection opens a document tab and preserves existing work, including Scratch.pd. When viewing one document, open-document tabs appear beside the selector. Use the selector checkboxes to turn those documents into a multi-session. Selected documents each occupy one visible DockArea pane; the document title strip drags it beside another pane, and dock dividers resize the splits. Drops always create a neighboring pane, never a tab group. Ordinary renders and window resizing preserve the arrangement. MCP/JavaScript can use `session` with `{"action":"arrange","from":0,"to":1,"side":"left"}` (returned pane keys; sides left/right/top/bottom). Session state includes the actual `dock_layout`.
+
+First control interaction initializes a previously unopened patch runtime before delivering its message, so a stopped, freshly restored Scratch patch does not send to missing stable-ID receivers. Later controls reuse that runtime.
+
+The status bar shows Thinking while the model is waiting, and Assistant working during other active assistant work. This remains available when an auxiliary bubble suppresses tour annotations. Click the indicator for a Stop menu; Stop cancels model work, speech and pointer motion and clears transient annotations across open documents.
+
+### JavaScript UI test patch
+
+Open **Tests > JavaScript UI controls** (`test-javascript-ui`, `tests/javascript-ui.pd`). It is a silent original patch with 14 Run-mode bang buttons connected to `[js name]` objects. Each has a matching editable `[text define -k name]` containing its JavaScript. Click a text define box to inspect/edit the code. Run one timed demo at a time; starting another script cancels the previous script's scheduled operations. Restore visible UI resets the visible controls if a demo was interrupted.
+
+The buttons exercise catalog inventory/search/view-and-return, sidebar hide/restore, opening Window, invoking Fit, Source dock, chrome, status progress, pointer/reference highlighting, Scratch/Session bubbles, General settings, and restoring visible UI. Settings stays open until you Save or Cancel. They do not call the assistant or model, quit, open a file picker, or overwrite files.
+
+JavaScript now has `pd.menu(options)`, `pd.catalog(options)`, and `pd.help(options)` alongside the existing UI APIs. MCP uses the same `menu` command: `{"action":"list"}`, `{"action":"open","name":"Window"}`, `{"action":"close"}`, or `{"action":"invoke","command":"document-toolbar"}`. List returns menu labels and exact command IDs with disabled/checked state; invocation validates the command before routing through the actual workspace menu action. Native, Android and WASM share this command surface. Scheduled UI commands support menu, help, canvas-view, agent-pointer and session as well as sidebar/status/chrome/dock.
+
+Use `pd.catalog({action:"hide"})` to return directly to the current Pd document; the help Back action returns to the catalog instead. Embedded script execution now rebinds to the active document when switching panes, and displays the running script in the JavaScript console.
+
+Assistant chat uses paced following in both the floating conversation and the dock: a two-second reading pause before new messages advance, followed by at most 24 pixels per second. Streaming updates never jump straight to the tail. Manual wheel/trackpad/scrollbar scrolling pauses following; returning to the tail resumes it. The scrollbar remains available and no Latest button is added.
+
+Automatic overlay placement searches clear space inside the visible Pd documents first, accounting for objects, labels, wires, editor bars, dock and monitor. The sidebar is a fallback for crowded documents. A manually dragged overlay keeps its position until Auto is chosen.
+
+### Independent document narration
+Each document has an independent voice, synthesis generation and playback channel. Document workers may narrate concurrently; each narrate operation waits only for its own speech before moving that pointer or clearing its highlights. Global Stop cancels every model worker, speech channel, pending audio and pointer. Closing a document stops its narration. Native Windows/macOS/Android synthesize device voices off the UI thread and play independent PCM streams. The Android WebView bridge uses device synthesis to temporary WAV files with separate MediaPlayers. Browser speech uses local Flite workers and Web Audio sources, bypassing the shared Web Speech queue; kal/kal16 profiles have different pitch settings. Installed native English voices are assigned in rotation, with pitch differences when a voice must be reused.
+MCP: document-command {document:<pane key>,action:"speech",argument:"{\"action\":\"voices\"}"} lists voices; action voice accepts voice (installed ID) or profile (0-7), speak accepts text, stop cancels that channel. speech {action:"stop-all"} stops every channel; assistant-stop also cancels movement/model work. JavaScript: pd.documentSpeech(paneKey,{action:"speak",text:"..."}). Browser speech runtime is a lazily loaded, local asset and needs no API key, npm or cloud synthesis. Flite source notices and build provenance are retained in vendor/flite and public/licenses/flite.txt; GPL build tools are excluded. First browser audio requires a user gesture.
+
+Assistant request duration is configurable under Settings > Assistant time limit per request: 1-1440 minutes or 0 for unlimited (the UI offers No time limit). The default is 60 minutes instead of the former hard-coded ten-minute limit. The setting applies to the next coordinator/worker request. Global Stop remains available with unlimited requests. Conversation bubbles support text selection and per-message Copy; selecting text pauses automatic chat following.
+
+Pd diagnostics use a semi-transparent overlay. After a successful live structural correction, a two-second quiet window clears the old Pd console and dismisses its overlay. Any new console output during that window preserves the diagnostics; a later error can always reopen the overlay.

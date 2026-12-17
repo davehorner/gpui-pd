@@ -219,3 +219,53 @@ Canvas navigation starts each subpatch or abstraction at `reset`: 100% zoom and 
 Signed Pd canvas coordinates are preserved in source. Rendering, labels, controls, cables, scrolling and hit testing share a translated document origin; `canvas-view` reports `document_origin` (screen position of Pd coordinate zero) and `document_min` alongside the viewport origin. Positive-only patches retain their original origin.
 
 Tours use one transient annotation in the virtual pointer blue. Thinking... follows the current region while waiting on the model; spoken text replaces it during narration and disappears at speech completion. Neither annotation changes the patch, object indices, undo history or saved source. Their state transitions are retained in assist replay. Stop and document changes clear the annotation.
+
+Standalone desktop gpui-pd starts in fullwindow mode with its custom minimize, maximize and close controls visible. Shell apps keep their own pd-app.json window settings.
+
+TOC multi-selection: Ctrl/Cmd-click toggles examples; Shift-click selects a range. Select multiple enables tap-to-toggle selection. Selected patches appear in resizable GPUI splits; the layout compares patch proportions and fitted scale to choose horizontal or vertical cuts, including mixed grids for larger selections. Each pane retains its own document state. Clicking a pane makes its editor, audio, source dock and MCP controls active. Only the active pane drives the shared Pd engine. Newly arranged panes fit their document, and available-size changes such as closing the dock refit them. MCP split-view and JavaScript pd.splitView() expose selected IDs, active pane keys, layout and measured bounds.
+
+
+## Concurrent Pd sessions
+
+Selected documents have independent Pd instances and play together. Focusing a pane changes the editor target without reloading another patch. A single document dropdown supports multiple selection, including Session.pd.
+
+The assistant conversation is a workspace overlay. Its Session.pd canvas sits in a separate translucent bubble beside it, or can be selected in the main layout. Its controls are genuine vanilla Pd `hsl`, `tgl` and `bng` objects. Named sends connect to receivers and print objects inside the routing subpatch; the host bridges these control messages to the independent sessions. The patch source is editable in Source. GPUI provides the bubble, chat and document picker, not replacement audio controls. Native sessions use separate libpd instances; browser sessions use separate worklets sharing one compiled engine module.
+
+JavaScript `pd.session()` and MCP `session` list stable document references, selection, levels and assistant ownership. `details` reads a returned document ID; `activate` focuses it while retaining the selected set; `control` targets a channel key or the master. Tours inspect all selected documents and return to the original focus.
+
+The Session.pd control canvas uses content bounds with a 16-pixel margin instead of the full editor's 1000x650 minimum drawing area. Wheel/drag panning remains bounded to the real Pd objects, including the routing subpatch when opened.
+
+The assistant overlay has a draggable grip and an Auto placement button. Automatic placement measures visible document objects and wires across all panes and the occupied portion of the sidebar, and can use whitespace below the navigation. Manual placement is retained and clamped inside the viewport until Auto is selected. Layout geometry is cached so live audio feedback does not repeatedly scan unchanged objects.
+
+Session Play queues the selected editor's actual live document rather than blindly resuming an engine. Reopened known examples receive their existing startup controls once (including Classic Synth's note generator and output level); subsequent Play preserves their live settings.
+
+## Closing documents
+
+The X beside the shared document dropdown closes the active document, stops its playback, and removes any materialized copy and cached origin. Other open documents remain available. Unsaved edits require confirmation in the UI; automation uses `pd.session({action:"close", id:"<document reference>", discard_changes:true})` to explicitly discard edits. Omit id to close the active document.
+
+Tools > Settings > General controls what happens after the last user document closes: Catalog, Blank document, or Blank document and catalog (the default). An empty Untitled.pd is prepared in every mode; the combined mode displays it beside the catalog on wide windows and above it on narrow windows. This preference persists with the other editor settings. Closing the generated session mixer does not cause it to immediately reopen.
+
+Double-click a split document to expand it without changing the selected playback set. All documents returns to the split overview. Each picker row has its own checkbox and close icon.
+
+Assistant dragging uses a separate floating view and GPUI drag routing; pointer motion skips workspace occupancy scans. Sidebar space is preferred, with empty space below navigation used first. In crowded layouts the translucent assistant can cover the lower navigation instead of the patch controls, while leaving the sidebar header accessible. Scratch.pd is a separate real, editable Pd canvas in a floating bubble; Session.pd remains the session mixer. The Scratch button restores a closed scratch canvas.
+
+When a document is expanded from the multi-view, Parent remains enabled at its root and returns to the multi-view. Inside a subpatch, Parent first goes up one patch level. Other selected documents keep playing while one document is expanded.
+
+Document panes use a dedicated resizable split tree, separate from the tools dock. Drag a TOC entry onto a document edge to add it beside that document; a blue preview indicates the split. Drag a pane header to rearrange open documents. Documents cannot become tools-dock tabs.
+
+On desktop, drag the Assistant/Scratch/Session overlay or the VU monitor beyond the app client area to break it into a separate native window. Breakout starts when more than 10 percent of the overlay area is outside, including combined corner overflow. The live entities and audio session stay shared; no document is added to the tools dock. Return to app, or close the native breakout window, to restore the overlay. Android and WASM keep overlays in the application viewport.
+Breakout assistant windows reflow to the current client size: conversation and controls sit side by side in wider windows and stack in narrow windows. Resizing does not retain the old compact overlay dimensions.
+
+General settings includes Assistant pointers (1-8, default 2) and Pointer follow zoom (50-200%, default 100%). The primary assistant coordinates per-document worker sessions with delegate tasks. Each worker keeps its own Codex conversation, pointer, selection and edit ordering. Workers edit only their assigned visible pane; narration and workspace navigation belong to the coordinator. Independent lanes run concurrently up to the setting. More model sessions may increase model usage; model thinking itself is not made faster.
+
+MCP document-command takes {document:pane_key,action,argument}; get pane keys from session. Canvas pointers, queries and edits remain pinned without changing shared focus. The embedded tool also accepts document, parallel operations and delegate tasks. Completion, failure and Stop clear all temporary progress/Thinking/narration comments. Restored conversation history snaps to its latest position after layout, while new messages retain paced following and manual scrolling.
+
+Native window placement is saved separately from patch data and assist recordings. The main window and detached Assistant/VU windows restore their positions, sizes, maximized state, and attachment state; floating overlay positions and visibility also persist. Returning or closing a breakout saves it as attached. Placements on missing displays are moved onto an available display. Storage is beside settings.json, under windows/<executable>.json; shell runners also separate projects by working directory. Hosts can use gpui_pd::restored_window_bounds(cx) in their initial WindowOptions to restore main-window geometry before opening it. Browser and mobile surfaces do not restore native window geometry.
+
+## Arrangement archives
+
+File > Save Arrangement / Open Arrangement saves or replaces the entire workspace in one portable `.pdarr.zip`. It includes inactive and unsaved document tabs, Session.pd and Scratch.pd, their companion trees, selected panes and split layout, active pane, master/channel levels, mute/playback flags, and supported live value controls. Unsaved sources take priority over original companion `.pd` files. Reopening prepares new editors before releasing the old audio sessions; control initialization runs muted and cannot override the saved mixer levels.
+
+The versioned `gpui-pd-arrangement` manifest is `arrangement/arrangement.json`. Document copies live under `arrangement/documents/<pane>/<tab>/`; shared companion trees under `arrangement/assets/<folder>/`. Portable manifests omit host filesystem paths. Extracted assets use a fresh temporary directory. This saves patch data, not exact DSP memory or in-flight model sessions. See the README for limits and cross-platform tests.
+
+JavaScript: `pd.arrangement()`, `pd.saveArrangement()`, `pd.openArrangement()`. MCP command `arrangement` accepts `snapshot`, `save` and `open`; native automation can pass `path`. Opening over unsaved work requires `replace:true` or user confirmation. Browser and Android omit `path` to use downloads and the file picker. Host integrations can use `import` with already-resolved metadata.

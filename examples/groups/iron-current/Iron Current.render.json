@@ -1,0 +1,304 @@
+{
+  "passed": true,
+  "group": "Iron Current",
+  "frames": 16399728,
+  "sample_rate": 48000,
+  "duration_seconds": 341.661,
+  "rms": 0.026836702290377504,
+  "peak": 0.1802021563053131,
+  "clipped_samples": 0,
+  "nonfinite_samples": 0,
+  "console_errors": 0,
+  "documents": [
+    {
+      "key": 1,
+      "name": "Drums.pd",
+      "meter_channels": [
+        1,
+        2
+      ],
+      "rms": 0.058771274971008466,
+      "peak": 0.3643190860748291,
+      "active_output_pairs": [],
+      "console": ""
+    },
+    {
+      "key": 2,
+      "name": "Bass.pd",
+      "meter_channels": [
+        1,
+        2
+      ],
+      "rms": 0.03139434144002679,
+      "peak": 0.15951693058013916,
+      "active_output_pairs": [],
+      "console": ""
+    },
+    {
+      "key": 3,
+      "name": "Lead.pd",
+      "meter_channels": [
+        1,
+        2
+      ],
+      "rms": 0.02177609535373174,
+      "peak": 0.07398426532745361,
+      "active_output_pairs": [],
+      "console": ""
+    },
+    {
+      "key": 4,
+      "name": "Atmosphere.pd",
+      "meter_channels": [
+        1,
+        2
+      ],
+      "rms": 0.015413794381402855,
+      "peak": 0.05222815275192261,
+      "active_output_pairs": [],
+      "console": ""
+    },
+    {
+      "key": 9000000,
+      "name": "Session.pd",
+      "meter_channels": [
+        1,
+        2
+      ],
+      "rms": 0.06709175457500156,
+      "peak": 0.4505053758621216,
+      "active_output_pairs": [
+        {
+          "channels": [
+            1,
+            2
+          ],
+          "rms": 0.06709175457500156,
+          "peak": 0.4505053758621216
+        }
+      ],
+      "console": ""
+    },
+    {
+      "key": 9000001,
+      "name": "Scratch.pd",
+      "meter_channels": [
+        1,
+        2
+      ],
+      "rms": 0.054980286713527275,
+      "peak": 0.35751983523368835,
+      "active_output_pairs": [
+        {
+          "channels": [
+            1,
+            2
+          ],
+          "rms": 0.054980286713527275,
+          "peak": 0.35751983523368835
+        },
+        {
+          "channels": [
+            3,
+            4
+          ],
+          "rms": 0.03134163146783965,
+          "peak": 0.15887519717216492
+        },
+        {
+          "channels": [
+            5,
+            6
+          ],
+          "rms": 0.021662682618373518,
+          "peak": 0.07388672232627869
+        },
+        {
+          "channels": [
+            7,
+            8
+          ],
+          "rms": 0.005333802150992328,
+          "peak": 0.021893704310059547
+        }
+      ],
+      "console": ""
+    }
+  ],
+  "energy_windows": [
+    {
+      "end_seconds": 10.0,
+      "rms": 0.019646807471270684
+    },
+    {
+      "end_seconds": 20.0,
+      "rms": 0.02013172043865445
+    },
+    {
+      "end_seconds": 30.0,
+      "rms": 0.02686392138366099
+    },
+    {
+      "end_seconds": 40.0,
+      "rms": 0.026944639059307603
+    },
+    {
+      "end_seconds": 50.0,
+      "rms": 0.027014511946037965
+    },
+    {
+      "end_seconds": 60.0,
+      "rms": 0.02692607789712688
+    },
+    {
+      "end_seconds": 70.0,
+      "rms": 0.026921002648744093
+    },
+    {
+      "end_seconds": 80.0,
+      "rms": 0.027028930213725978
+    },
+    {
+      "end_seconds": 90.0,
+      "rms": 0.03490636528640603
+    },
+    {
+      "end_seconds": 100.0,
+      "rms": 0.034162070811075175
+    },
+    {
+      "end_seconds": 110.0,
+      "rms": 0.03437858592777947
+    },
+    {
+      "end_seconds": 120.0,
+      "rms": 0.0350460728921172
+    },
+    {
+      "end_seconds": 130.0,
+      "rms": 0.02704357363107036
+    },
+    {
+      "end_seconds": 140.0,
+      "rms": 0.02684915852419859
+    },
+    {
+      "end_seconds": 150.0,
+      "rms": 0.02699669241146277
+    },
+    {
+      "end_seconds": 160.0,
+      "rms": 0.027027969172030725
+    },
+    {
+      "end_seconds": 170.0,
+      "rms": 0.0343052512960178
+    },
+    {
+      "end_seconds": 180.0,
+      "rms": 0.03416408721355717
+    },
+    {
+      "end_seconds": 190.0,
+      "rms": 0.03464338081843933
+    },
+    {
+      "end_seconds": 200.0,
+      "rms": 0.03507606515394559
+    },
+    {
+      "end_seconds": 210.0,
+      "rms": 0.034595782719067415
+    },
+    {
+      "end_seconds": 220.0,
+      "rms": 0.014548139863953034
+    },
+    {
+      "end_seconds": 230.0,
+      "rms": 0.014805327705013577
+    },
+    {
+      "end_seconds": 240.0,
+      "rms": 0.014911099373380914
+    },
+    {
+      "end_seconds": 250.0,
+      "rms": 0.03462516306336431
+    },
+    {
+      "end_seconds": 260.0,
+      "rms": 0.03417035017675862
+    },
+    {
+      "end_seconds": 270.0,
+      "rms": 0.03419501648001729
+    },
+    {
+      "end_seconds": 280.0,
+      "rms": 0.029352413079506222
+    },
+    {
+      "end_seconds": 290.0,
+      "rms": 0.019853213959673842
+    },
+    {
+      "end_seconds": 300.0,
+      "rms": 0.018259138108163563
+    },
+    {
+      "end_seconds": 310.0,
+      "rms": 0.0008606524424705311
+    },
+    {
+      "end_seconds": 320.0,
+      "rms": 0.0003665797795272377
+    },
+    {
+      "end_seconds": 330.0,
+      "rms": 0.0002723336494776145
+    },
+    {
+      "end_seconds": 340.0,
+      "rms": 0.00011007257715361491
+    }
+  ],
+  "routes": [
+    {
+      "document": 1,
+      "title": "Drums.pd",
+      "channels": [
+        1,
+        2
+      ],
+      "target": "scratch"
+    },
+    {
+      "document": 2,
+      "title": "Bass.pd",
+      "channels": [
+        3,
+        4
+      ],
+      "target": "scratch"
+    },
+    {
+      "document": 3,
+      "title": "Lead.pd",
+      "channels": [
+        5,
+        6
+      ],
+      "target": "scratch"
+    },
+    {
+      "document": 4,
+      "title": "Atmosphere.pd",
+      "channels": [
+        7,
+        8
+      ],
+      "target": "scratch"
+    }
+  ]
+}

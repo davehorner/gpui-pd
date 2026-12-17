@@ -10,7 +10,21 @@ fn main()->std::io::Result<()> {
     assert!(args.next().is_none(),"Unexpected asset staging argument");
     if runtime.is_none(){pd_runtime::web_assets::stage(destination.join("web"))?;}
     let files:&[(&str,&[u8])]=&[
+        ("web/document-speech.js",include_bytes!("../../web/document-speech.js")),
+        ("web/speech-worker.js",include_bytes!("../../web/speech-worker.js")),
+        ("web/flite-speech.js",include_bytes!("../../web/flite-speech.js")),
+        ("licenses/flite.txt",include_bytes!("../../public/licenses/flite.txt")),
+        ("web/group.js",include_bytes!("../../web/group.js")),
+        ("web/arrangement.js",include_bytes!("../../web/arrangement.js")),
+        ("web/patch-folder.js",include_bytes!("../../web/patch-folder.js")),
         ("web/editor-host.js",include_bytes!("../../web/editor-host.js")),
+        ("web/session-host.js",include_bytes!("../../web/session-host.js")),
+        ("web/engine-module-cache.js",include_bytes!("../../web/engine-module-cache.js")),
+        ("web/startup.js",include_bytes!("../../web/startup.js")),
+        ("web/download-status.js",include_bytes!("../../web/download-status.js")),
+        ("web/help-library.js",include_bytes!("../../web/help-library.js")),
+        ("web/canvas-pan.js",include_bytes!("../../web/canvas-pan.js")),
+
         ("web/screenshot.js",include_bytes!("../../web/screenshot.js")),
         ("web/fullscreen.js",include_bytes!("../../web/fullscreen.js")),
         ("web/user-pointer.js",include_bytes!("../../web/user-pointer.js")),
@@ -27,7 +41,7 @@ fn main()->std::io::Result<()> {
     ];
     for(name,bytes)in files{
         let target=destination.join(name);std::fs::create_dir_all(target.parent().unwrap())?;
-        if let Some(runtime)=runtime.as_ref().filter(|_| matches!(*name,"web/editor-host.js"|"web/pd-worklet.js")){
+        if let Some(runtime)=runtime.as_ref().filter(|_| matches!(*name,"web/editor-host.js"|"web/engine-module-cache.js"|"web/pd-worklet.js")){
             let runtime=runtime.trim_end_matches('/');
             let source=std::str::from_utf8(bytes).expect("JavaScript asset must be UTF-8")
                 .replace("'./engine/pd-engine.wasm'",&serde_json::to_string(&format!("{runtime}/engine/pd-engine.wasm")).unwrap())

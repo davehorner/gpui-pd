@@ -32,7 +32,7 @@ try{
     socket=new WebSocket(page.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
     socket.onmessage=e=>{const m=JSON.parse(e.data),p=pending.get(m.id);if(p){pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(Error('Phone debugger error')):p.resolve(m.result);}};
    }
-   phase='waiting for editor';if(!await evaluate('!!globalThis.patchApp&&!!globalThis.pd'))throw Error('Editor starting');
+   phase='waiting for editor';if(!await evaluate('typeof globalThis.pd?.command==="function"'))throw Error('Editor starting');
    const settings={url:url.href,token,id};
    phase='connecting assistant';
    const expression=`(async()=>{

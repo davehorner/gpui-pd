@@ -1,0 +1,44 @@
+{
+  "passed": true,
+  "peak_dbfs": {
+    "1": -28.16129493713379,
+    "2": -30.510143280029297,
+    "3": -34.01983642578125
+  },
+  "dynamic_part_addition_preserved_generated_edits": true,
+  "routes": [
+    {
+      "document": 1,
+      "title": "Drums.pd",
+      "channels": [
+        1,
+        2
+      ],
+      "target": "scratch"
+    },
+    {
+      "document": 2,
+      "title": "Bass.pd",
+      "channels": [
+        3,
+        4
+      ],
+      "target": "scratch"
+    },
+    {
+      "document": 3,
+      "title": "Melody.pd",
+      "channels": [
+        5,
+        6
+      ],
+      "target": "session"
+    }
+  ],
+  "editable_generated_documents": [
+    "Scratch.pd",
+    "Session.pd"
+  ],
+  "archive_roundtrip": true,
+  "all_five_document_consoles_clean": true
+}

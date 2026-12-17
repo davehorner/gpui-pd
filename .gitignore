@@ -7,7 +7,16 @@
 /upstream/
 /.tools/
 __pycache__/
-/vendor/
+/vendor/*
+!/vendor/accesskit_windows/
+!/vendor/accesskit_windows_034/
+/vendor/accesskit_windows_034/target/
+/vendor/accesskit_windows_034/Cargo.lock
+!/vendor/gpui-shell/
+/vendor/gpui-shell/target/
+/vendor/gpui-shell/Cargo.lock
+/vendor/accesskit_windows/target/
+/vendor/accesskit_windows/Cargo.lock
 /music-pairing.png
 /data/
 /dicom/
@@ -42,3 +51,5 @@ __pycache__/
 
 # Local build/test logs.
 /target-*.log
+
+!/vendor/flite/

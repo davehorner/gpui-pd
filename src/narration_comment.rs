@@ -134,10 +134,18 @@ mod tests {
 
 /// One reusable tour annotation, never a saved or indexed Pd object.
 #[derive(Default)]
-pub(crate) struct Transient{pub thinking:bool,pub narration:String}
+pub(crate) struct Transient{pub thinking:bool,pub narration:String,pub progress:String,deadline:Option<web_time::Instant>}
+pub(crate) fn reading_time(text:&str)->std::time::Duration{std::time::Duration::from_millis((text.split_whitespace().count() as u64*220).clamp(1000,12000))}
 impl Transient{
-    pub fn text(&self,speaking:bool)->Option<&str>{
-        if speaking&&!self.narration.is_empty(){Some(&self.narration)}
+    pub fn set_narration(&mut self,text:&str,voice:bool){
+        self.narration=text.trim().into();
+        self.deadline=if self.narration.is_empty(){None}else{Some(web_time::Instant::now()+if voice{std::time::Duration::from_millis(300)}else{reading_time(text)})};
+    }
+    pub fn finished(&self)->bool{!self.narration.is_empty()&&self.deadline.is_some_and(|d|web_time::Instant::now()>=d)}
+    pub fn text(&self,speaking:bool)->Option<&str>{self.text_at(speaking,web_time::Instant::now())}
+    fn text_at(&self,speaking:bool,now:web_time::Instant)->Option<&str>{
+        if !self.narration.is_empty()&&(speaking||self.deadline.is_some_and(|d|now<d)){Some(&self.narration)}
+        else if !self.progress.is_empty(){Some(&self.progress)}
         else if self.thinking{Some("Thinking...")}
         else{None}
     }
@@ -145,6 +153,15 @@ impl Transient{
 #[cfg(test)]
 mod transient_tests{
     use super::*;
+    #[test]
+    fn silent_narration_is_visible_for_reading_and_progress_is_a_summary(){
+        let mut c=Transient::default();c.progress="Inspecting the current patch".into();
+        c.set_narration("This is the trigger.",false);
+        let now=web_time::Instant::now();assert_eq!(c.text_at(false,now),Some("This is the trigger."));
+        assert_eq!(c.text_at(false,now+std::time::Duration::from_secs(20)),Some("Inspecting the current patch"));
+        assert!(reading_time("Short text").as_millis()>=1000);
+        assert!(reading_time(&"word ".repeat(200)).as_secs()<=12);
+    }
     #[test]
     fn only_displays_narration_while_speaking_and_thinking_while_waiting(){
         let mut c=Transient::default();assert_eq!(c.text(false),None);

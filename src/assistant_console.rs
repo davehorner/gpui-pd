@@ -66,6 +66,20 @@ impl Watch {
         errors
     }
 }
+// Retire old diagnostics only after a correction has remained quiet.
+#[derive(Default)]
+pub(crate) struct Recovery { pending:Option<(web_time::Instant,u64)> }
+impl Recovery {
+    pub fn begin(&mut self,now:web_time::Instant,revision:u64){self.pending=Some((now+std::time::Duration::from_secs(2),revision));}
+    pub fn clear(&mut self){self.pending=None;}
+    pub fn pending(&self)->bool{self.pending.is_some()}
+    pub fn resolved(&mut self,now:web_time::Instant,revision:u64)->bool{
+        let Some((deadline,old))=self.pending else{return false;};
+        if old!=revision{self.clear();return false;}
+        if now<deadline{return false;}
+        self.clear();true
+    }
+}
 #[derive(Clone, Default)]
 pub(crate) struct Overlay {
     pub messages: Vec<(String, usize)>,
@@ -130,6 +144,15 @@ mod tests {
             w.observe(snapshot(1, 5, &["error: new patch"])),
             ["error: new patch"]
         );
+    }
+    #[test]
+    fn correction_only_clears_after_a_quiet_observation_window(){
+        let now=web_time::Instant::now();let mut recovery=Recovery::default();
+        recovery.begin(now,10);assert!(!recovery.resolved(now,10));
+        assert!(!recovery.resolved(now+std::time::Duration::from_secs(3),11));
+        assert!(!recovery.pending());
+        recovery.begin(now,11);assert!(recovery.resolved(now+std::time::Duration::from_secs(3),11));
+        assert!(!recovery.resolved(now+std::time::Duration::from_secs(4),11));
     }
     #[test]
     fn routine_output_does_not_raise_an_overlay() {

@@ -372,6 +372,20 @@ mod tests{
         assert_eq!(energy(&mut engine), 0.);
     }
     #[test]
+    fn invalid_expression_can_be_repaired_without_poisoning_live_edits(){
+        let source="#N canvas 0 0 400 300 12;\n#X floatatom 20 20 5 0 0 0 - - - 0;\n#X obj 20 70 expr $f1 + 7;\n#X floatatom 20 120 5 0 0 0 - - - 0;\n#X obj 200 20 sig~ 0.125;\n#X obj 200 70 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
+        let mut engine=Engine::new(48000).unwrap();engine.editor_load(document(source),&std::env::temp_dir()).unwrap();
+        let broken=source.replace("expr $f1 + 7","expr if($f1 \\, 7");
+        engine.editor_sync(document(&broken),&std::env::temp_dir()).unwrap();
+        assert!(engine.take_prints().contains("syntax error"));
+        engine.editor_sync(document(source),&std::env::temp_dir()).unwrap();
+        engine.message("__gpui_in_1","float",&[serde_json::json!(5)]).unwrap();
+        assert!(engine.editor_feedback().iter().any(|(key,value)|key=="3"&&*value==12.));
+        for _ in 0..256{assert_eq!(engine.next_stereo(),[0.125;2]);}
+        let again=source.replace("expr $f1 + 7","expr $f1 + 9");engine.editor_sync(document(&again),&std::env::temp_dir()).unwrap();engine.message("__gpui_in_1","float",&[serde_json::json!(5)]).unwrap();
+        assert!(engine.editor_feedback().iter().any(|(key,value)|key=="3"&&*value==14.));
+    }
+    #[test]
     fn native_editor_audio_widgets_live_replacement_and_isolation(){
         let source="#N canvas 0 0 400 300 12;\n#X obj 20 20 sig~ 0.25;\n#X obj 20 80 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
         let mut a=Engine::new(48000).unwrap();let mut b=Engine::new(48000).unwrap();

@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 FEATURES = "shell-bindings,ext-else,ext-cyclone,mcp"
 EMSDK_VERSION = "7.0.4"
-BINDGEN_VERSION = "0.2.127"
+BINDGEN_VERSION = "0.2.130"
 EXE = ".exe" if os.name == "nt" else ""
 MOBILE = {"android", "android-release", "android-install", "ios-simulator", "ios-device"}
 
@@ -113,6 +113,7 @@ def web(debug=False, skip_engine=False, help_none=False):
     run(sys.executable, ROOT / "scripts/package-library.py")
     if not skip_engine:
         run(sys.executable, ROOT / "scripts/build-engine.py", "--extensions", "all")
+    run(sys.executable, ROOT / "scripts/build-speech.py")
     binder = tool("wasm-bindgen", ROOT / ".tools/bin" / ("wasm-bindgen" + EXE))
     optimizer = None if debug else tool("wasm-opt", ROOT / ".tools/emsdk/upstream/bin" / ("wasm-opt" + EXE))
     args = ["cargo", "rustc", "--locked", "--lib", "--target", "wasm32-unknown-unknown"]
@@ -137,8 +138,8 @@ def web(debug=False, skip_engine=False, help_none=False):
     (dist / "web").mkdir(parents=True)
     shutil.copy2(ROOT / "index.html", dist / "index.html")
     os.utime(dist / "index.html", None)
-    for name in ["main.js", "startup.js", "download-status.js", "editor-host.js", "canvas-pan.js", "help-library.js",
-                 "mcp-bridge.js", "fullscreen.js", "user-pointer.js", "screenshot.js", "help-audition.js", "pd-worklet.js", "music-library.js"]:
+    for name in ["main.js", "startup.js", "download-status.js", "editor-host.js", "session-host.js", "engine-module-cache.js", "canvas-pan.js", "help-library.js",
+                 "mcp-bridge.js", "group.js", "arrangement.js", "patch-folder.js", "document-speech.js", "speech-worker.js", "flite-speech.js", "fullscreen.js", "user-pointer.js", "screenshot.js", "help-audition.js", "pd-worklet.js", "music-library.js"]:
         shutil.copy2(ROOT / "web" / name, dist / "web" / name)
     shutil.copy2(ROOT / "crates/pd-runtime/web/live-engine.js", dist / "web/live-engine.js")
     for name in ["wasm", "engine"]:

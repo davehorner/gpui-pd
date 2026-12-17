@@ -1,4 +1,27 @@
 //! Keep the demonstration pointer inside the actual clipped canvas viewport.
+#[derive(Default)]
+pub(crate) struct PointerFollow { pub enabled: bool }
+impl PointerFollow {
+    pub fn movement(&mut self, previous:Option<[f32;2]>, next:[f32;2]) {
+        if previous!=Some(next) {self.enabled=true;}
+    }
+    pub fn suspend(&mut self) {self.enabled=false;}
+}
+#[cfg(test)]
+mod follow_tests {
+    use super::*;
+    #[test]
+    fn manual_pan_wins_until_the_next_actual_virtual_movement() {
+        let mut follow=PointerFollow::default();
+        follow.movement(None,[40.,80.]);assert!(follow.enabled);
+        follow.suspend();assert!(!follow.enabled);
+        // Press/release or repeated idle frames must not steal the user's pan.
+        follow.movement(Some([40.,80.]),[40.,80.]);assert!(!follow.enabled);
+        follow.movement(Some([40.,80.]),[41.,80.]);assert!(follow.enabled);
+        let offset=reveal([41.,80.],1.,[300.,200.],[-500.,-500.]);
+        assert!(visible([41.,80.],1.,[300.,200.],offset));
+    }
+}
 pub(crate) fn reveal(
     position: [f32; 2],
     zoom: f32,
@@ -10,9 +33,9 @@ pub(crate) fn reveal(
         if size < 1. {
             return offset[axis];
         }
-        let margin = 24_f32.min(size / 4.);
+        let margin = (size*0.25).clamp(24.,120.).min(size/4.);
         let start = position[axis] * zoom;
-        let end = start + 20. * zoom;
+        let end = start + 20.;
         let local = start + offset[axis];
         let end_local = end + offset[axis];
         if local < margin {
@@ -27,12 +50,23 @@ pub(crate) fn reveal(
 pub(crate) fn visible(position: [f32; 2], zoom: f32, viewport: [f32; 2], offset: [f32; 2]) -> bool {
     (0..2).all(|i| {
         position[i] * zoom + offset[i] >= 0.
-            && position[i] * zoom + offset[i] + 20. * zoom <= viewport[i]
+            && position[i] * zoom + offset[i] + 20. <= viewport[i]
     })
+}
+pub(crate) fn reveal_in(position:[f32;2],zoom:f32,viewport:[f32;4],offset:[f32;2])->[f32;2]{
+    let local=reveal(position,zoom,[viewport[2],viewport[3]],[offset[0]-viewport[0],offset[1]-viewport[1]]);
+    [local[0]+viewport[0],local[1]+viewport[1]]
+}
+pub(crate) fn visible_in(position:[f32;2],zoom:f32,viewport:[f32;4],offset:[f32;2])->bool{
+    visible(position,zoom,[viewport[2],viewport[3]],[offset[0]-viewport[0],offset[1]-viewport[1]])
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn cursor_visibility_uses_screen_pixels_at_extreme_document_zoom(){
+        assert!(visible([1.,1.],500.,[528.,528.],[0.,0.]));
+        let offset=reveal([10.,10.],500.,[528.,528.],[0.,0.]);assert!(visible([10.,10.],500.,[528.,528.],offset));
+    }
     #[test]
     fn reveals_targets_under_a_dock_and_after_resize() {
         let p = [100., 360.];
@@ -53,11 +87,20 @@ mod tests {
         assert_eq!(reveal(p, 2., v, o), o);
         assert_eq!(reveal([0., 0.], 1., v, o), [0., 0.]);
     }
+    #[test]
+    fn pointer_reveal_excludes_source_ribbon_and_bottom_overlays(){
+        let viewport=[0.,100.,400.,200.];
+        for p in [[200.,150.],[200.,600.]]{
+            let offset=reveal_in(p,1.,viewport,[0.,-300.]);
+            assert!(visible_in(p,1.,viewport,offset));
+        }
+    }
 }
 
 /// Largest scale that contains the document, with a fixed screen-space margin.
 pub(crate) fn best_fit(viewport: [f32; 2], extent: [f32; 2]) -> Option<f32> {
     if viewport.iter().any(|v| !v.is_finite() || *v <= 24.) || extent.iter().any(|v| !v.is_finite() || *v <= 0.) { return None; }
+    if extent[0]<=1.&&extent[1]<=1.{return Some(1.);}
     Some(((viewport[0]-24.)/extent[0]).min((viewport[1]-24.)/extent[1]))
 }
 #[cfg(test)]
@@ -71,6 +114,7 @@ mod fit_tests {
             assert!(used[0]<=viewport[0]+0.01 && used[1]<=viewport[1]+0.01);
             assert!((used[0]-viewport[0]).abs()<0.01 || (used[1]-viewport[1]).abs()<0.01);
         }
+        assert_eq!(best_fit([824.,624.],[1.,1.]),Some(1.));
         assert!(best_fit([824.,624.],[200.,100.]).unwrap()>1.);
         assert!(best_fit([824.,624.],[200.,800.])>best_fit([824.,124.],[200.,800.]));
         assert_eq!(best_fit([0.,0.],[100.,100.]),None);

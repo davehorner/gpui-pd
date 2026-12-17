@@ -83,10 +83,10 @@ mod catalog_tests{
 }
 
 /// Small original regression fixtures, separate from the upstream music catalog.
-pub fn tests()->Vec<Example>{vec![Example{id:"editor-demo".into(),title:"Editor demo".into(),category:"Tests".into(),path:"tests/editor-demo.pd".into(),description:"Interactive editor demo: trigger, gate, gain, waveform, subpatch voice and embedded JavaScript demo.".into(),startup:vec![]},Example{id:"test-gop-arrays".into(),title:"GOP controls & embedded arrays".into(),category:"Tests".into(),path:"tests/gop-controls-arrays.pd".into(),description:"Test the GOP subpatch on the left and the abstraction on the right: toggle gate, draw an array, double-click to inspect, and return with Parent. This fixture is silent.".into(),startup:vec![]},Example{id:"test-javascript-creation".into(),title:"JavaScript onload / onbang".into(),category:"Tests".into(),path:"tests/javascript-creation.pd".into(),description:"onload creates a js creation trigger. Clicking it runs embedded onbang JavaScript and builds the working demo.".into(),startup:vec![]}]}
+pub fn tests()->Vec<Example>{vec![Example{id:"test-javascript-ui".into(),title:"JavaScript UI controls".into(),category:"Tests".into(),path:"tests/javascript-ui.pd".into(),description:"Silent clickable JavaScript tests for catalog, sidebar, menus, dock, chrome, status, pointer and assistant canvases. Scripts are editable in text define boxes.".into(),startup:vec![]},Example{id:"editor-demo".into(),title:"Editor demo".into(),category:"Tests".into(),path:"tests/editor-demo.pd".into(),description:"Interactive editor demo: trigger, gate, gain, waveform, subpatch voice and embedded JavaScript demo.".into(),startup:vec![]},Example{id:"test-gop-arrays".into(),title:"GOP controls & embedded arrays".into(),category:"Tests".into(),path:"tests/gop-controls-arrays.pd".into(),description:"Test the GOP subpatch on the left and the abstraction on the right: toggle gate, draw an array, double-click to inspect, and return with Parent. This fixture is silent.".into(),startup:vec![]},Example{id:"test-javascript-creation".into(),title:"JavaScript onload / onbang".into(),category:"Tests".into(),path:"tests/javascript-creation.pd".into(),description:"onload creates a js creation trigger. Clicking it runs embedded onbang JavaScript and builds the working demo.".into(),startup:vec![]}]}
 pub fn test_bundle()->String{
     let mut bytes=Vec::new();let mut files=vec![];
-    for(path,source)in [("editor-demo.pd",include_str!("../patches/editor-demo.pd")),("javascript-creation.pd",include_str!("../patches/tests/javascript-creation.pd")),("gop-controls-arrays.pd",include_str!("../patches/tests/gop-controls-arrays.pd")),("runtime-view.pd",include_str!("../patches/tests/runtime-view.pd"))]{
+    for(path,source)in [("javascript-ui.pd",include_str!("../patches/tests/javascript-ui.pd")),("editor-demo.pd",include_str!("../patches/editor-demo.pd")),("javascript-creation.pd",include_str!("../patches/tests/javascript-creation.pd")),("gop-controls-arrays.pd",include_str!("../patches/tests/gop-controls-arrays.pd")),("runtime-view.pd",include_str!("../patches/tests/runtime-view.pd"))]{
         files.push(serde_json::json!({"path":format!("/pd/tests/{path}"),"offset":bytes.len(),"length":source.len()}));bytes.extend_from_slice(source.as_bytes());
     }let mut examples=serde_json::to_value(tests()).unwrap();for example in examples.as_array_mut().unwrap(){example["source"]=serde_json::json!("Bundled gpui-pd regression fixture");}serde_json::json!({"manifest":{"examples":examples,"files":files},"bytes":bytes}).to_string()
 }
@@ -116,6 +116,7 @@ pub(crate) fn catalog_tree(examples:&[Example])->Vec<CatalogSection>{
         let folders=path.split(" / ").filter(|name|!name.is_empty()).collect::<Vec<_>>();
         insert(&mut sections[position].entries,&folders,section,index);
     }
+    if !sections.iter().any(|s|s.name=="Help"){sections.push(CatalogSection{name:"Help".into(),entries:vec![]});}
     if let Some(help)=sections.iter_mut().find(|section|section.name=="Help"){
         help.entries.sort_by_key(|entry|match entry{CatalogEntry::Folder{name,..}=>match name.as_str(){"Pure Data"=>0,"Cyclone"=>1,"ELSE"=>2,_=>3},_=>4});
     }
@@ -127,10 +128,12 @@ mod hierarchy_tests {
     #[test]
     fn catalog_keeps_all_folder_levels_and_same_named_siblings_separate(){
         let examples=[("Tutorial / 01 / A / Deep / More","one"),("Tutorial / 01 / A / Deep / More","two"),("Tutorial / 01 / B / Deep / More","three")].into_iter().map(|(category,title)|Example{id:title.into(),title:title.into(),category:category.into(),path:title.into(),description:String::new(),startup:vec![]}).collect::<Vec<_>>();
-        let tree=catalog_tree(&examples);assert_eq!(tree.len(),1);
+        let tree=catalog_tree(&examples);
+        let tutorial=tree.iter().find(|section|section.name=="Tutorial").unwrap();
+        assert!(tree.iter().any(|section|section.name=="Help"));
         fn leaves(entries:&[CatalogEntry],depth:usize,out:&mut Vec<(usize,usize)>){for entry in entries{match entry{CatalogEntry::Example(index)=>out.push((*index,depth)),CatalogEntry::Folder{entries,..}=>leaves(entries,depth+1,out)}}}
-        let mut result=vec![];leaves(&tree[0].entries,0,&mut result);assert_eq!(result,[(0,4),(1,4),(2,4)]);
-        if let CatalogEntry::Folder{entries,..}=&tree[0].entries[0]{assert_eq!(entries.len(),2);}else{panic!("chapter folder")}
+        let mut result=vec![];leaves(&tutorial.entries,0,&mut result);assert_eq!(result,[(0,4),(1,4),(2,4)]);
+        if let CatalogEntry::Folder{entries,..}=&tutorial.entries[0]{assert_eq!(entries.len(),2);}else{panic!("chapter folder")}
     }
 }
 
@@ -166,6 +169,9 @@ mod help_tests {
         use crate::{model::Patch,live::LiveDocument};
         let storage=std::env::temp_dir().join(format!("gpui-pd-vanilla-help-{}",std::process::id()));
         let _host=crate::native_host::NativeHost::new(storage.clone()).unwrap();
+        let catalog=crate::help_assets::load_selected().unwrap();
+        _host.mount(&catalog.manifest.to_string(),&catalog.bytes).unwrap();
+        set_help_examples(catalog.examples);
         for name in ["osc~-help.pd","metro-help.pd","text-object-help.pd","array-object-help.pd","sliders-help.pd"]{
             let Some(example)=pd_help_examples().into_iter().find(|example|example.title==name)else{panic!("Missing {name}")};
             crate::EditorHost::dispatch(&_host,"example",&example.id).unwrap();

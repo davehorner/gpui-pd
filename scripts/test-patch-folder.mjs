@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
+import {folderFiles,zipFolder,safePath,saveZip} from '../web/patch-folder.js';
+const enc=new TextEncoder(),binary=new Uint8Array([0,255,128,5]);
+const mounted=[{path:'/pd/test/main.pd',bytes:enc.encode('old')},{path:'/pd/test/voices/voice.pd',bytes:enc.encode('#N canvas 0 0 100 100 12;')},{path:'/pd/test/audio/drums/hit.wav',bytes:binary},{path:'/pd/test/chord-automation.js',bytes:enc.encode('pd.start();')},{path:'/pd/test/tour.assist.json',bytes:enc.encode('{}')},{path:'/pd/unrelated/secret.txt',bytes:enc.encode('excluded')}];
+const runtime=[{path:'/pd/test/main.pd',bytes:enc.encode('instrumented runtime source')},{path:'/pd/test/presets/chords.txt',bytes:enc.encode('Cmaj7 Dm7')}];
+const files=folderFiles(mounted,'/pd/test','main.pd','#N canvas 0 0 500 300 12;',runtime);
+assert.equal(files.length,6);assert.equal(new TextDecoder().decode(files.find(f=>f.path==='main.pd').bytes),'#N canvas 0 0 500 300 12;');assert.deepEqual(files.find(f=>f.path==='audio/drums/hit.wav').bytes,binary);
+for(const path of ['../escape','/absolute','C:/bad','a/../bad','a\\bad'])assert.throws(()=>safePath(path));
+const renamed=folderFiles([], '/patches','renamed.pd','live',runtime.map(f=>({...f,path:f.path.replace('/pd/test','/patches')})));assert(!renamed.some(f=>f.path==='main.pd'));
+const zip=zipFolder(files,'Nested patch');await writeFile(process.argv[2]??'target/patch-folder-test.zip',new Uint8Array(await zip.arrayBuffer()));
+let chunks=[],closed=false;globalThis.PdDeviceWindow={beginPatchExport(name){assert.equal(name,'Nested patch.zip');},appendPatchExport(value){chunks.push(Buffer.from(value,'base64'));},finishPatchExport(){closed=true;return JSON.stringify({name:'Nested patch.zip',download:true});},cancelPatchExport(){throw Error('Unexpected cancellation');}};
+await saveZip(zip,'Nested patch.zip');assert(closed);assert.deepEqual(Buffer.concat(chunks),Buffer.from(await zip.arrayBuffer()));
+globalThis.PdDeviceWindow.appendPatchExport=()=>{throw Error('Write failed');};let cancelled=false;globalThis.PdDeviceWindow.cancelPatchExport=()=>{cancelled=true;};await assert.rejects(saveZip(zip,'Nested patch.zip'));assert(cancelled);
+console.log('PASS: nested folders, binary companions, live source, runtime presets, path validation and Android ZIP transport.');

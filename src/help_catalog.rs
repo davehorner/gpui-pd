@@ -92,6 +92,13 @@ impl HelpCatalog {
     pub(crate) fn scroll_offset(&self)->[f32;2]{let p=self.results_scroll.offset();[f32::from(p.x),f32::from(p.y)]}
     pub(crate) fn scroll_to(&mut self,y:f32,cx:&mut Context<Self>)->Result<(),String>{if !y.is_finite()||y<0.{return Err("Expected nonnegative scroll position".into());}self.results_scroll.set_offset(point(px(0.),px(-y)));cx.notify();Ok(())}
     pub(crate) fn source_hash(&self,id:&str)->Option<String>{self.records.iter().find(|r|r.metadata.id==id)?.metadata.source_sha256.clone()}
+    pub(crate) fn add_examples(&mut self,examples:&[crate::library::Example],cx:&mut Context<Self>){
+        let groups=crate::help_search::groups(examples);
+        if let Some(file)=HOST_METADATA.with(|slot|slot.borrow().clone()){
+            for metadata in file.entries{if !self.records.iter().any(|r|r.metadata.id==metadata.id){if let Some(search)=groups.iter().flat_map(|g|&g.items).find(|i|i.value()==&metadata.id){self.records.push(Record{metadata,search:search.clone()});}}}
+        }
+        self.records.sort_by_key(|r|r.metadata.name.to_lowercase());cx.notify();
+    }
     pub(crate) fn refresh_metadata(&mut self,cx:&mut Context<Self>){
         if let Some(file)=HOST_METADATA.with(|slot|slot.borrow().clone()){
             let mut entries:BTreeMap<_,_>=file.entries.into_iter().map(|e|(e.id.clone(),e)).collect();

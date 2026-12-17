@@ -37,9 +37,10 @@ mod tests{
  }
  #[test]fn regression_fixtures_have_a_separate_tests_group(){
   let examples=crate::library::tests();let groups=groups(&examples);
-  assert_eq!(groups.len(),1);assert_eq!(groups[0].title.as_ref(),"Tests");assert_eq!(groups[0].items.len(),3);
+  assert_eq!(groups.len(),1);assert_eq!(groups[0].title.as_ref(),"Tests");assert_eq!(groups[0].items.len(),4);
   assert!(groups[0].items.iter().any(|item|item.value()=="editor-demo"));
   assert!(groups[0].items.iter().any(|item|item.value()=="test-gop-arrays"));
+  assert!(groups[0].items.iter().any(|item|item.value()=="test-javascript-ui"));
  }
  #[cfg(all(not(feature="help-none"),feature="native-host",not(target_family="wasm")))]
  #[test]fn search_is_grouped_and_matches_names_libraries_and_patch_text(){

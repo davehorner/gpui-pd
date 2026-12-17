@@ -46,11 +46,11 @@ class AndroidRecording:
             codex = (os.environ.get('GPUI_PD_CODEX') or shutil.which('codex')) if self.allow_model else None
             if self.allow_model and not codex:
                 raise RuntimeError('Install Codex and sign in with codex login before recording an assist')
-            print('Opening chord-bank on Android...', flush=True)
+            print(f'Opening {self.package} on Android...', flush=True)
             activities = self.adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', self.package).splitlines()
             activity = activities[-1] if activities else ''
             if not activity.startswith(self.package + '/'):
-                raise RuntimeError('Install the assistant-enabled debug chord-bank APK first')
+                raise RuntimeError('Install the assistant-enabled debug APK first')
             self.adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
             launched = self.adb('shell', 'am', 'start', '-W', '-n', activity)
             if 'Error:' in launched:

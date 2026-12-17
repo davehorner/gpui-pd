@@ -1,0 +1,1132 @@
+{
+  "format": "pd-group",
+  "version": 1,
+  "id": "independent-routing-test",
+  "name": "Independent Routing Test",
+  "workspace": {
+    "format": "gpui-pd-arrangement",
+    "version": 1,
+    "folders": [
+      {
+        "id": 0
+      }
+    ],
+    "panes": [
+      {
+        "key": 1,
+        "tag": "routing-test-drums",
+        "selected": true,
+        "gain": 1.0,
+        "muted": false,
+        "running": false,
+        "documents": [
+          {
+            "id": "routing-test-drums",
+            "name": "Drums.pd",
+            "active": true,
+            "dirty": false,
+            "folder": 0,
+            "base": "472850e3afe05c9d596bb4efe41241598f4e22f880e78aca03bfb3c7a2cea0e5",
+            "differences": [],
+            "source_sha256": "472850e3afe05c9d596bb4efe41241598f4e22f880e78aca03bfb3c7a2cea0e5"
+          }
+        ],
+        "controls": [
+          {
+            "id": 43,
+            "path": [],
+            "index": 0,
+            "kind": "obj",
+            "text": "bng 22 250 50 0 empty empty START 26 10 0 12 #d6e8ff #2466aa #000000",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "START"
+          },
+          {
+            "id": 44,
+            "path": [],
+            "index": 1,
+            "kind": "obj",
+            "text": "bng 22 250 50 0 empty empty STOP 26 10 0 12 #ffe0d6 #aa4624 #000000",
+            "actions": [
+              "bang"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "STOP"
+          },
+          {
+            "id": 48,
+            "path": [],
+            "index": 5,
+            "kind": "msg",
+            "text": "0",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 49,
+            "path": [],
+            "index": 6,
+            "kind": "msg",
+            "text": "1",
+            "actions": [
+              "bang"
+            ],
+            "value": 1.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 59,
+            "path": [],
+            "index": 16,
+            "kind": "msg",
+            "text": "0.04 2 \\, 0 140 2",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 64,
+            "path": [],
+            "index": 21,
+            "kind": "msg",
+            "text": "symbol Verse",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 65,
+            "path": [],
+            "index": 22,
+            "kind": "msg",
+            "text": "symbol Chorus",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 66,
+            "path": [],
+            "index": 23,
+            "kind": "msg",
+            "text": "symbol Outro",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 68,
+            "path": [],
+            "index": 25,
+            "kind": "msg",
+            "text": "0",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 69,
+            "path": [],
+            "index": 26,
+            "kind": "msg",
+            "text": "symbol Stopped",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          }
+        ]
+      },
+      {
+        "key": 2,
+        "tag": "routing-test-bass",
+        "selected": true,
+        "gain": 1.0,
+        "muted": false,
+        "running": false,
+        "documents": [
+          {
+            "id": "routing-test-bass",
+            "name": "Bass.pd",
+            "active": true,
+            "dirty": false,
+            "folder": 0,
+            "base": "8c97d2bd5632971b88051f3e881d146572701afbe9a3537dffc21cd08f860f17",
+            "differences": [],
+            "source_sha256": "8c97d2bd5632971b88051f3e881d146572701afbe9a3537dffc21cd08f860f17"
+          }
+        ],
+        "controls": [
+          {
+            "id": 43,
+            "path": [],
+            "index": 0,
+            "kind": "obj",
+            "text": "bng 22 250 50 0 empty empty START 26 10 0 12 #d6e8ff #2466aa #000000",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "START"
+          },
+          {
+            "id": 44,
+            "path": [],
+            "index": 1,
+            "kind": "obj",
+            "text": "bng 22 250 50 0 empty empty STOP 26 10 0 12 #ffe0d6 #aa4624 #000000",
+            "actions": [
+              "bang"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "STOP"
+          },
+          {
+            "id": 48,
+            "path": [],
+            "index": 5,
+            "kind": "msg",
+            "text": "0",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 49,
+            "path": [],
+            "index": 6,
+            "kind": "msg",
+            "text": "1",
+            "actions": [
+              "bang"
+            ],
+            "value": 1.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 59,
+            "path": [],
+            "index": 16,
+            "kind": "msg",
+            "text": "0.03 2 \\, 0 140 2",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 64,
+            "path": [],
+            "index": 21,
+            "kind": "msg",
+            "text": "symbol Verse",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 65,
+            "path": [],
+            "index": 22,
+            "kind": "msg",
+            "text": "symbol Chorus",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 66,
+            "path": [],
+            "index": 23,
+            "kind": "msg",
+            "text": "symbol Outro",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 68,
+            "path": [],
+            "index": 25,
+            "kind": "msg",
+            "text": "0",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 69,
+            "path": [],
+            "index": 26,
+            "kind": "msg",
+            "text": "symbol Stopped",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          }
+        ]
+      },
+      {
+        "key": 3,
+        "tag": "routing-test-melody",
+        "selected": true,
+        "gain": 1.0,
+        "muted": false,
+        "running": false,
+        "documents": [
+          {
+            "id": "routing-test-melody",
+            "name": "Melody.pd",
+            "active": true,
+            "dirty": false,
+            "folder": 0,
+            "base": "41e839f1eaba32d7708040080267de8674ac39ef716505c9672897e2e5bb291b",
+            "differences": [],
+            "source_sha256": "41e839f1eaba32d7708040080267de8674ac39ef716505c9672897e2e5bb291b"
+          }
+        ],
+        "controls": [
+          {
+            "id": 43,
+            "path": [],
+            "index": 0,
+            "kind": "obj",
+            "text": "bng 22 250 50 0 empty empty START 26 10 0 12 #d6e8ff #2466aa #000000",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "START"
+          },
+          {
+            "id": 44,
+            "path": [],
+            "index": 1,
+            "kind": "obj",
+            "text": "bng 22 250 50 0 empty empty STOP 26 10 0 12 #ffe0d6 #aa4624 #000000",
+            "actions": [
+              "bang"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "STOP"
+          },
+          {
+            "id": 48,
+            "path": [],
+            "index": 5,
+            "kind": "msg",
+            "text": "0",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 49,
+            "path": [],
+            "index": 6,
+            "kind": "msg",
+            "text": "1",
+            "actions": [
+              "bang"
+            ],
+            "value": 1.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 59,
+            "path": [],
+            "index": 16,
+            "kind": "msg",
+            "text": "0.02 2 \\, 0 140 2",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 64,
+            "path": [],
+            "index": 21,
+            "kind": "msg",
+            "text": "symbol Verse",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 65,
+            "path": [],
+            "index": 22,
+            "kind": "msg",
+            "text": "symbol Chorus",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 66,
+            "path": [],
+            "index": 23,
+            "kind": "msg",
+            "text": "symbol Outro",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 68,
+            "path": [],
+            "index": 25,
+            "kind": "msg",
+            "text": "0",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          },
+          {
+            "id": 69,
+            "path": [],
+            "index": 26,
+            "kind": "msg",
+            "text": "symbol Stopped",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": null,
+            "high": null,
+            "label": null
+          }
+        ]
+      },
+      {
+        "key": 9000001,
+        "tag": "session-scratch",
+        "selected": true,
+        "gain": 1.0,
+        "muted": false,
+        "running": false,
+        "documents": [
+          {
+            "id": "session-scratch",
+            "name": "Scratch.pd",
+            "active": true,
+            "dirty": true,
+            "folder": 0,
+            "base": "218a1783653bd42eb6f853e1822e1b39e302d7fdf7a0c56cdcfc8292005f8f30",
+            "differences": [
+              {
+                "after": "358d28d5ae37689a-0",
+                "remove": [
+                  "68197e5384eead9f-0",
+                  "f4a6fac15fda7890-0",
+                  "744353a69b017076-0",
+                  "a7458c81ba31e74a-0"
+                ],
+                "insert": [
+                  "#X obj 220 25 inlet~;\n",
+                  "#X obj 20 80 hip~ 60;\n",
+                  "#X obj 220 80 hip~ 60;\n",
+                  "#X obj 20 210 outlet~;\n",
+                  "#X obj 220 210 outlet~;\n",
+                  "#X text 20 260 Drums high-pass: edit cutoff;\n"
+                ]
+              },
+              {
+                "after": "3f3d86ef4011e1ce-0",
+                "remove": [],
+                "insert": [
+                  "#X connect 2 0 4 0;\n",
+                  "#X connect 3 0 5 0;\n"
+                ]
+              },
+              {
+                "after": "358d28d5ae37689a-1",
+                "remove": [
+                  "68197e5384eead9f-1",
+                  "f4a6fac15fda7890-1",
+                  "744353a69b017076-1",
+                  "a7458c81ba31e74a-1"
+                ],
+                "insert": [
+                  "#X obj 220 25 inlet~;\n",
+                  "#X obj 20 80 lop~ 350;\n",
+                  "#X obj 220 80 lop~ 350;\n",
+                  "#X obj 20 125 *~ 0.65;\n",
+                  "#X obj 220 125 *~ 0.65;\n",
+                  "#X obj 20 210 outlet~;\n",
+                  "#X obj 220 210 outlet~;\n",
+                  "#X text 20 260 Bass low-pass and gain: edit independently;\n"
+                ]
+              },
+              {
+                "after": "3f3d86ef4011e1ce-1",
+                "remove": [],
+                "insert": [
+                  "#X connect 2 0 4 0;\n",
+                  "#X connect 3 0 5 0;\n",
+                  "#X connect 4 0 6 0;\n",
+                  "#X connect 5 0 7 0;\n"
+                ]
+              },
+              {
+                "after": "358d28d5ae37689a-2",
+                "remove": [
+                  "68197e5384eead9f-2",
+                  "f4a6fac15fda7890-2",
+                  "744353a69b017076-2",
+                  "a7458c81ba31e74a-2"
+                ],
+                "insert": [
+                  "#X obj 220 25 inlet~;\n",
+                  "#X obj 20 75 delwrite~ \\$0-routing-melody-L 800;\n",
+                  "#X obj 20 115 delread~ \\$0-routing-melody-L 180;\n",
+                  "#X obj 20 155 *~ 0.3;\n",
+                  "#X obj 20 210 outlet~;\n",
+                  "#X obj 220 75 delwrite~ \\$0-routing-melody-R 800;\n",
+                  "#X obj 220 115 delread~ \\$0-routing-melody-R 260;\n",
+                  "#X obj 220 155 *~ 0.3;\n",
+                  "#X obj 220 210 outlet~;\n",
+                  "#X text 20 260 Melody starts DIRECT to Session - enable Scratch to hear these echoes;\n"
+                ]
+              },
+              {
+                "after": "16bca486360c3f7f-2",
+                "remove": [
+                  "3f3d86ef4011e1ce-2",
+                  "3ce49ccda5770de3-0",
+                  "5bc7c205a6a919f4-0",
+                  "99533cfe5762f3af-0",
+                  "0f348f76f4ccac82-0"
+                ],
+                "insert": [
+                  "#X connect 0 0 5 0;\n"
+                ]
+              },
+              {
+                "after": "88a45183c594f820-0",
+                "remove": [
+                  "4b5f64aadbf0ed98-0",
+                  "4dbb178e706d99da-0",
+                  "697e904ca7dc1711-0"
+                ],
+                "insert": [
+                  "#X connect 4 0 5 0;\n",
+                  "#X connect 1 0 6 0;\n",
+                  "#X connect 1 0 9 0;\n"
+                ]
+              },
+              {
+                "after": "ad25714d66739232-0",
+                "remove": [],
+                "insert": [
+                  "#X connect 8 0 9 0;\n",
+                  "#X restore 600 155 pd session-insert-3;\n",
+                  "#X obj 600 215 dac~ 5 6;\n",
+                  "#X connect 2 0 3 0;\n",
+                  "#X connect 2 1 3 1;\n",
+                  "#X connect 3 0 4 0;\n",
+                  "#X connect 3 1 4 1;\n",
+                  "#X connect 6 0 7 0;\n",
+                  "#X connect 6 1 7 1;\n",
+                  "#X connect 7 0 8 0;\n"
+                ]
+              }
+            ],
+            "source_sha256": "7197c8bc9c922744faa29b49fd534b1a935708f94a53e9d5b0c131c6e948d0f4"
+          }
+        ],
+        "controls": []
+      },
+      {
+        "key": 9000000,
+        "tag": "session-mixer",
+        "selected": true,
+        "gain": 1.0,
+        "muted": false,
+        "running": true,
+        "documents": [
+          {
+            "id": "session-mixer",
+            "name": "Session.pd",
+            "active": true,
+            "dirty": true,
+            "folder": null,
+            "base": "91c50b1d07874e9c00601a4570abf60a17db97ae73fc7a69ed8dc9d8a0f9b9da",
+            "differences": [
+              {
+                "after": "45faa7948636aef4-0",
+                "remove": [
+                  "51943b496a3759d6-0"
+                ],
+                "insert": [
+                  "#X obj 174 66 tgl 18 0 gpui-session-all-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1;\n"
+                ]
+              },
+              {
+                "after": "a0550d479127ee82-0",
+                "remove": [
+                  "a1185a2f31c8c2c2-0"
+                ],
+                "insert": [
+                  "#X obj 360 264 tgl 18 0 gpui-session-3-route empty Scratch 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1;\n"
+                ]
+              },
+              {
+                "after": "6114d2062cd7d1bc-0",
+                "remove": [],
+                "insert": [
+                  "#X text 12 520 Editable generated Session: Scratch switches select FX or DIRECT;\n"
+                ]
+              }
+            ],
+            "source_sha256": "69a708df208283274174f2b5c045d81ec420232f273dfba202a093356ec48fef"
+          }
+        ],
+        "controls": [
+          {
+            "id": 125,
+            "path": [],
+            "index": 2,
+            "kind": "obj",
+            "text": "hsl 128 18 0 1 0 0 gpui-session-all-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 4445 1",
+            "actions": [
+              "value"
+            ],
+            "value": 0.3499999940395355,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "volume"
+          },
+          {
+            "id": 126,
+            "path": [],
+            "index": 3,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-all-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 1 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "mute"
+          },
+          {
+            "id": 127,
+            "path": [],
+            "index": 4,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-all-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "play"
+          },
+          {
+            "id": 128,
+            "path": [],
+            "index": 5,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-all-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "stop"
+          },
+          {
+            "id": 130,
+            "path": [],
+            "index": 7,
+            "kind": "obj",
+            "text": "hsl 128 18 0 1 0 0 gpui-session-1-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1",
+            "actions": [
+              "value"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "volume"
+          },
+          {
+            "id": 131,
+            "path": [],
+            "index": 8,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-1-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "mute"
+          },
+          {
+            "id": 132,
+            "path": [],
+            "index": 9,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-1-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "play"
+          },
+          {
+            "id": 133,
+            "path": [],
+            "index": 10,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-1-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "stop"
+          },
+          {
+            "id": 134,
+            "path": [],
+            "index": 11,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-1-route empty Scratch 0 -8 0 10 #d6e8ff #2466aa #2466aa 1 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "Scratch"
+          },
+          {
+            "id": 136,
+            "path": [],
+            "index": 13,
+            "kind": "obj",
+            "text": "hsl 128 18 0 1 0 0 gpui-session-2-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1",
+            "actions": [
+              "value"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "volume"
+          },
+          {
+            "id": 137,
+            "path": [],
+            "index": 14,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-2-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "mute"
+          },
+          {
+            "id": 138,
+            "path": [],
+            "index": 15,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-2-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "play"
+          },
+          {
+            "id": 139,
+            "path": [],
+            "index": 16,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-2-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "stop"
+          },
+          {
+            "id": 140,
+            "path": [],
+            "index": 17,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-2-route empty Scratch 0 -8 0 10 #d6e8ff #2466aa #2466aa 1 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "Scratch"
+          },
+          {
+            "id": 142,
+            "path": [],
+            "index": 19,
+            "kind": "obj",
+            "text": "hsl 128 18 0 1 0 0 gpui-session-3-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1",
+            "actions": [
+              "value"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "volume"
+          },
+          {
+            "id": 143,
+            "path": [],
+            "index": 20,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-3-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "mute"
+          },
+          {
+            "id": 144,
+            "path": [],
+            "index": 21,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-3-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "play"
+          },
+          {
+            "id": 145,
+            "path": [],
+            "index": 22,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-3-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "stop"
+          },
+          {
+            "id": 146,
+            "path": [],
+            "index": 23,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-3-route empty Scratch 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "Scratch"
+          },
+          {
+            "id": 148,
+            "path": [],
+            "index": 25,
+            "kind": "obj",
+            "text": "hsl 128 18 0 1 0 0 gpui-session-9000001-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1",
+            "actions": [
+              "value"
+            ],
+            "value": 1.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "volume"
+          },
+          {
+            "id": 149,
+            "path": [],
+            "index": 26,
+            "kind": "obj",
+            "text": "tgl 18 0 gpui-session-9000001-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1",
+            "actions": [
+              "toggle",
+              "value"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 1.0,
+            "label": "mute"
+          },
+          {
+            "id": 150,
+            "path": [],
+            "index": 27,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-9000001-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "play"
+          },
+          {
+            "id": 151,
+            "path": [],
+            "index": 28,
+            "kind": "obj",
+            "text": "bng 18 250 50 0 gpui-session-9000001-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa",
+            "actions": [
+              "bang"
+            ],
+            "value": 0.0,
+            "low": 0.0,
+            "high": 127.0,
+            "label": "stop"
+          }
+        ]
+      }
+    ],
+    "session_template": "#N canvas 0 0 420 374 12;\n#X text 12 8 Session mixer;\n#X text 12 38 Master;\n#X obj 14 66 hsl 128 18 0 1 0 0 gpui-session-all-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 4445 1;\n#X obj 174 66 tgl 18 0 gpui-session-all-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 1 1;\n#X obj 245 66 bng 18 250 50 0 gpui-session-all-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 305 66 bng 18 250 50 0 gpui-session-all-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X text 12 104 Drums.pd;\n#X obj 14 132 hsl 128 18 0 1 0 0 gpui-session-1-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1;\n#X obj 174 132 tgl 18 0 gpui-session-1-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1;\n#X obj 245 132 bng 18 250 50 0 gpui-session-1-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 305 132 bng 18 250 50 0 gpui-session-1-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 360 132 tgl 18 0 gpui-session-1-route empty Scratch 0 -8 0 10 #d6e8ff #2466aa #2466aa 1 1;\n#X text 12 170 Bass.pd;\n#X obj 14 198 hsl 128 18 0 1 0 0 gpui-session-2-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1;\n#X obj 174 198 tgl 18 0 gpui-session-2-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1;\n#X obj 245 198 bng 18 250 50 0 gpui-session-2-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 305 198 bng 18 250 50 0 gpui-session-2-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 360 198 tgl 18 0 gpui-session-2-route empty Scratch 0 -8 0 10 #d6e8ff #2466aa #2466aa 1 1;\n#X text 12 236 Melody.pd;\n#X obj 14 264 hsl 128 18 0 1 0 0 gpui-session-3-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1;\n#X obj 174 264 tgl 18 0 gpui-session-3-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1;\n#X obj 245 264 bng 18 250 50 0 gpui-session-3-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 305 264 bng 18 250 50 0 gpui-session-3-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 360 264 tgl 18 0 gpui-session-3-route empty Scratch 0 -8 0 10 #d6e8ff #2466aa #2466aa 1 1;\n#X text 12 302 Scratch.pd;\n#X obj 14 330 hsl 128 18 0 1 0 0 gpui-session-9000001-volume empty volume 0 -8 0 10 #d6e8ff #2466aa #2466aa 12700 1;\n#X obj 174 330 tgl 18 0 gpui-session-9000001-mute empty mute 0 -8 0 10 #d6e8ff #2466aa #2466aa 0 1;\n#X obj 245 330 bng 18 250 50 0 gpui-session-9000001-start empty play 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#X obj 305 330 bng 18 250 50 0 gpui-session-9000001-stop empty stop 0 -8 0 10 #d6e8ff #2466aa #2466aa;\n#N canvas 0 0 700 600 routing 0;\n#X obj 20 20 r gpui-session-all-volume;\n#X obj 330 20 print __GPUI_SESSION__:all:volume;\n#X obj 20 50 r gpui-session-all-mute;\n#X obj 330 50 print __GPUI_SESSION__:all:mute;\n#X obj 20 80 r gpui-session-all-start;\n#X obj 330 80 print __GPUI_SESSION__:all:start;\n#X obj 20 110 r gpui-session-all-stop;\n#X obj 330 110 print __GPUI_SESSION__:all:stop;\n#X obj 20 140 r gpui-session-1-route;\n#X obj 330 140 print __GPUI_SESSION__:1:route;\n#X obj 20 170 r gpui-session-1-volume;\n#X obj 330 170 print __GPUI_SESSION__:1:volume;\n#X obj 20 200 r gpui-session-1-mute;\n#X obj 330 200 print __GPUI_SESSION__:1:mute;\n#X obj 20 230 r gpui-session-1-start;\n#X obj 330 230 print __GPUI_SESSION__:1:start;\n#X obj 20 260 r gpui-session-1-stop;\n#X obj 330 260 print __GPUI_SESSION__:1:stop;\n#X obj 20 290 r gpui-session-2-route;\n#X obj 330 290 print __GPUI_SESSION__:2:route;\n#X obj 20 320 r gpui-session-2-volume;\n#X obj 330 320 print __GPUI_SESSION__:2:volume;\n#X obj 20 350 r gpui-session-2-mute;\n#X obj 330 350 print __GPUI_SESSION__:2:mute;\n#X obj 20 380 r gpui-session-2-start;\n#X obj 330 380 print __GPUI_SESSION__:2:start;\n#X obj 20 410 r gpui-session-2-stop;\n#X obj 330 410 print __GPUI_SESSION__:2:stop;\n#X obj 20 440 r gpui-session-3-route;\n#X obj 330 440 print __GPUI_SESSION__:3:route;\n#X obj 20 470 r gpui-session-3-volume;\n#X obj 330 470 print __GPUI_SESSION__:3:volume;\n#X obj 20 500 r gpui-session-3-mute;\n#X obj 330 500 print __GPUI_SESSION__:3:mute;\n#X obj 20 530 r gpui-session-3-start;\n#X obj 330 530 print __GPUI_SESSION__:3:start;\n#X obj 20 560 r gpui-session-3-stop;\n#X obj 330 560 print __GPUI_SESSION__:3:stop;\n#X obj 20 590 r gpui-session-9000001-volume;\n#X obj 330 590 print __GPUI_SESSION__:9000001:volume;\n#X obj 20 620 r gpui-session-9000001-mute;\n#X obj 330 620 print __GPUI_SESSION__:9000001:mute;\n#X obj 20 650 r gpui-session-9000001-start;\n#X obj 330 650 print __GPUI_SESSION__:9000001:start;\n#X obj 20 680 r gpui-session-9000001-stop;\n#X obj 330 680 print __GPUI_SESSION__:9000001:stop;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n#X connect 8 0 9 0;\n#X connect 10 0 11 0;\n#X connect 12 0 13 0;\n#X connect 14 0 15 0;\n#X connect 16 0 17 0;\n#X connect 18 0 19 0;\n#X connect 20 0 21 0;\n#X connect 22 0 23 0;\n#X connect 24 0 25 0;\n#X connect 26 0 27 0;\n#X connect 28 0 29 0;\n#X connect 30 0 31 0;\n#X connect 32 0 33 0;\n#X connect 34 0 35 0;\n#X connect 36 0 37 0;\n#X connect 38 0 39 0;\n#X connect 40 0 41 0;\n#X connect 42 0 43 0;\n#X connect 44 0 45 0;\n#X restore 320 8 pd routing;\n#X obj 12 368 adc~ 1 2;\n#X obj 162 368 adc~ 3 4;\n#X obj 312 368 adc~ 5 6;\n#X obj 12 414 dac~ 1 2;\n#X connect 30 0 33 0;\n#X connect 30 1 33 1;\n#X connect 31 0 33 0;\n#X connect 31 1 33 1;\n#X connect 32 0 33 0;\n#X connect 32 1 33 1;\n",
+    "audio_routes": [
+      {
+        "document": 1,
+        "title": "Drums.pd",
+        "channels": [
+          1,
+          2
+        ],
+        "target": "scratch"
+      },
+      {
+        "document": 2,
+        "title": "Bass.pd",
+        "channels": [
+          3,
+          4
+        ],
+        "target": "scratch"
+      },
+      {
+        "document": 3,
+        "title": "Melody.pd",
+        "channels": [
+          5,
+          6
+        ],
+        "target": "session"
+      }
+    ],
+    "active": 9000000,
+    "master_volume": 0.3499999940395355,
+    "master_muted": false,
+    "layout": {
+      "Split": {
+        "horizontal": false,
+        "first": {
+          "Split": {
+            "horizontal": true,
+            "first": {
+              "Pane": 0
+            },
+            "second": {
+              "Pane": 1
+            }
+          }
+        },
+        "second": {
+          "Split": {
+            "horizontal": true,
+            "first": {
+              "Pane": 2
+            },
+            "second": {
+              "Split": {
+                "horizontal": true,
+                "first": {
+                  "Pane": 3
+                },
+                "second": {
+                  "Pane": 4
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "bases": {
+    "218a1783653bd42eb6f853e1822e1b39e302d7fdf7a0c56cdcfc8292005f8f30": {
+      "sha256": "218a1783653bd42eb6f853e1822e1b39e302d7fdf7a0c56cdcfc8292005f8f30",
+      "blob": "assets/218a1783653bd42eb6f853e1822e1b39e302d7fdf7a0c56cdcfc8292005f8f30"
+    },
+    "41e839f1eaba32d7708040080267de8674ac39ef716505c9672897e2e5bb291b": {
+      "sha256": "41e839f1eaba32d7708040080267de8674ac39ef716505c9672897e2e5bb291b",
+      "blob": "assets/41e839f1eaba32d7708040080267de8674ac39ef716505c9672897e2e5bb291b"
+    },
+    "472850e3afe05c9d596bb4efe41241598f4e22f880e78aca03bfb3c7a2cea0e5": {
+      "sha256": "472850e3afe05c9d596bb4efe41241598f4e22f880e78aca03bfb3c7a2cea0e5",
+      "blob": "assets/472850e3afe05c9d596bb4efe41241598f4e22f880e78aca03bfb3c7a2cea0e5"
+    },
+    "8c97d2bd5632971b88051f3e881d146572701afbe9a3537dffc21cd08f860f17": {
+      "sha256": "8c97d2bd5632971b88051f3e881d146572701afbe9a3537dffc21cd08f860f17",
+      "blob": "assets/8c97d2bd5632971b88051f3e881d146572701afbe9a3537dffc21cd08f860f17"
+    },
+    "91c50b1d07874e9c00601a4570abf60a17db97ae73fc7a69ed8dc9d8a0f9b9da": {
+      "sha256": "91c50b1d07874e9c00601a4570abf60a17db97ae73fc7a69ed8dc9d8a0f9b9da",
+      "blob": "assets/91c50b1d07874e9c00601a4570abf60a17db97ae73fc7a69ed8dc9d8a0f9b9da"
+    }
+  },
+  "companions": {
+    "0/Bass.pd": {
+      "sha256": "6d296846c3b1ab68fa571145c1d66afd737bb6d158cdc137bff7905a64822c43",
+      "blob": "assets/6d296846c3b1ab68fa571145c1d66afd737bb6d158cdc137bff7905a64822c43"
+    },
+    "0/Drums.pd": {
+      "sha256": "2b4f074e5a67de6e0f485a869f7efd001591ac611cb239a36322d9c870b3ce67",
+      "blob": "assets/2b4f074e5a67de6e0f485a869f7efd001591ac611cb239a36322d9c870b3ce67"
+    },
+    "0/Melody.pd": {
+      "sha256": "5811120dfda1dd2b8a80879bbb0f7d869f725d816138dfdb37c678c99961e5dc",
+      "blob": "assets/5811120dfda1dd2b8a80879bbb0f7d869f725d816138dfdb37c678c99961e5dc"
+    },
+    "0/Scratch.pd": {
+      "sha256": "7986f2830cac386ad66fae9dede0194d852838b7b9f79233855d41723146f590",
+      "blob": "assets/7986f2830cac386ad66fae9dede0194d852838b7b9f79233855d41723146f590"
+    },
+    "0/Session.pd": {
+      "sha256": "0bae7415062d9d0aee79fad32a99fef29165146919e4a023ae1060646ffa9841",
+      "blob": "assets/0bae7415062d9d0aee79fad32a99fef29165146919e4a023ae1060646ffa9841"
+    }
+  }
+}
