@@ -19,7 +19,7 @@ struct RuntimeFrame{owner:u32,name:String,patch:Patch,undo:Vec<History>,redo:Vec
 enum Drag {
     Pad {id:u32,node:Node,x:f32,y:f32},
     Keyboard {id:u32,node:Node,note:f32},
-    RuntimeArray{id:u32,frame:(f32,f32,f32,f32),range:[f32;2],last:usize},
+    RuntimeArray{id:u32,frame:(f32,f32,f32,f32),range:[f32;2],last:(usize,f32)},
     Gop {id:u32,node:Node,start:Point<Pixels>,value:f32},
     Marquee {
         start: (f32, f32),
@@ -40,7 +40,7 @@ enum Drag {
         path: Vec<usize>,
         index: usize,
         frame: (f32, f32, f32, f32),
-        last: usize,
+        last: (usize,f32),
     },
 }
 #[derive(Clone)]
@@ -56,6 +56,7 @@ struct CanvasViewState {
     auto_home:bool,
 }
 struct DocumentTab {
+    share_new:bool,
     context:Option<String>,
     id:u64,patch:Patch,name:String,description:Option<String>,sample_id:Option<String>,
     path:Vec<usize>,next_id:u32,undo:Vec<History>,redo:Vec<History>,dirty:bool,edit_mode:bool,
@@ -65,6 +66,8 @@ struct DocumentTab {
 }
 pub(crate) struct DocumentSnapshot{pub name:String,pub source:String,pub dirty:bool,pub context:Option<String>}
 pub struct Editor {
+    share_new:bool,
+    session_tab:Option<(u64,u64)>,
     speech_identity:String,
     pub(crate) shared_toolbar:bool,pub(crate) workspace_overlay:bool,
     pub(crate) auto_start:bool,
@@ -184,7 +187,7 @@ impl Editor {
                 for wire in patch.wires.iter().filter(|w|w.from<patch.nodes.len()&&w.to<patch.nodes.len()){let(a,b)=wire_points(&patch,wire);line(window,origin,a,b,1.,0x555555);}
                 for(i,node)in patch.nodes.iter().enumerate(){let(w,h)=patch.dimensions(i);
                     if let Some(widget)=node.widget(){let value=patch.ids.get(i).and_then(|id|values.get(&id.to_string())).copied().unwrap_or(widget.initial);paint_widget(window,origin,node,&widget,value,-100.,None,0);}
-                    else if let Some(child)=patch.children.get(&i).filter(|p|p.graph_size().is_some()){paint_graph(window,origin,child,node.x,node.y,w,h,0);}
+                    else if let Some(child)=patch.children.get(&i).filter(|p|p.graph_size().is_some()){paint_graph(window,origin,child,node.x,node.y,w,h,0,None);}
                     else if node.kind!="text"&&node.kind!="declare"{rect(window,origin,node.x,node.y,w,h,0xffffff,0);}
                 }
             }).absolute().size_full()).children(labels).into_any_element()
@@ -281,7 +284,7 @@ impl Editor {
         self.undo.clear();self.redo.clear();self.remember_document();cx.notify();Ok(self.documents_state())
     }
     pub(crate) fn initialize_blank(&mut self,cx:&mut Context<Self>)->Result<(),String>{
-        self.command("load","#N canvas 0 0 900 650 12;",cx)?;self.document_name="Untitled.pd".into();self.edit_mode=true;self.undo.clear();self.redo.clear();self.dirty=false;Ok(())
+        self.command("load","#N canvas 0 0 900 650 12;",cx)?;self.share_new=true;self.document_name="Untitled.pd".into();self.edit_mode=true;self.undo.clear();self.redo.clear();self.dirty=false;Ok(())
     }
     pub(crate) fn remove_document_tab(&mut self,id:u64,discard:bool,cx:&mut Context<Self>)->Result<bool,String>{
         self.remember_document();let index=self.document_tabs.iter().position(|t|t.id==id).ok_or("Unknown document tab")?;
@@ -293,7 +296,7 @@ impl Editor {
         crate::speech::forget_channel(&format!("{}/{}",self.speech_identity,id));self.document_tabs.retain(|t|t.id!=id);cx.notify();Ok(self.document_tabs.is_empty())
     }
     fn remember_document(&mut self){
-        let tab=DocumentTab{context:self.host_bridge.document_context(),id:self.document_tab_id,patch:self.patch.clone(),name:self.document_name.clone(),description:self.sample_info.clone(),sample_id:self.sample_id.clone(),path:self.path.clone(),next_id:self.next_id,undo:self.undo.clone(),redo:self.redo.clone(),dirty:self.dirty,edit_mode:self.edit_mode,view:CanvasViewState{zoom:self.zoom,offset:self.canvas_scroll.offset(),padding:self.canvas_padding,auto_home:self.canvas_auto_home},frames:self.runtime_frames.clone(),values:self.values.clone(),conversation:self.assistant_document.clone(),conversation_scroll:self.conversation_scroll.clone(),conversation_input:self.conversation_input.clone()};
+        let tab=DocumentTab{share_new:self.share_new,context:self.host_bridge.document_context(),id:self.document_tab_id,patch:self.patch.clone(),name:self.document_name.clone(),description:self.sample_info.clone(),sample_id:self.sample_id.clone(),path:self.path.clone(),next_id:self.next_id,undo:self.undo.clone(),redo:self.redo.clone(),dirty:self.dirty,edit_mode:self.edit_mode,view:CanvasViewState{zoom:self.zoom,offset:self.canvas_scroll.offset(),padding:self.canvas_padding,auto_home:self.canvas_auto_home},frames:self.runtime_frames.clone(),values:self.values.clone(),conversation:self.assistant_document.clone(),conversation_scroll:self.conversation_scroll.clone(),conversation_input:self.conversation_input.clone()};
         if let Some(existing)=self.document_tabs.iter_mut().find(|t|t.id==tab.id){*existing=tab;}else{self.document_tabs.push(tab);}
     }
     fn documents_state(&self)->String{
@@ -311,7 +314,7 @@ impl Editor {
         self.undo=tab.undo.clone();self.redo=tab.redo.clone();self.dirty=tab.dirty;self.edit_mode=tab.edit_mode;self.runtime_frames=tab.frames.clone();self.values=tab.values.clone();
         self.zoom=tab.view.zoom;self.canvas_padding=tab.view.padding;self.canvas_auto_home=tab.view.auto_home;self.canvas_scroll.set_offset(tab.view.offset);
         self.assistant_document=tab.conversation.clone();self.conversation_scroll=tab.conversation_scroll.clone();self.conversation_input=tab.conversation_input.clone();
-        self.document_tab_id=id;self.document_tabs.insert(index,tab);self.pending_structure=true;self.replace_document=true;self.sync_live();cx.notify();Ok(self.documents_state())
+        self.document_tab_id=id;self.share_new=tab.share_new;self.document_tabs.insert(index,tab);self.pending_structure=true;self.replace_document=true;self.sync_live();cx.notify();Ok(self.documents_state())
     }
     pub(crate) fn begin_help_capture(&mut self){self.help_console=Some(Default::default());self.help_interactions.clear();self.help_interactions.active=true;}
     pub(crate) fn end_help_capture(&mut self)->serde_json::Value{self.help_interactions.active=false;let console=self.help_console.take().unwrap_or_default();let mut data=console.value();data["interactions"]=serde_json::json!(self.help_interactions.events);data["interaction_dropped"]=serde_json::json!(self.help_interactions.dropped);data}
@@ -489,7 +492,7 @@ impl Editor {
             interaction_recorder:Default::default(),help_console:None,help_interactions:Default::default(),
             cancel_scripts:false,console_generation:0,console_clear_generation:0,script_requested:None,onload_source:None,script_source_requested:None,
             host_bridge,preferences,document_upload:None,multi_view_parent:false,shared_toolbar:false,workspace_overlay:false,auto_start:true,pane_active:true,
-            patch,document_tabs:vec![],document_tab_id:1,next_document_tab_id:2,
+            share_new:false,session_tab:None,patch,document_tabs:vec![],document_tab_id:1,next_document_tab_id:2,
             document_name: "editor-demo.pd".into(),
             sample_info: None,
             sample_id: None,
@@ -547,6 +550,9 @@ impl Editor {
         if let Some(view)=self.runtime_frames.last_mut(){&mut view.patch}else{self.patch.at_mut(&self.path)}
     }
     fn checkpoint(&mut self) {
+        if self.session_tab.take().is_some(){
+            let _=self.host_bridge.dispatch("session-local","");
+        }
         if let Some(view)=self.runtime_frames.last_mut(){view.patch.ensure_ids(&mut self.next_id);view.undo.push(History{patch:view.patch.clone(),arrays:false});if view.undo.len()>100{view.undo.remove(0);}view.redo.clear();self.pending_structure=true;self.dirty=true;return;}
         self.patch.ensure_ids(&mut self.next_id);
         self.pending_structure = true;
@@ -889,7 +895,12 @@ impl Editor {
         match command {
             "save-patch-folder"=>{let mut request:serde_json::Value=if argument.is_empty(){serde_json::json!({})}else{serde_json::from_str(argument).map_err(|e|e.to_string())?};if !request.is_object(){return Err("Save Patch Folder expects an options object".into());}if request.get("destination").is_none(){self.host("save-patch-folder",cx);}else{request["name"]=self.save_name().into();request["source"]=self.save_source().into();self.host_bridge.dispatch("save-patch-folder",&request.to_string())?;}return Ok("accepted".into());}
             "redraw"=>{cx.notify();return Ok(String::new());},
-            "new"=>return self.command("document-open","#N canvas 0 0 900 650 12;",cx),
+            "new"=>{
+                self.host_bridge.prepare_playback("patch.pd",None);
+                let state=self.command("document-open","#N canvas 0 0 900 650 12;",cx)?;
+                self.share_new=true;
+                return Ok(state);
+            }
             "document-open"=>{
                 return self.open_document_source(argument,"patch.pd",None,cx);
             }
@@ -1204,6 +1215,7 @@ impl Editor {
                 self.cancel_scripts=true;
                 self.script_requested=None;
                 self.checkpoint();
+                if command=="load"{self.share_new=false;self.session_tab=None;}
                 self.patch = p;
                 if let Some(state)=&restore{self.next_id=state["next_id"].as_u64().unwrap_or(1) as u32;}
                 self.document_name = "patch.pd".into();
@@ -1483,6 +1495,7 @@ impl Editor {
         Ok(())
     }
     fn send(&mut self, index: usize, selector: &str, values: serde_json::Value) {
+        if crate::audience::capture(&self.patch,self.current().ids[index],selector,&values){return;}
         if let Err(error)=self.prepare_control_runtime(){self.logs.push(format!("Cannot prepare Pd controls: {error}"));return;}
         self.record_control(self.current().ids[index],selector,&values);
         let data = serde_json::json!({"receiver":format!("__gpui_in_{}",self.current().ids[index]),"selector":selector,"values":values});
@@ -1747,6 +1760,27 @@ impl Editor {
         path.push(index);
         Some((path, array))
     }
+    pub(crate) fn apply_stroke(&mut self,stroke:&crate::audience::Stroke,cx:&mut Context<Self>)->Option<crate::audience::Stroke>{
+        // Checkpoints repeat. Do not overwrite an in-progress stroke with its own echo.
+        if matches!(self.drag,Some(Drag::Array{..}|Drag::RuntimeArray{..})) && crate::audience::following() {
+            return None;
+        }
+        let (id,path,index)=stroke.resolve(&self.patch)?;
+        let start=stroke.start as usize;
+        let mut values=vec![serde_json::json!(start)];
+        values.extend(stroke.samples.iter().map(|v|serde_json::json!(v)));
+        let message=serde_json::json!({"receiver":format!("__gpui_array_{id}"),"selector":"list","values":values});
+        self.host_bridge.dispatch("message",&message.to_string()).ok()?;
+        let data=self.patch.at_mut(&path).data.get_mut(&index)?;
+        let span=start..start+stroke.samples.len();
+        data[span.clone()].copy_from_slice(&stroke.samples);
+        if let Some(dst)=self.runtime_arrays.get_mut(&id).and_then(|v|v.get_mut(span)){
+            dst.copy_from_slice(&stroke.samples);
+        }
+        let base=start/crate::audience::PAGE*crate::audience::PAGE;
+        cx.notify();
+        Some(crate::audience::Stroke{start:base as u32,samples:data[base..data.len().min(base+crate::audience::PAGE)].to_vec(),..stroke.clone()})
+    }
     fn draw_sample(
         &mut self,
         path: &[usize],
@@ -1754,19 +1788,20 @@ impl Editor {
         frame: (f32, f32, f32, f32),
         x: f32,
         y: f32,
-        last: Option<usize>,
-    ) -> usize {
+        last: Option<(usize,f32)>,
+    ) -> (usize,f32) {
+        if crate::audience::watch_only(){return last.unwrap_or_default();}
         let p = if let Some(view)=self.runtime_frames.last_mut(){view.patch.at_mut(path)}else{self.patch.at_mut(path)};
         let data = p.data.get_mut(&index).expect("Array has data");
         if data.is_empty() {
-            return 0;
+            return (0,0.);
         }
         let at =
             (((x - frame.0) / frame.2).clamp(0., 1.) * (data.len() - 1) as f32).round() as usize;
         let (high, low) = array_range(p.extra.as_slice());
         let value = high + (low - high) * ((y - frame.1) / frame.3).clamp(0., 1.);
-        let from = last.unwrap_or(at);
-        let old = data[from];
+        let (from,old) = last.unwrap_or((at,value));
+        let from=from.min(data.len()-1);
         let distance = at.abs_diff(from);
         for step in 0..=distance {
             let i = if at >= from { from + step } else { from - step };
@@ -1779,8 +1814,11 @@ impl Editor {
             let message = serde_json::json!({"receiver":format!("__gpui_array_{}",p.ids[index]),"selector":"list","values":[i,v]});
             let _ = self.host_bridge.dispatch("message", &message.to_string());
         }
+        let id=p.ids[index];
+        let samples=data[from.min(at)..=from.max(at)].to_vec();
+        crate::audience::draw(&self.patch,id,from.min(at),&samples);
         self.dirty = true;
-        at
+        (at,value)
     }
     fn gop_controls(&self)->Vec<(u32,Node)> {
         let p=self.current();let mut result=Vec::new();
@@ -1796,6 +1834,7 @@ impl Editor {
         self.interaction_recorder.push(event.clone());self.help_interactions.push(event);
     }
     fn send_gop(&mut self,id:u32,selector:&str,values:serde_json::Value){
+        if crate::audience::capture(&self.patch,id,selector,&values){return;}
         if let Err(error)=self.prepare_control_runtime(){self.logs.push(format!("Cannot prepare Pd controls: {error}"));return;}
         self.record_control(id,selector,&values);
         let argument=serde_json::json!({"receiver":format!("__gpui_in_{id}"),"selector":selector,"values":values});
@@ -1807,12 +1846,15 @@ impl Editor {
         if !self.runtime_frames.is_empty(){for(i,node)in patch.nodes.iter().enumerate().filter(|(_,n)|n.kind=="array"){let control=self.runtime_nodes.get(&patch.ids[i]);result.push((patch.ids[i],(node.x,node.y,control.map(|c|c.width).filter(|v|*v>0.).unwrap_or(260.),control.map(|c|c.height).filter(|v|*v>0.).unwrap_or(140.)),control.map(|c|c.range).unwrap_or([1.,-1.])));}}
         result
     }
-    fn draw_runtime_array(&mut self,id:u32,frame:(f32,f32,f32,f32),range:[f32;2],x:f32,y:f32,last:Option<usize>)->usize{
+    fn draw_runtime_array(&mut self,id:u32,frame:(f32,f32,f32,f32),range:[f32;2],x:f32,y:f32,last:Option<(usize,f32)>)->(usize,f32){
+        if crate::audience::watch_only(){return last.unwrap_or_default();}
         if self.edit_root().find_id(id).is_some(){self.dirty=true;}
-        let Some(data)=self.runtime_arrays.get_mut(&id).filter(|d|!d.is_empty())else{return 0;};
+        let Some(data)=self.runtime_arrays.get_mut(&id).filter(|d|!d.is_empty())else{return (0,0.);};
         let at=(((x-frame.0)/frame.2).clamp(0.,1.)*(data.len()-1)as f32).round()as usize;
-        let value=range[0]+(range[1]-range[0])*((y-frame.1)/frame.3).clamp(0.,1.);let from=last.unwrap_or(at).min(data.len()-1);let old=data[from];let distance=at.abs_diff(from);
-        for step in 0..=distance{let index=if at>=from{from+step}else{from-step};let value=if distance==0{value}else{old+(value-old)*step as f32/distance as f32};data[index]=value;let message=serde_json::json!({"receiver":format!("__gpui_array_{id}"),"selector":"list","values":[index,value]});let _=self.host_bridge.dispatch("message",&message.to_string());}at
+        let value=range[0]+(range[1]-range[0])*((y-frame.1)/frame.3).clamp(0.,1.);let (from,old)=last.unwrap_or((at,value));let from=from.min(data.len()-1);let distance=at.abs_diff(from);
+        for step in 0..=distance{let index=if at>=from{from+step}else{from-step};let value=if distance==0{value}else{old+(value-old)*step as f32/distance as f32};data[index]=value;let message=serde_json::json!({"receiver":format!("__gpui_array_{id}"),"selector":"list","values":[index,value]});let _=self.host_bridge.dispatch("message",&message.to_string());}
+        crate::audience::draw(&self.patch,id,from.min(at),&data[from.min(at)..=from.max(at)]);
+        (at,value)
     }
     fn press_button(&mut self,id:u32,widget:&crate::model::Widget,value:f32){
         if widget.count==2{self.send_gop(id,"bang",serde_json::json!([]));self.values.insert(id.to_string(),1.);self.bang_flashes.insert(id.to_string(),web_time::Instant::now()+std::time::Duration::from_millis(120));}
@@ -1870,7 +1912,7 @@ impl Editor {
             (numeric&&x>=node.x&&y>=node.y&&x<=node.x+node.width()&&y<=node.y+node.height()).then(||(id,self.values.get(&id.to_string()).copied().unwrap_or_else(||node.widget().map(|w|w.initial).unwrap_or(0.))))
         });
         self.mouse_down(event,window,cx);
-        let blank=self.current().hit_test(x,y,false).is_none()&&!self.gop_controls().iter().any(|(_,n)|x>=n.x&&x<=n.x+n.width()&&y>=n.y&&y<=n.y+n.height());
+        let blank=self.current().hit_test(x,y,!self.edit_mode).is_none()&&!self.gop_controls().iter().any(|(_,n)|x>=n.x&&x<=n.x+n.width()&&y>=n.y&&y<=n.y+n.height());
         if blank&&!event.modifiers.shift&&self.selected_wire.is_none()&&self.pending_wire.is_none()&&(self.drag.is_none()||matches!(self.drag,Some(Drag::Marquee{..}))){
             self.drag=None;self.mouse_pan.start_left([f32::from(event.position.x),f32::from(event.position.y)]);window.prevent_default();cx.stop_propagation();
         }
@@ -1881,6 +1923,9 @@ impl Editor {
     }
     fn canvas_mouse_up(&mut self,event:&MouseUpEvent,cx:&mut Context<Self>){
         let button=match event.button{MouseButton::Left=>1,MouseButton::Right=>2,_=>return};
+        if button==1 && self.mouse_pan.consuming() {
+            if let Some(delta)=self.mouse_pan.movement([f32::from(event.position.x),f32::from(event.position.y)]){self.pan_canvas(delta);}
+        }
         if self.mouse_pan.release(button){cx.stop_propagation();cx.notify();return;}
         if button==1{self.canvas_press_value=None;self.canvas_pointer(2,event.position,(0.,0.));self.release_pointer();cx.notify();}
     }
@@ -1891,6 +1936,7 @@ impl Editor {
         }}
         for (id,node) in self.gop_controls().into_iter().rev(){
             if id==0||x<node.x||y<node.y||x>node.x+node.width()||y>node.y+node.height(){continue;}
+            if node.kind=="msg" {self.send_gop(id,"bang",serde_json::json!([]));return true;}
             let widget=node.widget();let value=self.values.get(&id.to_string()).copied().unwrap_or_else(||widget.as_ref().map(|w|w.initial).unwrap_or(0.));
             let next=if let Some(w)=&widget {match w.name.as_str(){
                 "pad"|"slider2d"|"circle"=>{self.pad_press(id,node.clone(),x,y);return true;},
@@ -2274,6 +2320,8 @@ impl Render for Editor {
             self.host_canvas_scope=Some(scope);
         }
         let state_scope=self.canvas_scope();let state_editing=self.edit_mode;let state_host=self.host_bridge.clone();let capture_active=self.pane_active;
+        #[cfg(target_os="android")]
+        let touch_scroll=self.canvas_scroll.clone();
         let p = self.current().clone();
         let mut pictures=Vec::new();let host=self.host_bridge.clone();
         for(i,node)in p.nodes.iter().enumerate(){
@@ -2292,6 +2340,7 @@ impl Render for Editor {
             }
         }
         let picture_indices=pictures.iter().map(|v|v.0).collect::<BTreeSet<_>>();let paint_picture_indices=picture_indices.clone();
+        let highlights = crate::audience::highlights(&self.patch);
         let paint_patch = p.clone();
         let paint_values = self.values.clone();
         let mut capture_rects:Vec<(f32,f32,f32,f32)>=self.runtime_array_frames().into_iter().map(|(_,frame,_)|frame).collect();
@@ -2332,7 +2381,9 @@ impl Render for Editor {
         let agent_scene=self.agent_scene.clone();let source_lines=if self.overlay_view.is_some(){vec![]}else{agent_scene.display_lines()};let source_links=self.agent_source_links.clone();source_links.borrow_mut().clear();
         let highlight_objects=agent_scene.objects.clone();
         let preview=self.agent_wire.as_ref().filter(|wire|wire.from<p.nodes.len()&&wire.to<p.nodes.len()).map(|wire|wire_points(&p,wire).0);
-        let [content_width,content_height]=crate::session_document::canvas_extent(&p,self.content_bounded);
+        // Keep editing room in Edit mode. In Run mode the right edge
+        // follows the patch, including labels outside their widget boxes.
+        let [content_width,content_height]=crate::canvas_pan::extent(&p,self.content_bounded,self.edit_mode);
         let content_width=content_width.max(pictures.iter().map(|v|v.1+v.3+20.).fold(0.,f32::max));
         let content_height=content_height.max(pictures.iter().map(|v|v.2+v.4+20.).fold(0.,f32::max));
         // Keep home positioning usable even when the desktop viewport is wider
@@ -2437,12 +2488,15 @@ impl Render for Editor {
         .child(div().relative().v_flex().flex_1().min_h_0().min_w_0()
         .when_some(source_above,|d,source|d.child(source))
         .child(div().id(SharedString::from(format!("pd-scroll-{}-{:?}",self.patch.ids.first().copied().unwrap_or(0),self.path))).on_prepaint(move|bounds,window,_|{
-
             #[cfg(not(target_family="wasm"))]
             {let origin=window.window_bounds().get_bounds().origin;let _=state_host.dispatch("canvas-state",&serde_json::json!({"id":state_scope,"active":window.is_window_active(),"visible":true,"editing":state_editing,"bounds":[f32::from(bounds.origin.x+origin.x),f32::from(bounds.origin.y+origin.y),f32::from(bounds.size.width),f32::from(bounds.size.height)]}).to_string());}
             #[cfg(target_family="wasm")]
             let _=(bounds,window,state_scope,state_editing,&state_host);
-        }).track_scroll(&self.canvas_scroll).flex_1().min_h_0().min_w_0().bg(rgb(0xffffff)).overflow_scroll().child(div().id("pd-canvas").relative().w(px((content_width+canvas_shift[0])*zoom)).h(px((content_height+canvas_shift[1])*zoom)).min_w_full().min_h_full().flex_shrink_0().overflow_hidden().bg(rgb(0xffffff)).text_color(rgb(0x000000))
+        }).track_scroll(&self.canvas_scroll).flex_1().min_h_0().min_w_0().bg(rgb(0xffffff))
+        // Android moves the tracked offset directly. Never register a second
+        // scroll handler that can continue moving the patch after release.
+        .when(cfg!(target_os="android"),|d|d.overflow_hidden())
+        .when(!cfg!(target_os="android"),|d|d.overflow_scroll()).child(div().id("pd-canvas").relative().w(px((content_width+canvas_shift[0])*zoom)).h(px((content_height+canvas_shift[1])*zoom)).min_w_full().min_h_full().flex_shrink_0().overflow_hidden().bg(rgb(0xffffff)).text_color(rgb(0x000000))
             .track_focus(&self.focus).key_context("PdCanvas")
             .on_mouse_down(MouseButton::Left,cx.listener(Self::canvas_mouse_down))
             .on_mouse_down(MouseButton::Right,cx.listener(Self::canvas_mouse_down))
@@ -2454,7 +2508,15 @@ impl Render for Editor {
             .on_scroll(cx.listener(|e,ev:&ScrollEvent,window,_|{e.agent_follow.suspend();e.agent_reveal=None;e.source_layout_key.clear();let delta=ev.delta.pixel_delta(window.line_height());e.canvas_pointer(3,ev.position,(f32::from(delta.x),f32::from(delta.y)));}))
             .on_key_down(cx.listener(Self::key_down))
             .child(div().absolute().left(px(canvas_shift[0]*zoom)).top(px(canvas_shift[1]*zoom)).w(px(content_width*zoom)).h(px(content_height*zoom))
-            .child(canvas(move |b,_,_|{bounds.set(b);if capture_active{*crate::CONTROL_REGIONS.lock().unwrap()=capture_rects.iter().map(|r|[f32::from(b.origin.x)+r.0*zoom,f32::from(b.origin.y)+r.1*zoom,r.2*zoom,r.3*zoom]).collect();}},move|b,_,window,_|{let origin=CanvasSpace{origin:b.origin,zoom};
+            .child(canvas(move |b,_,_|{bounds.set(b);
+                // The content moves during a drag. Use the scroll handle's
+                // stationary viewport for hit testing every new contact.
+                #[cfg(target_os="android")]
+                if capture_active {
+                    let v=touch_scroll.bounds();
+                    *crate::CONTROL_REGIONS.lock().unwrap()=vec![[v.origin.x.into(),v.origin.y.into(),v.size.width.into(),v.size.height.into()]];
+                }
+                if capture_active && !cfg!(target_os="android"){*crate::CONTROL_REGIONS.lock().unwrap()=capture_rects.iter().map(|r|[f32::from(b.origin.x)+r.0*zoom,f32::from(b.origin.y)+r.1*zoom,r.2*zoom,r.3*zoom]).collect();}},move|b,_,window,_|{let origin=CanvasSpace{origin:b.origin,zoom};
                 if let Some((a,c))=marquee {let(x,y)=(a.0.min(c.0),a.1.min(c.1));let(w,h)=((a.0-c.0).abs(),(a.1-c.1).abs());for(p,q)in [((x,y),(x+w,y)),((x+w,y),(x+w,y+h)),((x+w,y+h),(x,y+h)),((x,y+h),(x,y))]{line(window,origin,p,q,1.,0x0000ff);}}
                 for(i,w)in paint_patch.wires.iter().enumerate(){let(a,c)=wire_points(&paint_patch,w);let signal=paint_patch.signal_outlet(w.from,w.outlet);line(window,origin,a,c,if signal{2.}else{1.},if selected_wire==Some(i){0x0000ff}else{0});}
                 for(i,n)in paint_patch.nodes.iter().enumerate(){let(w,h)=paint_patch.dimensions(i);let value=paint_values.get(&paint_patch.ids[i].to_string()).copied().unwrap_or_else(||n.widget().map(|w|w.initial).unwrap_or(0.));
@@ -2466,16 +2528,36 @@ impl Render for Editor {
                         for control in &view.controls {if let Some(mut child)=control.node.clone(){
                             child.x+=n.x;child.y+=n.y;
                             let value=paint_values.get(&control.id.to_string()).copied().unwrap_or_else(||child.widget().map(|w|w.initial).unwrap_or(0.));
-                            if control.flags&2!=0{paint_array(window,origin,paint_arrays.get(&control.id).map(Vec::as_slice).unwrap_or(&[]),(control.range[0],control.range[1]),child.x,child.y,control.width,control.height,color);}
-                            else if let Some(widget)=child.widget(){if widget.name=="scope~"{paint_scope(window,origin,&child,&widget,paint_arrays.get(&control.id).map(Vec::as_slice).unwrap_or(&[]));continue;}paint_widget(window,origin,&child,&widget,value,paint_values.get(&format!("{}_peak",control.id)).copied().unwrap_or(-100.),paint_arrays.get(&control.id).map(Vec::as_slice),color);}
-                            else if child.kind=="floatatom"||child.kind=="symbolatom"{rect(window,origin,child.x,child.y,child.width(),child.height(),0xffffff,color);}
+                            if control.flags&2!=0{paint_array(window,origin,paint_arrays.get(&control.id).map(Vec::as_slice).unwrap_or(&[]),(control.range[0],control.range[1]),child.x,child.y,control.width,control.height,color,highlights.get(&control.id));}
+                            else if let Some(widget)=child.widget(){if widget.name=="scope~"{paint_scope(window,origin,&child,&widget,paint_arrays.get(&control.id).map(Vec::as_slice).unwrap_or(&[]));continue;}let mut widget=widget;
+                    let (color,value)=if let Some(mark)=highlights.get(&control.id){
+                        widget.foreground=mark.color;
+                        widget.background=mark.fill();
+                        (mark.color,if widget.name=="bng"{1.}else{value})
+                    }else{(color,value)};
+                    paint_widget(window,origin,&child,&widget,value,paint_values.get(&format!("{}_peak",control.id)).copied().unwrap_or(-100.),paint_arrays.get(&control.id).map(Vec::as_slice),color);}
+                            else if child.kind=="floatatom"||child.kind=="symbolatom"||child.kind=="msg"{
+                                let (fill,border)=highlights.get(&control.id).map_or((0xffffff,color),|m|(m.fill(),m.color));
+                                rect(window,origin,child.x,child.y,child.width(),child.height(),fill,border);
+                            }
                         }}continue;
                     }
 
-                    if let Some(child)=paint_patch.children.get(&i).filter(|p|p.graph_size().is_some()){paint_graph(window,origin,child,n.x,n.y,w,h,color);}
-                    else if n.kind=="array" {let control=paint_runtime_nodes.get(&paint_patch.ids[i]);paint_array(window,origin,paint_arrays.get(&paint_patch.ids[i]).or_else(||paint_patch.data.get(&i)).map(Vec::as_slice).unwrap_or(&[]),control.map(|c|(c.range[0],c.range[1])).unwrap_or_else(||array_range(&paint_patch.extra)),n.x,n.y,control.map(|c|c.width).filter(|v|*v>0.).unwrap_or(w),control.map(|c|c.height).filter(|v|*v>0.).unwrap_or(h),color);}
-                    else if let Some(widget)=n.widget(){if widget.name=="scope~"{paint_scope(window,origin,n,&widget,paint_arrays.get(&paint_patch.ids[i]).map(Vec::as_slice).unwrap_or(&[]));continue;}paint_widget(window,origin,n,&widget,value,paint_values.get(&format!("{}_peak",paint_patch.ids[i])).copied().unwrap_or(-101.),paint_arrays.get(&paint_patch.ids[i]).map(Vec::as_slice),color);}
-                    else if n.kind!="text" {let points=if n.kind=="msg"{vec![(0.,0.),(w,0.),(w-5.,h/2.),(w,h),(0.,h),(0.,0.)]}else if n.kind=="floatatom"||n.kind=="symbolatom"{vec![(0.,0.),(w-5.,0.),(w,5.),(w,h),(0.,h),(0.,0.)]}else{vec![(0.,0.),(w,0.),(w,h),(0.,h),(0.,0.)]};for pair in points.windows(2){line(window,origin,(n.x+pair[0].0,n.y+pair[0].1),(n.x+pair[1].0,n.y+pair[1].1),1.,color);}}
+                    if let Some(child)=paint_patch.children.get(&i).filter(|p|p.graph_size().is_some()){paint_graph(window,origin,child,n.x,n.y,w,h,color,child.ids.iter().find_map(|id|highlights.get(id)));}
+                    else if n.kind=="array" {let control=paint_runtime_nodes.get(&paint_patch.ids[i]);paint_array(window,origin,paint_arrays.get(&paint_patch.ids[i]).or_else(||paint_patch.data.get(&i)).map(Vec::as_slice).unwrap_or(&[]),control.map(|c|(c.range[0],c.range[1])).unwrap_or_else(||array_range(&paint_patch.extra)),n.x,n.y,control.map(|c|c.width).filter(|v|*v>0.).unwrap_or(w),control.map(|c|c.height).filter(|v|*v>0.).unwrap_or(h),color,highlights.get(&paint_patch.ids[i]));}
+                    else if let Some(widget)=n.widget(){if widget.name=="scope~"{paint_scope(window,origin,n,&widget,paint_arrays.get(&paint_patch.ids[i]).map(Vec::as_slice).unwrap_or(&[]));continue;}let mut widget=widget;
+                    let (color,value)=if let Some(mark)=highlights.get(&paint_patch.ids[i]){
+                        widget.foreground=mark.color;
+                        widget.background=mark.fill();
+                        (mark.color,if widget.name=="bng"{1.}else{value})
+                    }else{(color,value)};
+                    paint_widget(window,origin,n,&widget,value,paint_values.get(&format!("{}_peak",paint_patch.ids[i])).copied().unwrap_or(-101.),paint_arrays.get(&paint_patch.ids[i]).map(Vec::as_slice),color);}
+                    else if n.kind!="text" {
+                        let color=if let Some(mark)=highlights.get(&paint_patch.ids[i]){
+                            rect(window,origin,n.x,n.y,w,h,mark.fill(),mark.color);
+                            mark.color
+                        }else{color};
+                        let points=if n.kind=="msg"{vec![(0.,0.),(w,0.),(w-5.,h/2.),(w,h),(0.,h),(0.,0.)]}else if n.kind=="floatatom"||n.kind=="symbolatom"{vec![(0.,0.),(w-5.,0.),(w,5.),(w,h),(0.,h),(0.,0.)]}else{vec![(0.,0.),(w,0.),(w,h),(0.,h),(0.,0.)]};for pair in points.windows(2){line(window,origin,(n.x+pair[0].0,n.y+pair[0].1),(n.x+pair[1].0,n.y+pair[1].1),1.,color);}}
                     let(ins,outs)=paint_patch.ports(i);if n.kind!="text"{for j in 0..ins{rect(window,origin,n.x+port_x(w,j,ins)-3.,n.y-1.,7.,3.,0xffffff,color);}for j in 0..outs{rect(window,origin,n.x+port_x(w,j,outs)-3.,n.y+h-2.,7.,3.,if paint_patch.signal_outlet(i,j){0}else{0xffffff},color);}}
                 }
             }).absolute().size_full())
@@ -2618,7 +2700,7 @@ fn graph_border(window:&mut Window,o:CanvasSpace,x:f32,y:f32,w:f32,h:f32,color:u
     for(a,b)in [((x,y),(x+w,y)),((x+w,y),(x+w,y+h)),((x+w,y+h),(x,y+h)),((x,y+h),(x,y))]{line(window,o,a,b,1.,color);}
 }
 fn widget_font(style:u8)->&'static str{match style{1=>"Arial",2=>"Times New Roman",_=>"JetBrains Mono"}}
-fn array_range(extra: &[String]) -> (f32, f32) {
+pub(crate) fn array_range(extra: &[String]) -> (f32, f32) {
     extra
         .iter()
         .find(|s| s.starts_with("#X coords "))
@@ -2663,8 +2745,10 @@ fn paint_array(
     w: f32,
     h: f32,
     color: u32,
+    mark: Option<&crate::audience::Mark>,
 ) {
-    rect(window, o, x, y, w, h, 0xffffff, color);
+    let (fill,color)=mark.map_or((0xffffff,color),|m|(m.fill(),m.color));
+    rect(window, o, x, y, w, h, fill, color);
     let step = (data.len() / (w as usize).max(1)).max(1);
     let mut previous = None;
     for i in (0..data.len()).step_by(step) {
@@ -2687,6 +2771,7 @@ fn paint_graph(
     w: f32,
     h: f32,
     color: u32,
+    mark: Option<&crate::audience::Mark>,
 ) {
     if let Some((i, _)) = p.nodes.iter().enumerate().find(|(_, n)| n.kind == "array") {
         paint_array(
@@ -2699,6 +2784,7 @@ fn paint_graph(
             w,
             h,
             color,
+            mark,
         );
     } else {
         graph_border(window, o, x, y, w, h, color);
@@ -2970,3 +3056,7 @@ mod canvas_tests {
 }
 
 impl Drop for Editor{fn drop(&mut self){crate::speech::forget_document(&self.speech_identity);}}
+
+#[path = "shared_pd.rs"]
+mod shared_pd;
+pub use shared_pd::SessionDocument;

@@ -141,12 +141,13 @@ impl NativeHost{
         }}state.engine.set_dsp(true)?;state.running=true;
         if let Some((frame,age,received))=self.incoming.take(){
             if state.playback.accept(&frame,age+received.elapsed().as_secs_f64()*1000.){state.running=frame.running;}
-            else {state.running=false;state.playback.remote=Some(frame.generation);self.event("event","Session patch layout differs");}
+            else if !state.playback.defer_creation(&frame,age+received.elapsed().as_secs_f64()*1000.) {state.running=false;state.playback.remote=Some(frame.generation);self.event("event","Session patch layout differs");}
         }
         self.event("engine-loaded","");self.event("event",if state.running{"DSP on"}else{"DSP off"});Ok(())
     }
 }
 impl EditorHost for NativeHost{
+    fn native_playback(self:Rc<Self>)->Option<Rc<NativeHost>>{Some(self)}
     fn session_audio_routes(&self,request:&str)->Result<Option<String>,String>{self.graph.lock().unwrap().command(request).map(Some)}
     fn session_mix_levels(&self)->Option<[f32;7]>{let g=self.graph.lock().unwrap();Some([if g.running{1.}else{0.},if g.muted{1.}else{0.},g.levels[0],g.levels[1],g.levels[2],g.levels[3],g.master])}
     fn configure_session_mix(&self,gain:f32,muted:bool,master:f32,master_muted:bool)->bool{
@@ -209,7 +210,7 @@ impl EditorHost for NativeHost{
             "test-assets"=>{let bundle:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let bytes:Vec<u8>=serde_json::from_value(bundle["bytes"].clone()).map_err(|e|e.to_string())?;self.mount(&bundle["manifest"].to_string(),&bytes)?;}
             "resume"=>{let state=self.audio()?;{let mut state=state.lock().unwrap();state.engine.set_dsp(true)?;state.running=true;}self.event("event","DSP on");}
             "start"=>{let doc:LiveDocument=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;let initial_controls=self.session_control_messages(&doc,true);let mut state=state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));state.engine.editor_sync(doc.clone(),&self.directory.borrow())?;
-                if state.playback.frame.is_none() || doc.replace_document {state.playback.begin(&doc,self.example_id());}
+                state.playback.start_document(&doc,self.example_id());
                 state.feed=Default::default();
                 for(receiver,value)in initial_controls{state.engine.message(&receiver,"set",&[serde_json::json!(value)])?;}
                 *self.transport.borrow_mut()=Some(doc.clone());self.initialize_playback(&mut state.engine,&doc)?;
@@ -218,9 +219,17 @@ impl EditorHost for NativeHost{
                     let (layout,slots)=crate::playback::layout(&doc);
                     if doc.replace_document || state.playback.frame.as_ref().is_none_or(|p|p.layout!=layout) {
                         state.feed=Default::default();
-                        state.playback.begin(&doc,if doc.replace_document{self.example_id()}else{None});
+                        if !doc.replace_document && state.playback.advancing_creation(layout) {
+                            if let Some(running)=state.playback.advance_creation(&doc){state.running=running;}
+                        } else {
+                            let id=if doc.replace_document{crate::playback::Transport::replacement_id(self.example_id(),layout)}else{None};
+                            state.playback.begin(&doc,id);
+                        }
                     } else {state.playback.slots=slots;}
                 } state.engine.editor_sync(doc,&self.directory.borrow())?;for(receiver,value)in initial_controls{state.engine.message(&receiver,"set",&[serde_json::json!(value)])?;}}}
+            "session-document"|"session-local"=>{
+                if let Some(a)=self.audio.borrow().as_ref(){a.state.lock().unwrap().playback.session_document=command=="session-document";}
+            }
             "session-play"=>{self.trigger_transport(true)?;},
             "stop"=>{self.trigger_transport(false)?;self.stop();},
             "directory"=>{self.loading.set(false);*self.directory.borrow_mut()=PathBuf::from(argument);*self.example.borrow_mut()=None;}
@@ -304,7 +313,7 @@ impl EditorHost for NativeHost{
                 if let Some(error)=value["error"].as_str(){self.event("event",error);}
             },Err(error)=>self.event("event",format!("Document picker: {error}"))}
         }}
-        if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();let dsp=state.running&&state.engine.dsp_active();if self.reported_dsp.replace(Some(dsp))!=Some(dsp){self.event("event",if dsp{"DSP on"}else{"DSP off"});}match state.engine.editor_gops(){Ok(Some(views))=>self.event("gop-feedback",views),Err(error)=>self.event("event",error),_=>{}}let feedback=state.engine.editor_feedback();if !feedback.is_empty(){self.event("meter-feedback",serde_json::to_string(&feedback).unwrap());}for array in state.engine.editor_arrays(){self.event("array-feedback",serde_json::to_string(&array).unwrap());}let prints=state.engine.take_prints();for line in prints.lines(){if let Some(name)=line.strip_prefix("__GPUI_JS__:"){self.event("run-patch-script",name);}else{self.event("event",line);}}if let Some(error)=state.error.take(){self.event("event",format!("Audio output: {error}"));}}
+        if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();let dsp=state.running&&state.engine.dsp_active();if self.reported_dsp.replace(Some(dsp))!=Some(dsp){self.event("event",if dsp{"DSP on"}else{"DSP off"});}match state.engine.editor_gops(){Ok(Some(views))=>self.event("gop-feedback",views),Err(error)=>self.event("event",error),_=>{}}let mut feedback=state.engine.editor_feedback();feedback.extend(state.playback.feedback.drain(..).map(|(id,v)|(id.to_string(),v)));if !feedback.is_empty(){self.event("meter-feedback",serde_json::to_string(&feedback).unwrap());}for array in state.engine.editor_arrays(){self.event("array-feedback",serde_json::to_string(&array).unwrap());}let prints=state.engine.take_prints();for line in prints.lines(){if let Some(name)=line.strip_prefix("__GPUI_JS__:"){self.event("run-patch-script",name);}else{self.event("event",line);}}if let Some(error)=state.error.take(){self.event("event",format!("Audio output: {error}"));}}
         self.events.take()
     }
 }

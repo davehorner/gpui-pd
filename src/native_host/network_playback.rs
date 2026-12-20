@@ -2,6 +2,128 @@ use super::*;
 use crate::playback::Playback;
 type Block = [[f32; pd_runtime::native::AUDIO_CHANNELS]; 64];
 
+const CREATION: &str = "test-javascript-creation";
+
+// The bundled onload script issues two adds and a connect. Only these
+// intermediate layouts belong to the example. Other edits remain local.
+fn creation_layouts() -> &'static [u32; 4] {
+    static STAGES: std::sync::OnceLock<[u32; 4]> = std::sync::OnceLock::new();
+    STAGES.get_or_init(|| creation_documents().map(|doc| crate::playback::layout(&doc).0))
+}
+
+fn creation_documents() -> [LiveDocument; 4] {
+    let mut source = include_str!("../../patches/tests/javascript-creation.pd").to_owned();
+    [
+            "",
+            "\n#X obj 80 360 bng 28 250 50 0 gpui-js-created-trigger empty js\\ creation 0 -12 0 12 #fcfcfc #000000 #000000;",
+            "\n#X obj 80 430 js onbang;",
+            "\n#X connect 6 0 7 0;",
+        ].map(|step| {
+            source.push_str(step);
+            let mut patch = crate::model::Patch::parse(&source).expect("bundled creation test");
+            patch.ensure_ids(&mut 1);
+            LiveDocument::new(&patch, false, true)
+        })
+}
+
+const DEMO: &str = "editor-demo";
+
+fn demo_layout() -> u32 {
+    static LAYOUT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *LAYOUT.get_or_init(|| {
+        let mut p =
+            crate::model::Patch::parse(include_str!("../../patches/editor-demo.pd")).unwrap();
+        p.ensure_ids(&mut 1);
+        crate::playback::layout(&LiveDocument::new(&p, false, true)).0
+    })
+}
+
+impl crate::playback::Transport {
+    // pd.load replaces the graph synchronously, before document-name and
+    // pd.start identify it. Never advertise that graph under the old test ID.
+    pub(super) fn replacement_id(id: Option<String>, layout: u32) -> Option<String> {
+        if id.as_deref() == Some(CREATION) && layout == demo_layout() {
+            return Some(DEMO.into());
+        }
+        id
+    }
+
+    pub(super) fn start_document(&mut self, doc: &LiveDocument, example: Option<String>) {
+        if doc.replace_document
+            || self.frame.is_none()
+            || self.frame.as_ref().is_some_and(|p| {
+                p.example != example
+                    && example.as_deref() == Some(DEMO)
+                    && p.layout == demo_layout()
+            })
+        {
+            self.begin(doc, example);
+        }
+    }
+
+    fn message_control(&self, receiver: &str) -> Option<u32> {
+        let frame = self.frame.as_ref()?;
+        if let Some(id) = receiver
+            .strip_prefix("__gpui_in_")
+            .and_then(|s| s.parse().ok())
+        {
+            // Only the host executes the graph-generating bang. Viewers get
+            // the resulting revision instead of running competing scripts.
+            if frame.example.as_deref() == Some(CREATION) && self.id(6) == Some(id) {
+                return None;
+            }
+            return Some(id);
+        }
+        if frame.example.as_deref() != Some(DEMO) || frame.layout != demo_layout() {
+            return None;
+        }
+        self.id(match receiver {
+            "js-demo-trigger" => 2,
+            "js-demo-gate" => 3,
+            "js-demo-frequency" => 4,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn advancing_creation(&self, layout: u32) -> bool {
+        let Some(current) = self
+            .frame
+            .as_ref()
+            .filter(|p| p.example.as_deref() == Some(CREATION))
+        else {
+            return false;
+        };
+        let stages = creation_layouts();
+        stages
+            .iter()
+            .position(|&l| l == current.layout)
+            .is_some_and(|i| stages[i + 1..].contains(&layout))
+    }
+
+    pub(super) fn defer_creation(&mut self, frame: &Playback, age: f64) -> bool {
+        if frame.example.as_deref() != Some(CREATION) || !self.advancing_creation(frame.layout) {
+            return false;
+        }
+        self.remote = Some(frame.generation);
+        self.deferred = Some((frame.clone(), age, std::time::Instant::now()));
+        true
+    }
+
+    pub(super) fn advance_creation(&mut self, doc: &LiveDocument) -> Option<bool> {
+        let deferred = self.deferred.take();
+        let remote = self.remote;
+        self.begin(doc, Some(CREATION.into()));
+        self.remote = remote;
+        let (frame, age, at) = deferred?;
+        let age = age + at.elapsed().as_secs_f64() * 1000.;
+        if self.accept(&frame, age) {
+            return Some(frame.running);
+        }
+        self.defer_creation(&frame, age);
+        None
+    }
+}
+
 impl State {
     pub(super) fn delta(&mut self) -> Option<Playback> {
         let t = &self.playback;
@@ -11,6 +133,10 @@ impl State {
             return None;
         }
         let first = f.events.partition_point(|e| e.seq <= t.published);
+        let slider = f.events[first..].iter().all(|e|matches!(t.audience.get(e.slot as usize),Some(Some(crate::audience::Rule::Continuous(..)))));
+        if slider && t.last_slider.is_some_and(|at|at.elapsed().as_millis()<60) {
+            return None;
+        }
         let start = first.min(f.events.len().saturating_sub(6));
         let delta = Playback {
             generation: f.generation,
@@ -21,6 +147,7 @@ impl State {
             baseline: Vec::new(),
             events: f.events[start..].to_vec(),
         };
+        if slider { self.playback.last_slider=Some(std::time::Instant::now()); }
         self.playback.published = last;
         Some(delta)
     }
@@ -28,8 +155,7 @@ impl State {
     pub(super) fn queue_control(&mut self, m: &serde_json::Value) -> bool {
         let Some(id) = m["receiver"]
             .as_str()
-            .and_then(|r| r.strip_prefix("__gpui_in_"))
-            .and_then(|s| s.parse().ok())
+            .and_then(|r| self.playback.message_control(r))
         else {
             return false;
         };
@@ -79,6 +205,10 @@ impl State {
                         .push((e.seq, "render", std::time::Instant::now(), e.ms));
                 }
                 if let Some(id) = self.playback.id(e.slot) {
+                    if self.playback.feedback.len()<128 {
+                        self.playback.feedback.push((id,e.value.unwrap_or(1.)));
+                    }
+                    self.playback.rendered=Some(e.clone());
                     let receiver = format!("__gpui_in_{id}");
                     let _ = match e.value {
                         Some(v) => self
@@ -164,6 +294,27 @@ impl NativeHost {
             state.playback.accept(&frame, age)
         })
     }
+    #[cfg(any(debug_assertions, feature="pd-timing"))]
+    pub fn rendered_control(&self)->Option<crate::playback::Event>{
+        self.audio.borrow().as_ref()?.state.lock().ok()?.playback.rendered.clone()
+    }
+
+    pub fn audience_input(&self, input: crate::audience::Input) -> Option<u64> {
+        let audio = self.audio.borrow();
+        let mut state = audio.as_ref()?.state.lock().ok()?;
+        let rate = state.rate;
+        if !state.running { return None; }
+        let t = &mut state.playback;
+        let frame = t.frame.as_ref()?;
+        if t.remote.is_some() || t.lead_ms == 0 || (input.generation,input.layout) != (frame.generation,frame.layout) { return None; }
+        let id = t.id(input.slot)?;
+        if !(*t.audience.get(input.slot as usize)?)?.accepts(input.value) {
+            return None;
+        }
+        if !t.record(rate,id,input.value) { return None; }
+        Some(t.frame.as_ref()?.events.last()?.seq)
+    }
+
     pub fn playback_snapshot(&self) -> Option<Playback> {
         let audio = self.audio.borrow();
         let mut state = audio.as_ref()?.state.lock().ok()?;
@@ -190,6 +341,11 @@ impl NativeHost {
             };
             let rtt = ready_rtt_ms.filter(|_| host);
             s.playback.lead_ms = crate::playback::adaptive_lead(rtt, delivery_ms);
+            if !connected || host {
+                s.playback.deferred = None;
+                // Ownership belongs to the document, not the connection.
+                // Local edits and document replacement clear it separately.
+            }
             if (!connected || host) && s.playback.remote.take().is_some() {
                 s.playback.target = None;
                 s.playback.pending.clear();
@@ -224,11 +380,21 @@ impl NativeHost {
                 .frame
                 .as_ref()
                 .is_some_and(|own| own.example.is_none())
+                && !s.playback.session_document
                 && f.example.is_some()
             {
                 return Ok(());
             }
-            if (s.playback.remote == Some(f.generation)
+            if s.playback.remote.is_some() && s.playback.defer_creation(&f, age) {
+                return Ok(());
+            }
+            let generated = f.example.as_deref() == Some(CREATION)
+                && s.playback.remote.is_some()
+                && s.playback
+                    .frame
+                    .as_ref()
+                    .is_some_and(|p| p.layout == f.layout);
+            if ((s.playback.remote == Some(f.generation) || generated)
                 && s.playback
                     .frame
                     .as_ref()
@@ -249,10 +415,13 @@ impl NativeHost {
                     s.engine
                         .editor_load(doc.clone(), &self.directory.borrow())?;
                     s.engine.set_dsp(true)?;
+                    let session = s.playback.session_document;
                     s.playback.begin(doc, None);
+                    s.playback.session_document = session;
                     s.feed = Default::default();
                 }
                 if s.playback.accept(&f, age) {
+                    s.playback.deferred = None;
                     s.running = f.running;
                 }
                 return Ok(());
@@ -273,4 +442,80 @@ impl NativeHost {
         }
         Ok(())
     }
+}
+
+#[test]
+fn bundled_creation_waits_for_the_browser_layout() {
+    let [base, button, action, connected] = creation_documents();
+    let mut t = crate::playback::Transport::default();
+    t.begin(&base, Some(CREATION.into()));
+    let mut frame = t.frame.clone().unwrap();
+    frame.layout = 2123379116; // Chrome live-document after the installed script ran.
+    frame.generation = 99;
+    assert!(!t.accept(&frame, 0.));
+    assert!(t.defer_creation(&frame, 0.), "{:?}", creation_layouts());
+    assert!(!t.advancing_creation(123));
+    for doc in [&button, &action] {
+        assert!(t.advancing_creation(crate::playback::layout(doc).0));
+        assert_eq!(t.advance_creation(doc), None);
+    }
+    assert_eq!(t.advance_creation(&connected), Some(true));
+    assert_eq!(t.remote, Some(99));
+    assert!(t.deferred.is_none());
+    assert_eq!(t.frame.unwrap().example, frame.example);
+}
+
+#[test]
+fn onbang_publishes_generated_example_revision_and_controls() {
+    let original =
+        crate::model::Patch::parse(include_str!("../../patches/tests/javascript-creation.pd"))
+            .unwrap();
+    let script = crate::patch_script::read(&original, "onbang").unwrap();
+    let generated = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let source = generated.clone();
+    crate::native_js::run(&script, move |name, arg| {
+        if name == "load" {
+            *source.borrow_mut() = arg.to_owned();
+        }
+        Ok(if name == "current" {
+            r#"{"nodes":[{"text":"js onbang"}]}"#.into()
+        } else {
+            String::new()
+        })
+    })
+    .unwrap();
+    let mut p = crate::model::Patch::parse(&generated.borrow()).unwrap();
+    p.ensure_ids(&mut 200);
+    let mut doc = LiveDocument::new(&p, false, true);
+    let mut t = crate::playback::Transport::default();
+    let creation = creation_documents().into_iter().last().unwrap();
+    t.begin(&creation, Some(CREATION.into()));
+    let before = t.frame.as_ref().unwrap().generation;
+    assert_eq!(
+        t.message_control(&format!("__gpui_in_{}", creation.nodes[6].id)),
+        None
+    );
+    let layout = crate::playback::layout(&doc).0;
+    assert_eq!(layout, demo_layout());
+    let id = crate::playback::Transport::replacement_id(Some(CREATION.into()), layout);
+    t.begin(&doc, id);
+    doc.replace_document = false;
+    t.start_document(&doc, Some(DEMO.into()));
+    let after = t.frame.as_ref().unwrap().generation;
+    assert!(after > before);
+    assert_eq!(t.frame.as_ref().unwrap().example.as_deref(), Some(DEMO));
+    for receiver in ["js-demo-trigger", "js-demo-frequency", "js-demo-gate"] {
+        let id = t.message_control(receiver).unwrap();
+        assert!(
+            doc.nodes
+                .iter()
+                .any(|n| n.id == id && n.text.split_whitespace().any(|s| s == receiver))
+        );
+        t.record(48000, id, Some(1.));
+    }
+    assert_eq!(t.frame.as_ref().unwrap().events.len(), 3);
+    doc.replace_document = true;
+    t.start_document(&doc, Some(DEMO.into()));
+    assert!(t.frame.as_ref().unwrap().generation > after);
+    assert!(t.frame.unwrap().events.is_empty());
 }

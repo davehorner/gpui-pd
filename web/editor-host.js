@@ -121,13 +121,15 @@ async function initAudio(){
   context=new AudioContext();resumeAudio();
   try {
     const {wasmModule,workletUrl}=await engineModule();
+    if(!context.audioWorklet)throw new Error('AudioWorklet unavailable');
     await context.audioWorklet.addModule(workletUrl);
     const ready=waitFor('ready');
     libraryMounted=false;node=new AudioWorkletNode(context,'upstream-pure-data',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{wasmModule}});
     node.port.onmessage=({data})=>{if(sessionDisposed)return;
       if(data.type==='folder-snapshot'){const request=folderSnapshots.get(data.id);if(request){folderSnapshots.delete(data.id);clearTimeout(request.timer);if(data.error)request.reject(Error(data.error));else request.resolve(data.files);}}
       else if(data.type==='help-capture'){void saveBrowserAudition(data.report,data.capture);}
-      else if(data.type==='error'){log(`Pd error: ${data.text}`);pending?.reject(new Error(data.text));}
+      else if(data.type==='session-loaded')confirmSessionGraph(data);
+      else if(data.type==='error'){globalThis.visibleDaveCheck?.('audio','Audio error · PD graph failed');log(`Pd error: ${data.text}`);pending?.reject(new Error(data.text));}
       else if(data.type==='run-patch-script')wasm.editor_command('run-patch-script',data.name);
       else if(data.type==='print')log(data.text);
       else if(data.type==='synced'){for(const error of data.stats.errors)log(error);}
@@ -147,10 +149,30 @@ async function initAudio(){
       } else if(data.type===pending?.type)pending.resolve();
     };
     node.onprocessorerror=()=>{log('Pd AudioWorklet stopped unexpectedly. Reload the page to restart.');pending?.reject(new Error('AudioWorklet failed'));};
-    await ready;outputGain=context.createGain();outputGain.gain.value=outputMuted?0:outputVolume;node.connect(outputGain);outputGain.connect(context.destination);
-  } catch(error){const audio=context;context=null;node=null;engineLoaded=false;libraryMounted=false;await audio?.close().catch(()=>{});throw error;}
+    await ready;globalThis.visibleDaveCheck?.('audio','PD worklet ready');outputGain=context.createGain();outputGain.gain.value=outputMuted?0:outputVolume;node.connect(outputGain);outputGain.connect(context.destination);
+  } catch(error){globalThis.visibleDaveCheck?.('audio','Audio error · PD worklet failed to start');const audio=context;context=null;node=null;engineLoaded=false;libraryMounted=false;await audio?.close().catch(()=>{});throw error;}
 }
-let sessionLayout,followingGeneration,followingLoad,latestPlayback;
+let sessionLayout,followingGeneration,followingLoad,latestPlayback,sessionDocument=false;
+let sessionGraph,sessionRevision=0;
+function commitSessionGraph(){
+  if(!sessionDocument||!engineLoaded||!node||busy)return;
+  const document=JSON.parse(wasm.editor_command('live-document',''));
+  if(document.scope)return;
+  const layout=wasm.playbackLayout(document);
+  if(!layout||layout[0]===sessionGraph)return;
+  // Re-open structural revisions from the committed editor source. A sync
+  // queued during example startup can otherwise leave the old DSP graph live.
+  sessionLayout=null;
+  const request=++sessionRevision;
+  node.port.postMessage({type:'session-load',request,layout,document:{...document,directory:'/patches'}});
+}
+function confirmSessionGraph(data){
+  if(!sessionDocument||data.request!==sessionRevision)return;
+  sessionLayout=data.layout;
+  sessionGraph=sessionLayout[0];
+  globalThis.visibleDaveCheck?.('graph','Worklet · '+data.nodes+' nodes · '+data.wires+' wires');
+  sendPlayback();
+}
 async function followPlayback(packet){
   latestPlayback={...packet,received:performance.now()};
   if(followingLoad)return;
@@ -162,7 +184,7 @@ async function followPlayback(packet){
       const {frame}=latestPlayback;
       if(!frame.example || (engineLoaded && currentExample?.id===frame.example &&
           followingGeneration===frame.generation))break;
-      if(!frame.running || (engineLoaded&&!currentExample))return;
+      if(!frame.running || (engineLoaded&&!currentExample&&!sessionDocument))return;
       const library=await musicLibrary();
       if(!latestPlayback) return;
       const next=latestPlayback.frame;
@@ -174,6 +196,9 @@ async function followPlayback(packet){
       followingGeneration=frame.generation;
     }
   } finally {followingLoad=false;}
+  sendPlayback();
+}
+function sendPlayback(){
   const current=latestPlayback;
   if(!current||!engineLoaded||!sessionLayout||current.frame.layout!==sessionLayout[0]||
      (current.frame.example??null)!==(currentExample?.id??null))return;
@@ -234,6 +259,7 @@ async function openExample(id){
     }
     if(!libraryMounted){const mounted=waitFor('assets-ready');node.port.postMessage({type:'assets',files:restorePresets(library.files)});await mounted;libraryMounted=true;}
     const file=library.files.find(file=>file.path==='/pd/'+example.path);if(!file)throw new Error('Example source is unavailable');
+    sessionDocument=false;sessionGraph=undefined;sessionRevision++;globalThis.visibleDaveCheck?.('graph','Bundled example');
     patchDirectory='/pd/'+example.path.slice(0,example.path.lastIndexOf('/'));currentExample=example;
     outgoing=[];engineLoaded=false;suppressSync=true;
     let document;
@@ -346,6 +372,18 @@ export const editorHost={
   documentContext,restoreDocumentContext,levels:readEditorLevels,mute:setEditorMute,volume:setEditorVolume,
   dispatch(command,argument){
     if(sessionDisposed)return;
+    if(command==='session-document'){
+      sessionDocument=true;
+      queueMicrotask(()=>{try{commitSessionGraph();}catch(e){log(String(e));}});
+      // A session can replace a stopped editor or join after an empty canvas.
+      dspRequested=true;
+      resumeAudio();
+      return;
+    }
+    if(command==='session-local'){
+      sessionDocument=false;sessionGraph=undefined;sessionRevision++;latestPlayback=null;
+      return;
+    }
     if(command==='session-detach'){
       followingGeneration=undefined;latestPlayback=null;
       node?.port.postMessage({type:'session-detach'});return;
@@ -368,7 +406,13 @@ export const editorHost={
       }
       const input=document.createElement('input');input.type='file';input.accept='.pdarr,.zip';input.hidden=true;document.body.append(input);input.addEventListener('cancel',()=>input.remove(),{once:true});input.onchange=async()=>{try{if(input.files[0])await openArchive(await input.files[0].arrayBuffer());}catch(error){log(`error: Open Arrangement: ${error.message??error}`);}finally{input.remove();}};input.click();return;
     }
-    if(command==='playback-profile'){playbackProfile=JSON.parse(argument);return;}
+    if(command==='playback-profile'){
+      playbackProfile=JSON.parse(argument);
+      if(!playbackProfile.id&&['Session.pd','patch.pd'].includes(playbackProfile.name)){
+        sessionDocument=playbackProfile.name==='Session.pd';sessionGraph=undefined;sessionRevision++;currentExample=null;profileApplied=null;followingGeneration=undefined;latestPlayback=null;
+      }
+      return;
+    }
     if(command==='window-mode-target'){const target=JSON.parse(argument);windowModeTargets.set(target.id,target);return;}
     if(command==='help-load'){void requestHelp();return;}
     if(command==='help-catalog-view'){updateHelpRoute(argument==='true');return;}
@@ -387,7 +431,17 @@ export const editorHost={
       queueMicrotask(()=>{try{playExample(JSON.parse(wasm.editor_command('live-document','')));void context.resume().then(()=>log('DSP on')).catch(error=>log(`Playback: ${error.message??error}`));}catch(error){log(`Playback: ${error.message??error}`);}});return;
     }
     if(command==='view-adopt'){post({type:'view-adopt',document:JSON.parse(argument)});return;}
-    if(command==='sync'){post({type:'sync',document:JSON.parse(argument),revision:++revision});return;}
+    if(command==='sync'){
+      const document=JSON.parse(argument);
+      post({type:'sync',document,revision:++revision});
+      // A bundled loadbang can create controls after the initial worklet load.
+      if(engineLoaded&&!suppressSync&&!document.scope){
+        const previous=sessionLayout;
+        sessionLayout=wasm.playbackLayout(document);
+        if(!followingLoad&&previous?.[0]!==sessionLayout?.[0])sendPlayback();
+      }
+      return;
+    }
     if(command==='stop'){
       scriptSchedule.cancel();dspRequested=false;
       suspendAudio();
@@ -451,7 +505,7 @@ export const editorHost={
         resumeAudio();
       }
       else throw new Error(`Unknown host command: ${command}`);
-    }catch(e){log(`Audio error: ${e.message??e}`);throw e;}finally{busy=false;drainExample();}})();
+    }catch(e){log(`Audio error: ${e.message??e}`);throw e;}finally{busy=false;drainExample();if(sessionDocument)commitSessionGraph();}})();
   }
 };
 function windowFullscreenCommand(argument=''){

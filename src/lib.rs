@@ -47,6 +47,8 @@ mod split_view;
 mod session_document;
 pub mod session_feed;
 pub mod playback;
+pub mod audience;
+pub use editor::SessionDocument;
 #[cfg(target_family="wasm")]
 mod browser_session;
 mod assistant_console;
@@ -91,6 +93,8 @@ pub use workspace::PdMenuAction;
 /// Services supplied by the application hosting an editor. Implementations may
 /// route audio, files and scripts without giving the editor application ownership.
 pub trait EditorHost {
+    #[cfg(all(feature="native-host",not(target_family="wasm")))]
+    fn native_playback(self:std::rc::Rc<Self>)->Option<std::rc::Rc<native_host::NativeHost>>{None}
     /// Hosts with a shared audio graph apply master gain once, after document mixing.
     fn configure_session_mix(&self,_gain:f32,_muted:bool,_master:f32,_master_muted:bool)->bool{false}
     fn session_mix_levels(&self)->Option<[f32;7]>{None}

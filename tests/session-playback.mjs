@@ -73,3 +73,84 @@ test('a newer bundled selection wins during a slow load without another checkpoi
   await send('shepard',3,0);
   assert.equal(opened.length,2,'preserve a local custom document');
 });
+
+test('live graph acknowledgement gates controls and ignores obsolete loads',async()=>{
+  const source=fs.readFileSync(new URL('../web/editor-host.js',import.meta.url),'utf8');
+  const sent=[];
+  const env={sessionDisposed:false,engineLoaded:true,suppressSync:false,revision:0,
+    queueMicrotask,busy:false,post:m=>sent.push(m),wasm:{editor_command:()=>JSON.stringify(doc),playbackLayout:d=>[d.nodes.length,[]]},
+    resumeAudio:()=>{},performance:{now:()=>100},node:{port:{postMessage:m=>sent.push(m)}}};
+  const playback=source.slice(source.indexOf('let sessionLayout,'),source.indexOf('async function loadPatch('));
+  const sync=source.slice(source.indexOf("if(command==='sync'){"),source.indexOf("if(command==='stop'){"));
+  const session=source.slice(source.indexOf("if(command==='session-document'){"),source.indexOf("if(command==='session-detach'){"));
+  vm.runInNewContext(playback+'; let dspRequested=false,currentExample=null;function dispatch(command,argument){'+session+sync+'}',env);
+  const doc={nodes:[{kind:'obj',text:'osc~ 330'}]};
+  env.dispatch('session-document','');
+  await Promise.resolve();
+  doc.nodes.push({kind:'obj',text:'dac~'});
+  env.dispatch('session-document','');
+  await Promise.resolve();
+  assert.deepEqual(sent.map(m=>m.type),['session-load','session-load']);
+  await env.followPlayback({age:0,frame:{generation:12,example:null,layout:2,ms:10,running:true,events:[],baseline:[]}});
+  env.confirmSessionGraph(sent[0]);
+  assert.equal(sent.length,2);
+  env.confirmSessionGraph(sent[1]);
+  assert.equal(sent.at(-1).generation,12);
+  env.dispatch('session-document','');
+  await Promise.resolve();
+  assert.equal(sent.length,3);
+});
+
+test('disconnect preserves a viewer session tab until a local edit',async()=>{
+  const source=fs.readFileSync(new URL('../web/editor-host.js',import.meta.url),'utf8');
+  const opened=[];
+  const env={performance:{now:()=>0},node:{port:{postMessage(){}}},engineLoaded:true,currentExample:null,
+    musicLibrary:async()=>({manifest:{examples:[{id:'brisa-bachata',path:'music/brisa-bachata.pd'}]},
+      files:[{path:'/pd/music/brisa-bachata.pd'}]}),
+    openExample:async id=>{opened.push(id);env.currentExample={id};}};
+  const playback=source.slice(source.indexOf('let sessionLayout,'),source.indexOf('async function loadPatch('));
+  const detach=source.slice(source.indexOf("if(command==='session-local'){"),source.indexOf("if(command==='session-playback'){"));
+  vm.runInNewContext(playback+';sessionDocument=true;function dispatch(command){'+detach+'}',env);
+  const join=()=>env.followPlayback({age:0,frame:{generation:3,example:'brisa-bachata',running:true,layout:1,baseline:[],events:[]}});
+  env.dispatch('session-detach');
+  await join();
+  assert.deepEqual(opened,['brisa-bachata']);
+  env.currentExample=null;
+  env.dispatch('session-local');
+  env.dispatch('session-detach');
+  await join();
+  assert.equal(opened.length,1);
+});
+
+test('queued slider positions are replaced without dropping discrete controls',()=>{
+  let Processor;
+  const env={AudioWorkletProcessor:class{},registerProcessor:(_,p)=>{Processor=p;},currentTime:0,sampleRate:48000};
+  const source=fs.readFileSync(new URL('../web/pd-worklet.js',import.meta.url),'utf8');
+  vm.runInNewContext(source.replace(/^import .*$/gm,''),env);
+  const p=Object.assign(Object.create(Processor.prototype),{loaded:true,meterFeedback:new Map()});
+  p.setMeters({nodes:[
+    {id:4,kind:'obj',text:'hsl 100 20 0 880'},
+    {id:6,kind:'obj',text:'hradio 20 1 0 5'},
+    {id:7,kind:'obj',text:'nbx 5 22 0 1000'},
+    {id:8,kind:'floatatom',text:'5 0 0 0'},
+    {id:9,kind:'obj',text:'else/knob 50 0 1'}
+  ]});
+  const send=(seq,receiver,value)=>p.handle({type:'session-playback',generation:1,ms:seq,running:true,
+    events:[{seq,ms:seq+80,receiver,value}]});
+  for(let i=1;i<=400;i++)send(i,'__gpui_in_4',i);
+  assert.equal(p.follow.pending.length,1);
+  assert.equal(p.follow.pending[0].ms,81);
+  send(401,'bang',null);
+  send(402,'__gpui_in_4',440);
+  send(403,'gate',0);
+  send(404,'gate',1);
+  send(405,'__gpui_in_4',660);
+  send(10,'__gpui_in_4',10);
+  assert.equal(p.follow.ms,405);
+  assert.deepEqual(Array.from(p.follow.pending,e=>e.value),[400,null,440,0,1,660]);
+  for (const id of [6,7,8,9]) {
+    send(500+id*2,'__gpui_in_'+id,0);
+    send(501+id*2,'__gpui_in_'+id,1);
+  }
+  assert.deepEqual(Array.from(p.follow.pending.slice(6),e=>e.value),[0,1,1,1,1]);
+});

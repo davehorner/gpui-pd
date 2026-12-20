@@ -56,11 +56,15 @@ class PureDataProcessor extends AudioWorkletProcessor {
       else if(data.type==='help-capture-finish'){const capture=this.helpCapture?.finish();this.helpCapture=null;this.port.postMessage({type:'help-capture',report:data.report,capture},capture?[capture.wav]:[]);}
       else if(data.type==='assets') {this.live.mount(data.files);this.port.postMessage({type:'assets-ready'});}
       else if(data.type==='music-level') {e._gpui_pd_music_level(data.value);this.live.api.gopValues();}
-      else if(data.type==='load') {
+      else if(data.type==='load'||data.type==='session-load') {
         this.loaded=false;this.helpCapture?.reset();
         this.setMeters(data.document);this.meterFeedback.clear();
         const stats=this.live.load(data.document);
-        this.port.postMessage({type:'gop',views:this.live.gops});this.frame=64;this.loaded=true;this.port.postMessage({type:'loaded',stats});
+        this.port.postMessage({type:'gop',views:this.live.gops});this.frame=64;this.loaded=true;
+        if(data.type==='session-load'){
+          this.port.postMessage({type:'session-loaded',request:data.request,layout:data.layout,
+            nodes:this.live.document.nodes.length,wires:this.live.document.wires.length});
+        }else this.port.postMessage({type:'loaded',stats});
         this.sessionFrames=0;this.follow=null;
       } else if(data.type==='session-detach') {
         this.follow=null;
@@ -71,9 +75,22 @@ class PureDataProcessor extends AudioWorkletProcessor {
           this.follow={generation:data.generation,seen:0,pending:[]};
         }
         const s=this.follow;
+        if((data.events.at(-1)?.seq??0)<s.seen)return;
         s.running=data.running;s.anchor=currentTime;s.ms=data.ms;
         for(const event of data.events)if(event.seq>s.seen){
           s.seen=event.seq;
+          // Replace queued drag positions without crossing a bang or toggle.
+          if(this.sliders?.has(event.receiver)&&event.value!=null){
+            for(let i=s.pending.length-1;i>=0;i--){
+              const old=s.pending[i];
+              if(old.value==null||!this.sliders.has(old.receiver))break;
+              if(old.receiver===event.receiver){
+                s.pending.splice(i,1);
+                event.ms=Math.max(old.ms,s.pending.at(-1)?.ms??0);
+                break;
+              }
+            }
+          }
           if(s.pending.length>=128)s.pending.shift();
           s.pending.push(event);
         }
@@ -98,6 +115,9 @@ class PureDataProcessor extends AudioWorkletProcessor {
     } catch(error){this.port.postMessage({type:'error',operation:data.type,revision:data.revision,text:String(error.stack??error)});}
   }
   setMeters(document){
+    if(!document.scope)this.sliders=new Set(document.nodes
+      .filter(n=>n.kind==='floatatom'||(n.kind==='obj'&&/^(?:else\/)?(hsl|vsl|nbx|knob)(?:\s|$)/.test(n.text)))
+      .map(n=>'__gpui_in_'+n.id));
     this.meterKeys=new Set(document.nodes.filter(n=>n.flags&4).flatMap(n=>[`__gpui_out_${n.id}`,`__gpui_out_${n.id}_peak`]));
     for(const key of this.meterFeedback.keys())if(!this.meterKeys.has(`__gpui_out_${key}`))this.meterFeedback.delete(key);
   }

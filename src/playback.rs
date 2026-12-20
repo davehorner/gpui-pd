@@ -78,15 +78,46 @@ mod recorder {
         pub output_at: Option<std::time::Instant>,
         pub target: Option<(f64, std::time::Instant)>,
         pub remote: Option<u64>,
+        pub session_document: bool,
+        pub deferred: Option<(Playback, f64, std::time::Instant)>,
         pub pending: VecDeque<Event>,
         pub lead_ms: u64,
         pub seen: u64,
         pub published: u64,
+        pub last_slider: Option<std::time::Instant>,
+        pub rendered: Option<Event>,
+        pub feedback: Vec<(u32,f32)>,
         #[cfg(any(debug_assertions, feature = "pd-timing"))]
         pub probe: Vec<(u64, &'static str, std::time::Instant, u64)>,
         pub slots: Vec<Option<u32>>,
+        pub audience: Vec<Option<crate::audience::Rule>>,
     }
+    // Only collapse positions since the last discrete action. A bang or
+    // toggle must still see the slider values that preceded it.
+    fn superseded<'a>(
+        rules: &[Option<crate::audience::Rule>],
+        events: impl DoubleEndedIterator<Item = &'a Event> + ExactSizeIterator,
+        next: &Event,
+    ) -> Option<usize> {
+        let slider = |e: &Event| e.value.is_some()
+            && matches!(rules.get(e.slot as usize), Some(Some(crate::audience::Rule::Continuous(..))));
+        if !slider(next) { return None; }
+        events.enumerate().rev().take_while(|(_, e)| slider(e))
+            .find_map(|(i, e)| (e.slot == next.slot).then_some(i))
+    }
+
     impl Transport {
+        fn enqueue(&mut self, mut event: Event) {
+            if let Some(i) = superseded(&self.audience, self.pending.iter(), &event) {
+                // Keep the existing render deadline. Moving it forward on
+                // every pointer move would starve a continuous drag.
+                let old = self.pending.remove(i).unwrap();
+                event.ms = old.ms.max(self.pending.back().map_or(0, |e| e.ms));
+            }
+            if self.pending.len() >= 128 { self.pending.pop_front(); }
+            self.pending.push_back(event);
+        }
+
         pub fn begin(&mut self, doc: &LiveDocument, example: Option<String>) {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
             let lead_ms = self.lead_ms;
@@ -96,6 +127,7 @@ mod recorder {
             };
             let (hash, slots) = layout(doc);
             self.slots = slots;
+            self.audience = doc.nodes.iter().map(crate::audience::bounds).collect();
             self.frame = Some(Playback {
                 example,
                 layout: hash,
@@ -132,24 +164,20 @@ mod recorder {
             }
             let now = self.frames * 1000 / rate as u64;
             let ms = (now + self.lead_ms).max(f.events.last().map_or(0, |e| e.ms));
-            let e = Event {
+            let mut e = Event {
                 seq: f.events.last().map_or(1, |e| e.seq + 1),
                 ms,
                 slot: slot as u32,
                 value,
             };
-            // Coalesce drag samples within a video frame. Bangs are discrete.
-            if value.is_some()
-                && f.events.last().is_some_and(|p| {
-                    p.seq > self.published
-                        && p.slot == e.slot
-                        && p.value.is_some()
-                        && ms / 35 == p.ms / 35
-                        && p.ms > now
-                })
-            {
-                f.events.pop();
-                self.pending.pop_back();
+            // Full checkpoints and fast deltas share the same compact history,
+            // even when a previous sample has already gone onto the wire.
+            if let Some(i) = superseded(&self.audience, f.events.iter(), &e) {
+                let old = f.events.remove(i);
+                // Publish the same deadline used by the host audio queue.
+                if self.pending.iter().any(|p| p.seq == old.seq) {
+                    e.ms = old.ms.max(f.events.last().map_or(0, |p| p.ms));
+                }
             }
             if f.events.len() == 32 {
                 let old = f.events.remove(0);
@@ -163,15 +191,12 @@ mod recorder {
             }
             f.events.push(e.clone());
             if self.lead_ms > 0 {
-                if self.pending.len() >= 128 {
-                    self.pending.pop_front();
-                }
                 #[cfg(any(debug_assertions, feature = "pd-timing"))]
                 if f.example.as_deref() == Some("vd-latency-probe") {
                     self.probe
                         .push((e.seq, "input", std::time::Instant::now(), e.ms));
                 }
-                self.pending.push_back(e);
+                self.enqueue(e);
             }
             self.lead_ms > 0
         }
@@ -189,19 +214,21 @@ mod recorder {
                 self.pending.clear();
                 self.remote = Some(f.generation);
             }
+            // A checkpoint can arrive after a newer low-latency packet.
+            // Do not let it rewind the clock while a slider is in flight.
+            if f.events.last().map_or(0, |e| e.seq) < self.seen {
+                return false;
+            }
             for e in f.baseline.iter().chain(&f.events) {
                 if e.seq > self.seen {
                     self.seen = e.seq;
                     if self.id(e.slot).is_some() {
-                        if self.pending.len() >= 128 {
-                            self.pending.pop_front();
-                        }
                         #[cfg(any(debug_assertions, feature = "pd-timing"))]
                         if f.example.as_deref() == Some("vd-latency-probe") {
                             self.probe
                                 .push((e.seq, "receive", std::time::Instant::now(), e.ms));
                         }
-                        self.pending.push_back(e.clone());
+                        self.enqueue(e.clone());
                     }
                 }
             }
@@ -256,8 +283,8 @@ pub(crate) fn layout(doc: &crate::live::LiveDocument) -> (u32, Vec<Option<u32>>)
         let control = matches!(n.kind.as_str(), "floatatom" | "msg")
             || (n.kind == "obj"
                 && matches!(
-                    n.text.split_whitespace().next(),
-                    Some("hsl" | "vsl" | "bng" | "tgl" | "nbx" | "hradio" | "vradio")
+                    n.text.split_whitespace().next().map(|s|s.strip_prefix("else/").unwrap_or(s)),
+                    Some("knob" | "hsl" | "vsl" | "bng" | "tgl" | "nbx" | "hradio" | "vradio")
                 ));
         slots.push(control.then_some(n.id));
     }
@@ -314,6 +341,46 @@ mod tests {
         t.begin(&crate::live::LiveDocument::new(&patch, false, true), None);
         t
     }
+    #[test]
+    fn drag_across_published_frames_keeps_latest_without_delaying_render() {
+        let mut patch = crate::model::Patch::parse(include_str!("../patches/editor-demo.pd")).unwrap();
+        patch.ensure_ids(&mut 42);
+        let doc = crate::live::LiveDocument::new(&patch, false, false);
+        let mut host = Transport::default();
+        let mut peer = Transport::default();
+        host.begin(&doc, None);
+        peer.begin(&doc, None);
+        host.lead_ms = 150;
+        let slider = host.id(4).unwrap();
+        let gain = host.id(5).unwrap();
+        for i in 0..400 {
+            host.frames = i * 48;
+            host.record(48000, slider, Some(200. + i as f32));
+            host.record(48000, gain, Some(i as f32 / 500.));
+            let frame = host.frame.as_mut().unwrap();
+            frame.ms = i;
+            host.published = frame.events.last().unwrap().seq;
+            assert!(peer.accept(frame, 5.));
+        }
+        assert_eq!(host.frame.as_ref().unwrap().events.len(), 2);
+        assert_eq!(host.frame.as_ref().unwrap().events[0].ms, host.pending[0].ms);
+        for t in [&host, &peer] {
+            assert_eq!(t.pending.len(), 2);
+            assert_eq!(t.pending[0].ms, 150);
+            assert_eq!(t.pending[0].value, Some(599.));
+            assert_eq!(t.pending[1].seq, 800);
+        }
+        let stale = host.frame.clone().unwrap();
+        for (slot, value) in [(2,None),(4,Some(440.)),(3,Some(0.)),(3,Some(1.)),(4,Some(660.))] {
+            host.record(48000, host.id(slot).unwrap(), value);
+        }
+        assert!(peer.accept(host.frame.as_ref().unwrap(), 5.));
+        let target = peer.target;
+        assert!(!peer.accept(&stale, 5.));
+        assert_eq!(peer.target, target);
+        assert_eq!(peer.pending.iter().map(|e|e.slot).collect::<Vec<_>>(), [4,5,2,4,3,3,4]);
+    }
+
     #[test]
     fn late_join_keeps_slider_baseline_and_only_recent_bangs() {
         let mut host = transport(1);

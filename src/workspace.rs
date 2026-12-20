@@ -167,7 +167,17 @@ let script=editor.read(cx).script_requested.clone();let creation=script.is_some(
         #[cfg(target_family="wasm")]
         {if let Err(error)=self.editor.read(cx).host_bridge.dispatch("script",&source){self.output.push(error);}}
         #[cfg(all(feature="native-host",not(target_family="wasm")))]
-        {self.running=true;let editor=self.editor.clone();cx.spawn(async move|panel,cx|{if generation.get()!=run_id{return;}let host_cx=cx.clone();let result=crate::native_js::run(&source,move|command,argument|host_cx.update(|cx|{if !matches!(command,"schedule-message"|"schedule-command"){return crate::control::execute("editor",command,argument,cx);}editor.update(cx,|e,cx|match command{"schedule-message"=>{let mut value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let delay=value["delay"].as_u64().filter(|v|*v<=60000).ok_or("Delay must be 0..60000 ms")?;value.as_object_mut().unwrap().remove("delay");let host=e.host_bridge.clone();let generation=generation.clone();let timer=cx.background_executor().timer(std::time::Duration::from_millis(delay));scheduled.borrow_mut().push(cx.spawn(async move|_,_|{timer.await;if generation.get()!=run_id{return;}let _=host.dispatch("message",&value.to_string());}));Ok(String::new())},"schedule-command"=>{
+        {self.running=true;let editor=self.editor.clone();cx.spawn(async move|panel,cx|{if generation.get()!=run_id{return;}let host_cx=cx.clone();let result=crate::native_js::run(&source,move|command,argument|host_cx.update(|cx|{if !matches!(command,"schedule-message"|"schedule-command"){
+            let result=crate::control::execute("editor",command,argument,cx);
+            // A script may replace the document and then schedule messages for
+            // the new graph. Discard its old timers now, before the observer
+            // can cancel the new timers along with the previous document.
+            if command=="load" && result.is_ok() && editor.read(cx).cancel_scripts {
+                scheduled.borrow_mut().clear();
+                editor.update(cx,|e,_|e.cancel_scripts=false);
+            }
+            return result;
+        }editor.update(cx,|e,cx|match command{"schedule-message"=>{let mut value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let delay=value["delay"].as_u64().filter(|v|*v<=60000).ok_or("Delay must be 0..60000 ms")?;value.as_object_mut().unwrap().remove("delay");let host=e.host_bridge.clone();let generation=generation.clone();let timer=cx.background_executor().timer(std::time::Duration::from_millis(delay));scheduled.borrow_mut().push(cx.spawn(async move|_,_|{timer.await;if generation.get()!=run_id{return;}let _=host.dispatch("message",&value.to_string());}));Ok(String::new())},"schedule-command"=>{
             let value:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let delay=value["delay"].as_u64().filter(|v|*v<=60000).ok_or("Delay must be 0..60000 ms")?;
             let command=value["command"].as_str().filter(|c|matches!(*c,"sidebar"|"status"|"chrome"|"dock"|"menu"|"catalog"|"help"|"canvas-view"|"agent-pointer"|"session")).ok_or("Unsupported scheduled UI command")?.to_owned();let argument=value["argument"].as_str().unwrap_or("").to_owned();
             let generation=generation.clone();let timer=cx.background_executor().timer(std::time::Duration::from_millis(delay));scheduled.borrow_mut().push(cx.spawn(async move|_,cx|{timer.await;if generation.get()!=run_id{return;}let _=cx.update(|cx|crate::control::execute("editor",&command,&argument,cx));}));Ok(String::new())
@@ -798,6 +808,14 @@ impl Workspace {
     fn select_toc(&mut self,id:&str,toggle:bool,range:bool,cx:&mut Context<Self>)->Result<(),String>{
         self.split_focus=None;
         if !self.examples.iter().any(|e|e.id==id){return Err("Unknown TOC example".into());}
+        // A pane can survive File > New, a script or a tab switch. A cached
+        // catalog ID only denotes a loaded example while that tab is active.
+        for pane in &mut self.split_panes {
+            if pane.loaded && pane.example.as_deref()==Some(id)
+                && pane.editor.read(cx).sample_id.as_deref()!=Some(id) {
+                pane.example=None;
+            }
+        }
         self.split_selection_explicit=true;if !toggle&&!range{self.split_activate_request=Some(id.into());}
         let active=self.split_active();if self.split_selection.ids.is_empty(){if let Some(current)=self.editor.read(cx).sample_id.clone(){self.split_selection.ids.push(current.clone());if let Some(pane)=self.split_panes.iter_mut().find(|p|p.key==active){pane.example=Some(current);}}}
         let order=self.examples.iter().map(|e|e.id.clone()).collect::<Vec<_>>();self.split_selection.click(id,&order,toggle,range);if self.split_selection.ids.len()>1{self.session_dismissed=false;}
@@ -1136,6 +1154,25 @@ impl Workspace {
     /// Forward an explicit host action, for example opening a bundled example.
     pub fn host_command(&self,command:&str,argument:&str,cx:&App)->Result<(),String>{
         self.editor.read(cx).host_bridge.dispatch(command,argument)
+    }
+    /// Resolve the same pane that owns the active editor, including forked audio sessions.
+    #[cfg(all(feature="native-host",not(target_family="wasm")))]
+    pub fn active_native_playback(&self)->Option<std::rc::Rc<crate::native_host::NativeHost>>{
+        self.split_panes.iter().find(|p|p.key==self.split_active())?.host.local.clone().native_playback()
+    }
+    #[cfg(feature="pd-timing")]
+    pub fn select_probe_example(&mut self,id:&str,toggle:bool,cx:&mut Context<Self>)->Result<(),String>{
+        self.select_toc(id,toggle,false,cx)
+    }
+    pub fn session_document(&self,cx:&App)->Result<Option<crate::SessionDocument>,String>{
+        self.editor.read(cx).session_document()
+    }
+    pub fn follow_document(&self,doc:&crate::SessionDocument,cx:&mut App)->Result<(),String>{
+        self.editor.update(cx,|e,cx|e.follow_document(doc,cx))
+    }
+    pub fn apply_stroke(&self,stroke:&crate::audience::Stroke,cx:&mut App)->Option<crate::audience::Stroke>{
+        let editor=self.split_panes.iter().find(|p|p.key==self.split_active()).map_or(&self.editor,|p|&p.editor);
+        editor.update(cx,|e,cx|e.apply_stroke(stroke,cx))
     }
     pub fn editor_command(&self,command:&str,argument:&str,cx:&mut App)->Result<String,String>{
         if command=="pane-event"{
@@ -1843,6 +1880,22 @@ mod document_close_tests{
             w.examples.push(crate::library::Example{id:"toc-other".into(),title:"Other".into(),category:"Tests".into(),path:"other.pd".into(),description:String::new(),startup:vec![]});w.select_toc("toc-other",false,false,cx).unwrap();
         });
         update(cx,handle,&w,|w,_,cx|{assert_ne!(w.split_active(),crate::split_view::ASSISTANT_SCRATCH);let scratch=w.split_panes.iter().find(|p|p.key==crate::split_view::ASSISTANT_SCRATCH).unwrap();assert!(scratch.editor.read(cx).patch.source().contains("Scratch experiment"));assert!(w.session_document_items(cx).len()>=3);});
+    }
+    #[gpui_kit::test]
+    fn catalog_reopens_bachata_after_new_document(cx:&mut TestAppContext){
+        let(handle,w,_)=fixture(cx);
+        update(cx,handle,&w,|w,_,cx|{
+            let id="brisa-bachata";
+            w.examples.push(crate::library::Example{id:id.into(),title:"Brisa".into(),category:"Bachata".into(),path:"brisa-bachata.pd".into(),description:String::new(),startup:vec![]});
+            w.split_panes[0].example=Some(id.into());
+            w.split_panes[0].loaded=true;
+            w.editor.update(cx,|e,cx|e.command("sample-info",r#"{"id":"brisa-bachata","name":"brisa-bachata.pd"}"#,cx)).unwrap();
+            w.select_toc(id,false,false,cx).unwrap();
+            assert!(w.split_queue.is_empty());
+            w.editor.update(cx,|e,cx|e.command("new","",cx)).unwrap();
+            w.select_toc(id,false,false,cx).unwrap();
+            assert_eq!(w.split_queue.front().map(String::as_str),Some(id));
+        });
     }
     #[gpui_kit::test]
     fn toc_drop_adds_a_split_without_replacing_existing_work(cx:&mut TestAppContext){
