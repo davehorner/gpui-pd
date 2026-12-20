@@ -2,11 +2,28 @@
 use crate::{EditorHost,library::Example,live::LiveDocument};
 use std::{cell::{RefCell,Cell},path::{Path,PathBuf},sync::{Arc,Mutex,mpsc},rc::Rc};
 use cpal::traits::{DeviceTrait,HostTrait,StreamTrait};
-struct State{has_audio_input:bool,capture:Option<crate::help_audition::Audio>,engine:pd_runtime::native::Engine,running:bool,muted:bool,volume:f32,levels:[f32;4],sum:[f64;2],peak:[f32;2],frames:u32,rate:u32,error:Option<String>}
+struct State{playback:crate::playback::Transport,feed:crate::session_feed::Feed,has_audio_input:bool,capture:Option<crate::help_audition::Audio>,engine:pd_runtime::native::Engine,running:bool,muted:bool,volume:f32,levels:[f32;4],sum:[f64;2],peak:[f32;2],frames:u32,rate:u32,error:Option<String>}
 mod session_audio;
+mod network_playback;
+impl State {
+    fn update_session(&mut self, sample: Option<crate::session_feed::Sample>) -> bool {
+        let State { engine, feed, .. } = self;
+        match engine.try_has_receiver("emidi-session") {
+            None => return false,
+            Some(false) => { *feed = Default::default(); return true; }
+            Some(true) => {}
+        }
+        feed.update(sample, |selector, values| {
+            engine.message("emidi-session", selector, values).is_ok()
+        });
+        true
+    }
+}
 struct Audio{state:Arc<Mutex<State>>}
 type FileDialog=Box<dyn Fn(&str,&str)->Result<PathBuf,String>>;
 pub struct NativeHost{
+    publish_control:RefCell<Option<Box<dyn Fn(crate::playback::Playback)>>> ,
+    incoming:RefCell<Option<(crate::playback::Playback, f64, std::time::Instant)>>,
     session_key:u64, graph:Arc<Mutex<session_audio::Graph>>, device:Rc<RefCell<Option<session_audio::Device>>>,
     help_results:RefCell<Vec<serde_json::Value>>,
     help_enabled:bool,
@@ -30,7 +47,7 @@ impl NativeHost{
         let _=help_enabled; // Compiling help-none overrides runtime enablement.
         std::fs::create_dir_all(&storage).map_err(|e|e.to_string())?;
         let help_results=crate::help_audition::read_results(&crate::help_audition::result_directory(&storage));
-        let host=Self{help_loaded:Cell::new(false),#[cfg(not(feature="help-none"))] help_request:RefCell::new(None),session_key:0,graph:Default::default(),device:Default::default(),delivered:Default::default(),help_enabled,help_results:RefCell::new(help_results),directory:RefCell::new(storage.clone()),storage,audio:RefCell::new(None),events:RefCell::new(vec![]),examples:RefCell::new(vec![]),example:RefCell::new(None),dialog:None,pending:RefCell::new(None),output_volume:Cell::new(0.4),output_muted:Cell::new(false),loading:Cell::new(false),startup_pending:Cell::new(false),reported_dsp:Cell::new(None),transport:RefCell::new(None),session_control_init:Default::default()};
+        let host=Self{publish_control:Default::default(),incoming:Default::default(),help_loaded:Cell::new(false),#[cfg(not(feature="help-none"))] help_request:RefCell::new(None),session_key:0,graph:Default::default(),device:Default::default(),delivered:Default::default(),help_enabled,help_results:RefCell::new(help_results),directory:RefCell::new(storage.clone()),storage,audio:RefCell::new(None),events:RefCell::new(vec![]),examples:RefCell::new(vec![]),example:RefCell::new(None),dialog:None,pending:RefCell::new(None),output_volume:Cell::new(0.4),output_muted:Cell::new(false),loading:Cell::new(false),startup_pending:Cell::new(false),reported_dsp:Cell::new(None),transport:RefCell::new(None),session_control_init:Default::default()};
         #[cfg(feature="bundled-library")]
         host.mount(include_str!("../public/library/core-manifest.json"),include_bytes!("../public/library/core-assets.bin"))?;
         #[cfg(not(feature="bundled-library"))]
@@ -65,11 +82,21 @@ impl NativeHost{
             let rate=self.device.borrow().as_ref().unwrap().rate;self.graph.lock().unwrap().rate=rate;
             let mut engine=pd_runtime::native::Engine::new_in(rate,&self.storage)?;
             for path in ["pd/extra","pd/doc/3.audio.examples","pd/doc/7.stuff/synth","pd/extensions/else/Documentation/Extra-files","pd/extensions/else/Documentation/Extra-files/audio","pd/extensions/cyclone/documentation/extra_files"]{engine.search_path(&self.storage.join(path))?;}
-            let state=Arc::new(Mutex::new(State{has_audio_input:false,capture:None,engine,running:false,muted:self.output_muted.get(),volume:self.output_volume.get(),levels:[-100.;4],sum:[0.;2],peak:[0.;2],frames:0,rate,error:None}));
+            let state=Arc::new(Mutex::new(State{playback:Default::default(),feed:Default::default(),has_audio_input:false,capture:None,engine,running:false,muted:self.output_muted.get(),volume:self.output_volume.get(),levels:[-100.;4],sum:[0.;2],peak:[0.;2],frames:0,rate,error:None}));
             {let mut graph=self.graph.lock().unwrap();if !graph.routes.iter().any(|r|r.document==self.session_key){graph.ensure_document(self.session_key,&format!("Document {}",self.session_key))?;}graph.nodes.insert(self.session_key,Arc::downgrade(&state));}
             *self.audio.borrow_mut()=Some(Audio{state});
         }
         Ok(self.audio.borrow().as_ref().unwrap().state.clone())
+    }
+    /// Fan out to loaded documents without opening a device or waiting on DSP.
+    pub fn update_session(&self, sample: Option<crate::session_feed::Sample>) {
+        let Ok(graph) = self.graph.try_lock() else { return };
+        let nodes: Vec<_> = graph.nodes.values().filter_map(|n| n.upgrade()).collect();
+        drop(graph);
+        for node in nodes {
+            let Ok(mut state) = node.try_lock() else { continue };
+            state.update_session(sample);
+        }
     }
     pub fn levels(&self)->[f32;7]{
         self.audio.borrow().as_ref().map(|a|{let mut s=a.state.lock().unwrap();let active=s.running&&s.engine.dsp_active();[if active{1.}else{0.},if s.muted{1.}else{0.},s.levels[0],s.levels[1],s.levels[2],s.levels[3],s.volume]}).unwrap_or([0.,if self.output_muted.get(){1.}else{0.},-100.,-100.,-100.,-100.,self.output_volume.get()])
@@ -106,12 +133,17 @@ impl NativeHost{
         }}Ok(())
     }
     fn play_example(&self,doc:LiveDocument)->Result<(),String>{self.startup_pending.set(false);*self.transport.borrow_mut()=Some(doc.clone());
-        let state=self.audio()?;let mut state=state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));state.engine.editor_load(doc.clone(),&self.directory.borrow())?;if let Some(capture)=state.capture.as_mut(){capture.reset();}
+        let state=self.audio()?;let mut state=state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));state.engine.editor_load(doc.clone(),&self.directory.borrow())?;state.playback.begin(&doc,self.example_id());state.feed=Default::default();if let Some(capture)=state.capture.as_mut(){capture.reset();}
         state.engine.editor_output_level(0.55);
         if let Some(example)=self.example.borrow().as_ref(){for startup in &example.startup{
             let matches:Vec<_>=doc.nodes.iter().filter(|n|n.parent==0&&n.kind==startup.kind&&(n.text==startup.text||n.text.starts_with(&format!("{} ",startup.text)))).collect();
             for n in matches.iter().take(if startup.all{usize::MAX}else{1}){state.engine.message(&format!("__gpui_in_{}",n.id),&startup.selector,&startup.values)?;}
-        }}state.engine.set_dsp(true)?;state.running=true;self.event("engine-loaded","");self.event("event","DSP on");Ok(())
+        }}state.engine.set_dsp(true)?;state.running=true;
+        if let Some((frame,age,received))=self.incoming.take(){
+            if state.playback.accept(&frame,age+received.elapsed().as_secs_f64()*1000.){state.running=frame.running;}
+            else {state.running=false;state.playback.remote=Some(frame.generation);self.event("event","Session patch layout differs");}
+        }
+        self.event("engine-loaded","");self.event("event",if state.running{"DSP on"}else{"DSP off"});Ok(())
     }
 }
 impl EditorHost for NativeHost{
@@ -125,7 +157,7 @@ impl EditorHost for NativeHost{
         let example=self.examples.borrow().iter().find(|e|sample_id==Some(e.id.as_str())||Path::new(&e.path).file_name().and_then(|s|s.to_str())==Some(name)).cloned();
         if self.example.borrow().as_ref().map(|e|&e.id)!=example.as_ref().map(|e|&e.id){*self.example.borrow_mut()=example;self.startup_pending.set(true);}
     }
-    fn fork_session(&self,id:u64)->Result<Rc<dyn EditorHost>,String>{let host=Self{help_loaded:Cell::new(self.help_loaded.get()),#[cfg(not(feature="help-none"))] help_request:RefCell::new(None),session_key:id,graph:if id==0{Default::default()}else{self.graph.clone()},device:if id==0{Default::default()}else{self.device.clone()},delivered:self.delivered.clone(),help_enabled:self.help_enabled,help_results:RefCell::new(vec![]),storage:self.storage.clone(),directory:RefCell::new(self.directory.borrow().clone()),audio:RefCell::new(None),events:RefCell::new(vec![]),examples:RefCell::new(self.examples.borrow().clone()),example:RefCell::new(None),dialog:None,pending:RefCell::new(None),output_volume:Cell::new(0.4),output_muted:Cell::new(false),loading:Cell::new(false),startup_pending:Cell::new(false),reported_dsp:Cell::new(None),transport:RefCell::new(None),session_control_init:Default::default()};Ok(Rc::new(host))}
+    fn fork_session(&self,id:u64)->Result<Rc<dyn EditorHost>,String>{let host=Self{publish_control:Default::default(),incoming:Default::default(),help_loaded:Cell::new(self.help_loaded.get()),#[cfg(not(feature="help-none"))] help_request:RefCell::new(None),session_key:id,graph:if id==0{Default::default()}else{self.graph.clone()},device:if id==0{Default::default()}else{self.device.clone()},delivered:self.delivered.clone(),help_enabled:self.help_enabled,help_results:RefCell::new(vec![]),storage:self.storage.clone(),directory:RefCell::new(self.directory.borrow().clone()),audio:RefCell::new(None),events:RefCell::new(vec![]),examples:RefCell::new(self.examples.borrow().clone()),example:RefCell::new(None),dialog:None,pending:RefCell::new(None),output_volume:Cell::new(0.4),output_muted:Cell::new(false),loading:Cell::new(false),startup_pending:Cell::new(false),reported_dsp:Cell::new(None),transport:RefCell::new(None),session_control_init:Default::default()};Ok(Rc::new(host))}
     fn release_session(&self)->Result<(),String>{
         if let Some(audio)=self.audio.borrow_mut().take(){let mut state=audio.state.lock().unwrap();state.running=false;let empty=crate::live::LiveDocument::new(&crate::model::Patch::empty("empty"),false,true);state.engine.editor_load(empty,&self.directory.borrow())?;}Ok(())
     }
@@ -177,10 +209,18 @@ impl EditorHost for NativeHost{
             "test-assets"=>{let bundle:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let bytes:Vec<u8>=serde_json::from_value(bundle["bytes"].clone()).map_err(|e|e.to_string())?;self.mount(&bundle["manifest"].to_string(),&bytes)?;}
             "resume"=>{let state=self.audio()?;{let mut state=state.lock().unwrap();state.engine.set_dsp(true)?;state.running=true;}self.event("event","DSP on");}
             "start"=>{let doc:LiveDocument=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;let initial_controls=self.session_control_messages(&doc,true);let mut state=state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));state.engine.editor_sync(doc.clone(),&self.directory.borrow())?;
+                if state.playback.frame.is_none() || doc.replace_document {state.playback.begin(&doc,self.example_id());}
+                state.feed=Default::default();
                 for(receiver,value)in initial_controls{state.engine.message(&receiver,"set",&[serde_json::json!(value)])?;}
                 *self.transport.borrow_mut()=Some(doc.clone());self.initialize_playback(&mut state.engine,&doc)?;
                 state.engine.set_dsp(true)?;state.running=true;self.event("event","DSP on");}
-            "sync"=>{if self.loading.get(){return Ok(());}let doc:LiveDocument=serde_json::from_str(argument).map_err(|e|e.to_string())?;*self.transport.borrow_mut()=Some(doc.clone());let initial_controls=self.session_control_messages(&doc,false);if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));state.engine.editor_sync(doc,&self.directory.borrow())?;for(receiver,value)in initial_controls{state.engine.message(&receiver,"set",&[serde_json::json!(value)])?;}}}
+            "sync"=>{if self.loading.get(){return Ok(());}let doc:LiveDocument=serde_json::from_str(argument).map_err(|e|e.to_string())?;*self.transport.borrow_mut()=Some(doc.clone());let initial_controls=self.session_control_messages(&doc,false);if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));if doc.scope==0 {
+                    let (layout,slots)=crate::playback::layout(&doc);
+                    if doc.replace_document || state.playback.frame.as_ref().is_none_or(|p|p.layout!=layout) {
+                        state.feed=Default::default();
+                        state.playback.begin(&doc,if doc.replace_document{self.example_id()}else{None});
+                    } else {state.playback.slots=slots;}
+                } state.engine.editor_sync(doc,&self.directory.borrow())?;for(receiver,value)in initial_controls{state.engine.message(&receiver,"set",&[serde_json::json!(value)])?;}}}
             "session-play"=>{self.trigger_transport(true)?;},
             "stop"=>{self.trigger_transport(false)?;self.stop();},
             "directory"=>{self.loading.set(false);*self.directory.borrow_mut()=PathBuf::from(argument);*self.example.borrow_mut()=None;}
@@ -190,7 +230,17 @@ impl EditorHost for NativeHost{
             "canvas-mouse"=>{let v:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;if let Some(a)=self.audio.borrow().as_ref(){let pair=|key:&str|std::array::from_fn(|i|v[key][i].as_f64().unwrap_or(0.) as f32);a.state.lock().unwrap().engine.editor_canvas_mouse(v["id"].as_u64().unwrap_or(0) as u32,v["phase"].as_i64().unwrap_or(1) as i32,pair("position"),pair("screen"),pair("delta"));}}
             "view-adopt"=>{}
             "view"=>{let id=argument.parse().map_err(|_|"Invalid runtime view ID")?;let state=self.audio()?;let view=state.lock().unwrap().engine.editor_view(id)?;self.event("view-feedback",view);}
-            "message"=>{let m:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;state.lock().unwrap().engine.message(m["receiver"].as_str().ok_or("Missing receiver")?,m["selector"].as_str().ok_or("Missing selector")?,m["values"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;}
+            "message"=>{let m:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;let mut state=state.lock().unwrap();
+                if state.running && state.queue_control(&m){
+                    if let Some(send)=self.publish_control.borrow().as_ref(){
+                        if let Some(delta)=state.delta(){
+                            drop(state);
+                            send(delta);
+                        }
+                    }
+                    return Ok(())
+                }
+                state.engine.message(m["receiver"].as_str().ok_or("Missing receiver")?,m["selector"].as_str().ok_or("Missing selector")?,m["values"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;}
             "example"=>{
                 let example=self.examples.borrow().iter().find(|e|e.id==argument).cloned().ok_or("Unknown Pd example")?;
                 #[cfg(not(feature="help-none"))]

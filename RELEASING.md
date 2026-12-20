@@ -1,4 +1,17 @@
-# gpui-pd 0.1.7 release
+# gpui-pd 0.1.8 release
+
+Publish in order, waiting for each version to resolve on crates.io before proceeding.
+
+1. `pd-engine-sys 0.1.5` keeps patches with missing ports editable.
+2. `pd-runtime 0.1.5` adds nonblocking receiver discovery for session feeds.
+3. `gpui-pd 0.1.8` adds session clock messages, synchronized playback and timed controls.
+
+Run `python scripts/release-preflight.py --publishing`, `python scripts/audit-licenses.py`,
+`node tests/session-playback.mjs` and `cargo publish --workspace --dry-run`.
+Verify that the package includes the session monitor and excludes local recordings
+and scratch patches. Update consumers pinned to 0.1.7 after publication.
+
+## Previous release (0.1.7)
 
 Publish gpui-pd 0.1.7. pd-runtime and pd-engine-sys remain at 0.1.4.
 

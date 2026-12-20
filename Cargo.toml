@@ -1,6 +1,6 @@
 [package]
 name = "gpui-pd"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 rust-version = "1.100"
 authors = ["David Horner"]
@@ -12,7 +12,7 @@ categories = ["multimedia::audio", "gui"]
 publish = ["crates-io"]
 license = "MIT"
 description = "GPUI Kit editor for the reusable Pure Data runtime"
-include = ["/src/**", "/docs/**", "/examples/**", "/scripts/pd-shell/**", "/assets/**", "/patches/**", "!/patches/extensions/**", "!/patches/help-metadata.json", "!/patches/pd-help.json", "!/patches/pd-help-search.json", "/help-release.json", "/web/*.js", "/public/library/core-manifest.json", "/public/library/core-assets.bin", "/public/licenses/**", "/build.rs", "/README.md", "/RELEASING.md", "/LICENSE"]
+include = ["/src/**", "/docs/**", "/examples/**", "!/examples/groups/iron-current/Iron Current.wav", "/scripts/pd-shell/**", "/assets/**", "/patches/**", "!/patches/bachata-scratch.pd", "!/patches/extensions/**", "!/patches/help-metadata.json", "!/patches/pd-help.json", "!/patches/pd-help-search.json", "/help-release.json", "/web/*.js", "/public/library/core-manifest.json", "/public/library/core-assets.bin", "/public/licenses/**", "/build.rs", "/README.md", "/RELEASING.md", "/LICENSE"]
 
 [package.metadata.docs.rs]
 features = ["web-assets"]
@@ -27,6 +27,7 @@ resolver = "3"
 crate-type = ["cdylib", "rlib"]
 
 [features]
+pd-timing = []
 native-recording = ["dep:cpal", "dep:windows-capture"]
 media-gstreamer = ["ext-else", "native-host", "pd-runtime/media-gstreamer"]
 ext-cyclone = ["pd-runtime/ext-cyclone"]
@@ -70,7 +71,7 @@ required-features = ["web-assets"]
 
 [dependencies]
 web-time = "1.1"
-pd-runtime = { path = "crates/pd-runtime", version = "0.1.4" }
+pd-runtime = { path = "crates/pd-runtime", version = "0.1.5" }
 gpui-kit = { version = "=1.0.0", optional = true, default-features = false, features = ["gpui-pre", "component", "assets"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

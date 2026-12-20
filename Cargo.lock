@@ -3819,7 +3819,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pd"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -6782,7 +6782,7 @@ dependencies = [
 
 [[package]]
 name = "pd-engine-sys"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "cc",
  "serde_json",
@@ -6790,7 +6790,7 @@ dependencies = [
 
 [[package]]
 name = "pd-runtime"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "gstreamer",
  "pd-engine-sys",

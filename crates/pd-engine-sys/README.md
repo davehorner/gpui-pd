@@ -5,12 +5,12 @@ should use `pd-runtime`, which manages instance ownership and serializes calls.
 This crate provides no editor, audio device, transport, or song catalog.
 
 Source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-This source release is `0.1.4`. Rust 1.100 is the tested
+This source release is `0.1.5`. Rust 1.100 is the tested
 minimum toolchain; a platform C compiler is required with `native`.
 
 ```toml
 [dependencies]
-pd-engine-sys = { version = "0.1.4", features = ["native"] }
+pd-engine-sys = { version = "0.1.5", features = ["native"] }
 ```
 
 Use a local path dependency when developing the engine itself.

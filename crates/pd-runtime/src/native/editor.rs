@@ -192,6 +192,17 @@ impl Engine {
             ffi::libpd_set_instance(ffi::libpd_main_instance());
         }Ok(())
     }
+    /// Check the current patch without waiting on another libpd instance.
+    pub fn try_has_receiver(&mut self, receiver: &str) -> Option<bool> {
+        let receiver = c(receiver).ok()?;
+        let Ok(_guard) = LOCK.try_lock() else { return None };
+        unsafe {
+            ffi::libpd_set_instance(self.instance.as_ptr());
+            let exists = ffi::libpd_exists(receiver.as_ptr()) != 0;
+            ffi::libpd_set_instance(ffi::libpd_main_instance());
+            Some(exists)
+        }
+    }
     pub fn message(&mut self,receiver:&str,selector:&str,values:&[serde_json::Value])->Result<(),String>{
         let receiver=c(receiver)?;let selector=c(selector)?;
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());

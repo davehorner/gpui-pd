@@ -88,12 +88,17 @@ let outgoing=[];
 let initialExample=null;
 let editorActive=true, dspRequested=false;
 function resumeAudio(){
-  if(context&&editorActive&&dspRequested)void context.resume().then(()=>{if(context.state==='running'&&engineLoaded)log('DSP on');}).catch(error=>log(`Audio: ${error.message??error}`));
+  const audio=context;
+  if(audio&&audio.state!=='closed'&&editorActive&&dspRequested)void audio.resume().then(()=>{if(context===audio&&audio.state==='running'&&engineLoaded)log('DSP on');}).catch(error=>{if(context===audio&&audio.state!=='closed')log(`Audio: ${error.message??error}`);});
+}
+function suspendAudio(){
+  const audio=context;
+  if(audio&&audio.state!=='closed')void audio.suspend().then(()=>{if(context===audio){wasm?.editor_command('meters-reset','');log('DSP off');}}).catch(error=>{if(context===audio&&audio.state!=='closed')log(`Audio: ${error.message??error}`);});
 }
 export function setEditorActive(active){
   editorActive=active;
   if(!active)dspRequested=false;
-  if(!active&&context)void context.suspend().then(()=>{wasm.editor_command('meters-reset','');log('DSP off');});
+  if(!active)suspendAudio();
 }
 function presetKey(file){return `gpui-pd-file-v1:${globalThis.location?.pathname??new URL(globalThis.location?.href??'https://local/').pathname}:${file.sha256}:${file.path}`;}
 function restorePresets(files){return files.map(file=>{
@@ -111,6 +116,7 @@ function waitFor(type){
   });
 }
 async function initAudio(){
+  if(context?.state==='closed'){context=null;node=null;engineLoaded=false;libraryMounted=false;}
   if(context)return;
   context=new AudioContext();resumeAudio();
   try {
@@ -142,12 +148,39 @@ async function initAudio(){
     };
     node.onprocessorerror=()=>{log('Pd AudioWorklet stopped unexpectedly. Reload the page to restart.');pending?.reject(new Error('AudioWorklet failed'));};
     await ready;outputGain=context.createGain();outputGain.gain.value=outputMuted?0:outputVolume;node.connect(outputGain);outputGain.connect(context.destination);
-  } catch(error){await context.close();context=null;node=null;throw error;}
+  } catch(error){const audio=context;context=null;node=null;engineLoaded=false;libraryMounted=false;await audio?.close().catch(()=>{});throw error;}
+}
+let sessionLayout,followingGeneration,followingLoad,latestPlayback;
+async function followPlayback(packet){
+  latestPlayback={...packet,received:performance.now()};
+  if(followingLoad)return;
+  const {frame}=packet;
+  if(frame.example && (!engineLoaded||currentExample?.id!==frame.example||followingGeneration!==frame.generation)){
+    if(!frame.running || (engineLoaded&&!currentExample))return;
+    followingLoad=true;
+    try {
+      const library=await musicLibrary();
+      const example=library.manifest.examples.find(e=>e.id===frame.example);
+      if(!latestPlayback||!example||!library.files.some(file=>file.path==='/pd/'+example.path))return;
+      await openExample(example.id);
+      followingGeneration=frame.generation;
+    } finally {followingLoad=false;}
+  }
+  const current=latestPlayback;
+  if(!current||!engineLoaded||!sessionLayout||current.frame.layout!==sessionLayout[0]||
+     (current.frame.example??null)!==(currentExample?.id??null))return;
+  const slots=sessionLayout[1];
+  const events=[...current.frame.baseline,...current.frame.events]
+    .filter(e=>slots[e.slot]!=null).map(e=>({...e,receiver:'__gpui_in_'+slots[e.slot]}));
+  node.port.postMessage({type:'session-playback',events,generation:current.frame.generation,
+    running:current.frame.running,ms:current.frame.ms+(current.frame.running?current.age+performance.now()-current.received:0)});
 }
 async function loadPatch(document){
   document=takePendingDocument(outgoing,document);
   const loaded=waitFor('loaded');
   node.port.postMessage({type:'load',document:{...document,directory:patchDirectory}});await loaded;engineLoaded=true;flush();
+  sessionLayout=wasm.playbackLayout(document);
+  wasm.sessionFeedReady(true);
 }
 async function musicLibrary(){
   if(!libraryPromise)libraryPromise=(async()=>{
@@ -305,7 +338,12 @@ export const editorHost={
   documentContext,restoreDocumentContext,levels:readEditorLevels,mute:setEditorMute,volume:setEditorVolume,
   dispatch(command,argument){
     if(sessionDisposed)return;
-    if(command==='release-session'){if(node){node.port.onmessage=null;node.disconnect();}void context?.close();node=null;context=null;engineLoaded=false;outgoing=[];return;}
+    if(command==='session-detach'){
+      followingGeneration=undefined;latestPlayback=null;
+      node?.port.postMessage({type:'session-detach'});return;
+    }
+    if(command==='session-playback'){void followPlayback(JSON.parse(argument)).catch(e=>log(String(e)));return;}
+    if(command==='release-session'){wasm.sessionFeedReady(false);if(node){node.port.onmessage=null;node.disconnect();}void context?.close();node=null;context=null;engineLoaded=false;outgoing=[];return;}
     if(command==='group-save'){return saveGroupArchive(JSON.parse(argument)).catch(error=>{log(`error: Save Group: ${error.message??error}`);throw error;});}
     if(command==='arrangement-save'){return saveArrangementArchive(JSON.parse(argument)).catch(error=>{log(`error: Save Arrangement: ${error.message??error}`);throw error;});}
     if(command==='group-open'||command==='arrangement-open'){
@@ -344,7 +382,7 @@ export const editorHost={
     if(command==='sync'){post({type:'sync',document:JSON.parse(argument),revision:++revision});return;}
     if(command==='stop'){
       scriptSchedule.cancel();dspRequested=false;
-      if(context)void context.suspend().then(()=>{wasm?.editor_command('meters-reset','');log('DSP off');});
+      suspendAudio();
       return;
     }
     if(command==='script'){
@@ -416,7 +454,9 @@ function windowFullscreenCommand(argument=''){
 }
 export function attachEditor(api,{libraries=[],embedded=[],help=null,mcpEnabled=true,session=false,pane=0}={}) {
   const localCommands=new Set(['event','script-event','meters-reset','engine-loaded','meter-feedback','feedback','array-feedback','gop-feedback','load','sample-info','view-update','view-feedback','live-document','run-patch-script']);
-  wasm={...api,workspace_command:api.editor_command,editor_command:(command,argument='')=>api.editor_pane_command&&(session||localCommands.has(command))?api.editor_pane_command(pane,command,argument):api.editor_command(command,argument)};
+  wasm={...api,playbackLayout:doc=>session?null:JSON.parse(api.editor_command('session-playback-layout',JSON.stringify(doc))||'null'),sessionFeedReady:loaded=>{
+    if(!session)api.editor_command('session-feed-ready',loaded?'1':'0');
+  },workspace_command:api.editor_command,editor_command:(command,argument='')=>api.editor_pane_command&&(session||localCommands.has(command))?api.editor_pane_command(pane,command,argument):api.editor_command(command,argument)};
   extraLibraries=libraries.map(base=>new URL(base,document.baseURI));embeddedLibraries=embedded;helpLibrary=help;
   if(session){for(const type of ['pointerdown','keydown'])document.addEventListener(type,resumeAudio,{capture:true});return;}
   registerSessionHost(api,{libraries,embedded,help},import.meta.url,async()=>({pane:0,context:documentContext(),files:await snapshotFolderFiles()}));globalThis.pdHost=editorHost;

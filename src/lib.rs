@@ -45,6 +45,8 @@ mod window_state;
 mod settings;
 mod split_view;
 mod session_document;
+pub mod session_feed;
+pub mod playback;
 #[cfg(target_family="wasm")]
 mod browser_session;
 mod assistant_console;
@@ -334,6 +336,14 @@ pub fn run() {
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen]
 pub fn editor_command(command: &str, argument: &str) -> Result<String, JsValue> {
+    if command == "session-playback-layout" {
+        let doc:live::LiveDocument=serde_json::from_str(argument).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        return Ok(serde_json::to_string(&playback::layout(&doc)).unwrap());
+    }
+    if command == "session-feed-ready" {
+        session_feed::browser_loaded(argument == "1");
+        return Ok(String::new());
+    }
     let mut result = Err("Editor is still starting".to_owned());
     APPLICATION.with(|app| {
         if let Some(app) = app.borrow().as_ref() {

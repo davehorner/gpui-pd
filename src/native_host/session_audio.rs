@@ -14,12 +14,13 @@ pub(super) struct Graph {
     sum:[f64;2],peak:[f32;2],frames:u32,pub rate:u32,
     block: [[f32;2];64],
     cursor: usize,
+    output_at:Option<std::time::Instant>,
 }
 impl Default for Graph {
-    fn default() -> Self { Self { nodes: BTreeMap::new(), routes:vec![],master: 1., muted: false, levels:[-100.;4],running:false,sum:[0.;2],peak:[0.;2],frames:0,rate:48000,block: [[0.;2];64], cursor: 64 } }
+    fn default() -> Self { Self { nodes: BTreeMap::new(), routes:vec![],master: 1., muted: false, levels:[-100.;4],running:false,sum:[0.;2],peak:[0.;2],frames:0,rate:48000,block: [[0.;2];64], cursor: 64,output_at:None } }
 }
 fn render(state: &mut State, input: &Block) -> Block {
-    let mut block = if state.running { state.engine.render_audio_input(input) } else { [[0.;CHANNELS];64] };
+    let mut block = if state.running { state.render_synced(input) } else { [[0.;CHANNELS];64] };
     for sample in &mut block {
         if state.running { if let Some(capture) = state.capture.as_mut() { capture.push([sample[0],sample[1]]); } }
         let gain = if state.muted { 0. } else { state.volume };
@@ -72,6 +73,7 @@ impl Graph {
                 let Some(route)=self.routes.iter().find(|r|r.document==key)else{continue};
                 if let Some(state)=state.upgrade(){
                     let mut state=state.lock().unwrap();self.running|=state.running&&!state.muted;
+                    state.playback.output_at=self.output_at;
                     let output=render(&mut state,&[[0.;CHANNELS];64]);
                     let input=if route.target=="scratch"&&scratch_running{&mut scratch_input}else if route.target=="session"||route.target=="scratch"{&mut session_input}else{continue};
                     for i in 0..64{for c in 0..2{input[i][route.channels[c]-1]+=output[i][c];}}
@@ -125,10 +127,16 @@ pub(super) fn open(graph: Arc<Mutex<Graph>>) -> Result<Device, String> {
     Ok(Device { rate: rx.recv().map_err(|e|e.to_string())??, _stop: stop })
 }
 fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(device:&cpal::Device, config:&cpal::StreamConfig, graph:Arc<Mutex<Graph>>) -> Result<cpal::Stream,String> {
-    let errors = graph.clone(); let channels = config.channels as usize;
-    device.build_output_stream(*config, move |output:&mut[T], _| {
+    let rate=config.sample_rate; let errors = graph.clone(); let channels = config.channels as usize;
+    device.build_output_stream(*config, move |output:&mut[T], info| {
+        let stamp=info.timestamp();
+        let delay=stamp.playback.duration_since(stamp.callback);
+        let start=std::time::Instant::now()+delay.min(std::time::Duration::from_millis(250));
         let mut graph = graph.lock().unwrap();
-        for frame in output.chunks_mut(channels) {
+        for (i,frame) in output.chunks_mut(channels).enumerate() {
+            if graph.cursor==64 {
+                graph.output_at=Some(start+std::time::Duration::from_secs_f64(i as f64/rate as f64));
+            }
             let sample = graph.next();
             for (i, out) in frame.iter_mut().enumerate() { *out = T::from_sample(sample[i.min(1)].clamp(-1.,1.)); }
         }
@@ -144,11 +152,70 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(device:&cpal::Device, co
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn session_feed_reaches_a_real_patch_once_per_cue() {
+        use crate::session_feed::{Sample, Cue};
+        let audio = state("#N canvas 0 0 300 200 10;\n#X obj 10 10 r emidi-session;\n#X obj 10 50 print feed;\n#X connect 0 0 1 0;\n", 1.);
+        let mut patch = audio.lock().unwrap();
+        let frame = Sample { host_ms: 1050., offset_ms: 2., rtt_ms: 4.,
+            cue: Some(Cue { schema: 9, value: 5, revision: 42, at_ms: 1000. }) };
+        // Other libpd instances can own the process lock during parallel tests.
+        for sample in [Some(frame),Some(frame),None] {
+            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+            while !patch.update_session(sample) {
+                assert!(std::time::Instant::now()<deadline);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        let prints = patch.engine.take_prints();
+        assert!(prints.contains("clock 0 1 50 2 4"), "{prints}");
+        assert_eq!(prints.matches("cue 5 0 9 0 42").count(), 1, "{prints}");
+        assert!(prints.contains("offline"), "{prints}");
+    }
+    #[test]
+    fn network_playback_replays_controls_at_dsp_time_without_duplicate_bangs() {
+        let source="#N canvas 0 0 300 200 10;\n#X obj 10 10 hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 -262144 -1 -1 0 1;\n#X obj 10 50 print value;\n#X obj 10 80 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;\n#X obj 10 120 print fired;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+        let make=|first:u32|{
+            let mut patch=crate::model::Patch::parse(source).unwrap();
+            let mut next=first;patch.ensure_ids(&mut next);
+            let doc=LiveDocument::new(&patch,false,true);
+            let audio=state(source,1.);
+            let mut s=audio.lock().unwrap();
+            s.engine.editor_load(doc.clone(),&std::env::temp_dir()).unwrap();
+            s.playback.begin(&doc,None);
+            s.engine.take_prints();
+            drop(s);
+            (audio,doc)
+        };
+        let (a,doc)=make(1);
+        let (b,_)=make(500);
+        let mut host=a.lock().unwrap();
+        let mut peer=b.lock().unwrap();
+        host.playback.lead_ms=crate::playback::control_lead_ms(Some(24.));
+        for (i,selector,values) in [(0,"float",vec![42]),(2,"bang",vec![])]{
+            assert!(host.queue_control(&serde_json::json!({"receiver":format!("__gpui_in_{}",doc.nodes[i].id),"selector":selector,"values":values})));
+        }
+        let silence=[[0.;CHANNELS];64];
+        for _ in 0..35{host.render_synced(&silence);}
+        assert!(!host.engine.take_prints().contains("fired: bang"));
+        for _ in 0..565{host.render_synced(&silence);}
+        let mut f=host.playback.frame.clone().unwrap();
+        f.ms=800;
+        assert!(peer.playback.accept(&f,5.));
+        assert!(peer.playback.accept(&f,5.));
+        for _ in 0..80{peer.render_synced(&silence);}
+        assert!(peer.playback.frames>=37000);
+        for s in [&mut host,&mut peer]{
+            let prints=s.engine.take_prints();
+            assert_eq!(prints.matches("fired: bang").count(),1,"{prints}");
+            assert!(prints.contains("value: 42"),"{prints}");
+        }
+    }
     fn state(source:&str,gain:f32)->Arc<Mutex<State>> {
         let mut engine=pd_runtime::native::Engine::new(48000).unwrap();
         let mut patch=crate::model::Patch::parse(source).unwrap();patch.ensure_ids(&mut 1);
         engine.editor_load(LiveDocument::new(&patch,false,true),&std::env::temp_dir()).unwrap();engine.set_dsp(true).unwrap();
-        Arc::new(Mutex::new(State{has_audio_input:source.contains("adc~"),capture:None,engine,running:true,muted:false,volume:gain,levels:[-100.;4],sum:[0.;2],peak:[0.;2],frames:0,rate:48000,error:None}))
+        Arc::new(Mutex::new(State{playback:Default::default(),feed:Default::default(),has_audio_input:source.contains("adc~"),capture:None,engine,running:true,muted:false,volume:gain,levels:[-100.;4],sum:[0.;2],peak:[0.;2],frames:0,rate:48000,error:None}))
     }
     #[test]
     fn documents_flow_through_scratch_and_session_with_master_gain_once() {

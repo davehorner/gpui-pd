@@ -61,6 +61,22 @@ class PureDataProcessor extends AudioWorkletProcessor {
         this.setMeters(data.document);this.meterFeedback.clear();
         const stats=this.live.load(data.document);
         this.port.postMessage({type:'gop',views:this.live.gops});this.frame=64;this.loaded=true;this.port.postMessage({type:'loaded',stats});
+        this.sessionFrames=0;this.follow=null;
+      } else if(data.type==='session-detach') {
+        this.follow=null;
+      } else if(data.type==='session-playback'&&this.loaded) {
+        if(this.follow?.generation!==data.generation){
+          this.sessionFrames=0;
+          this.frame=64;
+          this.follow={generation:data.generation,seen:0,pending:[]};
+        }
+        const s=this.follow;
+        s.running=data.running;s.anchor=currentTime;s.ms=data.ms;
+        for(const event of data.events)if(event.seq>s.seen){
+          s.seen=event.seq;
+          if(s.pending.length>=128)s.pending.shift();
+          s.pending.push(event);
+        }
       } else if(data.type==='sync') {
         this.setMeters(data.document);
         const stats=data.document.scope?this.live.syncView(data.document):this.live.sync(data.document);
@@ -89,7 +105,25 @@ class PureDataProcessor extends AudioWorkletProcessor {
     const output=outputs[0];if(!output?.length||!this.loaded)return true;
     const frames=output[0].length,e=this.engine;
     for(let f=0;f<frames;f++) {
-      if(this.frame>=64){this.pointer=e._gpui_pd_render()>>2;this.frame=0;}
+      if(this.frame>=64){
+        const s=this.follow;
+        if(s){
+          const target=s.ms+(currentTime-s.anchor+f/sampleRate)*1000;
+          if(!s.running||this.sessionFrames*1000/sampleRate>target+25)return true;
+          for(let i=0;i<9;i++){
+            const pos=this.sessionFrames*1000/sampleRate;
+            while(s.pending.length&&s.pending[0].ms<=pos){
+              const event=s.pending.shift();
+              if(event.value==null)this.api.bang(event.receiver);
+              else this.api.float(event.receiver,event.value);
+            }
+            if(pos+25>=target)break;
+            e._gpui_pd_render();this.sessionFrames+=64;
+            if(i===8)return true;
+          }
+        }
+        this.pointer=e._gpui_pd_render()>>2;this.frame=0;this.sessionFrames+=64;
+      }
       const base=this.pointer+this.frame*2;
       for(let channel=0;channel<output.length;channel++)output[channel][f]=e.HEAPF32[base+Math.min(channel,1)];
       for(let channel=0;channel<2;channel++){const value=output[Math.min(channel,output.length-1)][f];this.outputSum[channel]+=value*value;this.outputPeak[channel]=Math.max(this.outputPeak[channel],Math.abs(value));}

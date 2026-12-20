@@ -115,7 +115,7 @@ The app changes are local too; that repository link may not show them until push
 
 
 Canonical source: [davehorner/gpui-pd](https://github.com/davehorner/gpui-pd).
-This source release is version `0.1.4` for all three crates. The tested
+This release pairs `gpui-pd 0.1.8` with `pd-runtime 0.1.5` and `pd-engine-sys 0.1.5`. The tested
 minimum toolchain is Rust 1.100; older compilers have not been verified.
 See [RELEASING.md](RELEASING.md) for package checks and release order, and the
 [upstream change review](docs/upstream-changes.md) for the outstanding engine,
@@ -583,3 +583,15 @@ JavaScript: `pd.arrangement()` inspects the workspace; `pd.saveArrangement()` an
 Tests: `node scripts/test-arrangement.mjs` checks portable ZIP data and browser session isolation. `python scripts/test-arrangement.py --url <isolated-MCP-url>` replaces an isolated editor with a five-document fixture, removes access to the original companions, and verifies two reopen cycles, custom mixer data, unsaved tabs, controls, layout, clocks and stereo output.
 
 Concurrent assistant-tool regression: `python scripts/test-concurrent-platforms.py --url <relay-MCP-url>` replaces the listed test workspaces with disposable two-document arrangements. Back up native work first. It checks six simultaneous device voices across desktop, Android and WASM, pointer/wire previews, object creation, connection and editing during narration, independent Stop, and cleanup. This exercises the assistant/MCP execution path without model calls. The Android 50-document recovered arrangement remains a known low-memory stress failure; passing the smaller concurrent test does not establish that larger-workspace limit.
+
+### Session timing in Pure Data
+
+Open [the session monitor](patches/emidi-session.pd) in an embedding app such as Visible Dave.
+Connect `[r emidi-session]` to `[route clock cue offline]`. Start the patch to load it.
+The host application supplies the following messages even when music is stopped.
+
+- `clock days seconds milliseconds offset_ms rtt_ms` reports synchronized host time at up to 25 Hz. Seconds are within the day and milliseconds within the second.
+- `cue value_lo value_hi schema_lo schema_hi rev0 rev1 rev2 rev3 days seconds milliseconds` carries the latest due application selection and its scheduled host time. Integer fields use least-significant 16-bit words first to preserve precision in Pd. A newly loaded patch gets the retained selection once. Visible Dave uses schema VDV1 and sends the page ID in the first field, including 1 for Demo and 13 for Scan.
+- `offline` signals loss of a previously available clock.
+
+This read-only feed uses control-rate delivery. It does not schedule sample-accurate audio or forward opaque scene snapshots. Native embedders call `NativeHost::update_session` and web embedders call `session_feed::update_browser` for the primary editor. Pass the current sample with its latest due cue on each poll and `None` on disconnect.

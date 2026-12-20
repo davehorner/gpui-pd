@@ -8,4 +8,4 @@ export function engineModule(){return compiled??=(async()=>{
  const wasmModule=response.headers?.get('Content-Type')?.split(';')[0]==='application/wasm'?await WebAssembly.compileStreaming(response):await WebAssembly.compile(await response.arrayBuffer());
  const workletUrl=new URL('./pd-worklet.js',import.meta.url);if(version)workletUrl.searchParams.set('v',version);
  return {wasmModule,workletUrl};
-})();}
+})().catch(error=>{compiled=undefined;throw error;});}
