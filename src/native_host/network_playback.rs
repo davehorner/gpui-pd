@@ -197,19 +197,24 @@ impl NativeHost {
         }
     }
 
+    fn installed_example(&self, frame: &Playback) -> bool {
+        self.examples.borrow().iter().any(|e| {
+            frame.example.as_ref() == Some(&e.id) && self.storage.join("pd").join(&e.path).is_file()
+        })
+    }
+
     pub fn follow_playback(&self, f: Playback, age: f64) -> Result<(), String> {
         if !f.valid() || !age.is_finite() {
             return Err("Invalid Pd playback state".into());
         }
         if self.loading.get() {
-            if self
-                .incoming
-                .borrow()
-                .as_ref()
-                .is_some_and(|(old, _, _)| old.example == f.example)
-            {
-                self.incoming
-                    .replace(Some((f, age, std::time::Instant::now())));
+            // Coalesce remote switches during a remote load. Leave local work
+            // alone and never accept a path or source from a peer.
+            let mut pending = self.incoming.borrow_mut();
+            if let Some((old, _, _)) = pending.as_ref() {
+                if old.example == f.example || (f.running && self.installed_example(&f)) {
+                    *pending = Some((f, age, std::time::Instant::now()));
+                }
             }
             return Ok(());
         }
@@ -257,12 +262,7 @@ impl NativeHost {
             return Ok(());
         };
         // Network peers cannot supply paths, patch source or arbitrary receivers.
-        let installed = self
-            .examples
-            .borrow()
-            .iter()
-            .any(|e| e.id == id && self.storage.join("pd").join(&e.path).is_file());
-        if !installed || !f.running {
+        if !self.installed_example(&f) || !f.running {
             return Ok(());
         }
         self.incoming

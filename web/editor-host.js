@@ -154,18 +154,26 @@ let sessionLayout,followingGeneration,followingLoad,latestPlayback;
 async function followPlayback(packet){
   latestPlayback={...packet,received:performance.now()};
   if(followingLoad)return;
-  const {frame}=packet;
-  if(frame.example && (!engineLoaded||currentExample?.id!==frame.example||followingGeneration!==frame.generation)){
-    if(!frame.running || (engineLoaded&&!currentExample))return;
-    followingLoad=true;
-    try {
+  // A new selection can arrive while the library or the previous patch loads.
+  // Re-read the latest checkpoint before opening and after each awaited load.
+  followingLoad=true;
+  try {
+    while(latestPlayback){
+      const {frame}=latestPlayback;
+      if(!frame.example || (engineLoaded && currentExample?.id===frame.example &&
+          followingGeneration===frame.generation))break;
+      if(!frame.running || (engineLoaded&&!currentExample))return;
       const library=await musicLibrary();
+      if(!latestPlayback) return;
+      const next=latestPlayback.frame;
+      if(next.example!==frame.example || next.generation!==frame.generation || !next.running)continue;
       const example=library.manifest.examples.find(e=>e.id===frame.example);
-      if(!latestPlayback||!example||!library.files.some(file=>file.path==='/pd/'+example.path))return;
+      if(!example||!library.files.some(file=>file.path==='/pd/'+example.path))return;
       await openExample(example.id);
+      if(!latestPlayback || !engineLoaded || currentExample?.id!==example.id)return;
       followingGeneration=frame.generation;
-    } finally {followingLoad=false;}
-  }
+    }
+  } finally {followingLoad=false;}
   const current=latestPlayback;
   if(!current||!engineLoaded||!sessionLayout||current.frame.layout!==sessionLayout[0]||
      (current.frame.example??null)!==(currentExample?.id??null))return;

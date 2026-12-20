@@ -258,7 +258,19 @@ impl EditorHost for NativeHost{
                 self.event("native-play-example","");
             }
             "play-example"=>self.event("native-play-example",""),
-            "example-document"=>{self.loading.set(false);self.play_example(serde_json::from_str(argument).map_err(|e|e.to_string())?)?;}
+            "example-document"=>{
+                self.loading.set(false);
+                // A newer remote example superseded this document while its
+                // editor events were queued. Never apply its controls here.
+                let next = self.incoming.borrow().as_ref()
+                    .and_then(|(frame,_,_)| frame.example.clone())
+                    .filter(|id| self.example_id().as_ref()!=Some(id));
+                if let Some(id)=next {
+                    if let Err(error)=self.dispatch("example",&id){self.incoming.take();return Err(error);}
+                } else {
+                    self.play_example(serde_json::from_str(argument).map_err(|e|e.to_string())?)?;
+                }
+            }
             "save-patch-folder"=>{
                 let request:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;
                 let directory=self.directory.borrow();let root=if *directory==self.storage{None}else{Some(directory.as_path())};
@@ -300,6 +312,26 @@ fn db(value:f32)->f32{if value>0.00001{20.*value.log10()}else{-100.}}
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn newer_bundled_selection_supersedes_loading_document(){
+        let storage=std::env::temp_dir().join(format!("pd-follow-{}-{}",std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&storage).unwrap();
+        let host=NativeHost::new_with_help(storage.clone(),false).unwrap();
+        let bundle:serde_json::Value=serde_json::from_str(&crate::library::test_bundle()).unwrap();
+        let bytes:Vec<u8>=serde_json::from_value(bundle["bytes"].clone()).unwrap();
+        host.mount(&bundle["manifest"].to_string(),&bytes).unwrap();
+        let frame=|id:&str,generation|crate::playback::Playback{
+            example:Some(id.into()),layout:1,generation,ms:0,running:true,baseline:vec![],events:vec![]
+        };
+        host.follow_playback(frame("editor-demo",1),10.).unwrap();
+        host.follow_playback(frame("test-javascript-ui",2),20.).unwrap();
+        host.follow_playback(frame("not-installed",3),30.).unwrap();
+        host.dispatch("example-document","{}").unwrap();
+        assert_eq!(host.example_id().as_deref(),Some("test-javascript-ui"));
+        assert_eq!(host.incoming.borrow().as_ref().unwrap().1,20.);
+        std::fs::remove_dir_all(storage).unwrap();
+    }
     #[test]
     fn assist_assets_use_library_root_for_nested_patches(){
         let storage=std::env::temp_dir().join(format!("pd-assist-assets-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));

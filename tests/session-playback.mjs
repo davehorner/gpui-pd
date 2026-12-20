@@ -37,3 +37,39 @@ test('late Pd worklet consumes timed controls once, then holds on stop',()=>{
   tick();
   assert.ok(tick().every(x=>x===0));
 });
+
+
+test('a newer bundled selection wins during a slow load without another checkpoint',async()=>{
+  const source=fs.readFileSync(new URL('../web/editor-host.js',import.meta.url),'utf8');
+  let release,started;
+  const loading=new Promise(resolve=>{started=resolve;});
+  const gate=new Promise(resolve=>{release=resolve;});
+  const opened=[],sent=[];
+  const examples=['shepard','fuego-salsa'].map(id=>({id,path:id+'.pd'}));
+  const env={
+    performance:{now:()=>100},engineLoaded:false,currentExample:null,
+    musicLibrary:async()=>({manifest:{examples},files:examples.map(e=>({path:'/pd/'+e.path}))}),
+    openExample:async id=>{
+      opened.push(id);
+      if(id==='shepard'){started();await gate;}
+      env.engineLoaded=true;
+      env.currentExample={id};
+    },
+    node:{port:{postMessage:m=>sent.push(m)}}
+  };
+  vm.runInNewContext(source.slice(source.indexOf('let sessionLayout,'),source.indexOf('async function loadPatch('))+';sessionLayout=[1,[]];',env);
+  const send=(example,generation,ms)=>env.followPlayback({age:10,frame:{
+    example,generation,ms,layout:1,running:true,baseline:[],events:[]
+  }});
+  const first=send('shepard',1,0);
+  await loading;
+  await send('fuego-salsa',2,100);
+  await send('fuego-salsa',2,180);
+  release();
+  await first;
+  assert.deepEqual(opened,['shepard','fuego-salsa']);
+  assert.deepEqual(sent.map(m=>[m.generation,m.ms]),[[2,190]]);
+  env.currentExample=null;
+  await send('shepard',3,0);
+  assert.equal(opened.length,2,'preserve a local custom document');
+});
