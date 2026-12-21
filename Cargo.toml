@@ -12,7 +12,7 @@ categories = ["multimedia::audio", "gui"]
 publish = ["crates-io"]
 license = "MIT"
 description = "GPUI Kit editor for the reusable Pure Data runtime"
-include = ["/src/**", "/docs/**", "/examples/**", "!/examples/groups/iron-current/Iron Current.wav", "/scripts/pd-shell/**", "/assets/**", "/patches/**", "!/patches/bachata-scratch.pd", "!/patches/extensions/**", "!/patches/help-metadata.json", "!/patches/pd-help.json", "!/patches/pd-help-search.json", "/help-release.json", "/web/*.js", "/public/library/core-manifest.json", "/public/library/core-assets.bin", "/public/licenses/**", "/build.rs", "/README.md", "/RELEASING.md", "/LICENSE"]
+include = ["/src/**", "/docs/**", "/examples/**", "!**/__pycache__/**", "!/examples/groups/iron-current/Iron Current.wav", "/scripts/pd-shell/**", "/assets/**", "/patches/**", "!/patches/bachata-scratch.pd", "!/patches/extensions/**", "!/patches/help-metadata.json", "!/patches/pd-help.json", "!/patches/pd-help-search.json", "/help-release.json", "/web/*.js", "/public/library/core-manifest.json", "/public/library/core-assets.bin", "/public/licenses/**", "/build.rs", "/README.md", "/RELEASING.md", "/LICENSE"]
 
 [package.metadata.docs.rs]
 features = ["web-assets"]
