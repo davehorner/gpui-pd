@@ -192,8 +192,8 @@ mod tests {
         let mut host=a.lock().unwrap();
         let mut peer=b.lock().unwrap();
         host.playback.lead_ms=crate::playback::control_lead_ms(Some(24.));
-        for (i,selector,values) in [(0,"float",vec![42]),(2,"bang",vec![])]{
-            assert!(host.queue_control(&serde_json::json!({"receiver":format!("__gpui_in_{}",doc.nodes[i].id),"selector":selector,"values":values})));
+        for (i,selector,values) in [(0,"float",vec![crate::Atom::Float(42.)]),(2,"bang",vec![])]{
+            assert!(host.queue_control(&format!("__gpui_in_{}",doc.nodes[i].id),selector,&values));
         }
         let silence=[[0.;CHANNELS];64];
         for _ in 0..35{host.render_synced(&silence);}

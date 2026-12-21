@@ -90,7 +90,7 @@ pub(crate) fn extend_edited_session(source:&str,baseline:&str,channels:&[(u64,St
 }
 
 /// Prefer explicit receivers. Otherwise use a clearly labelled Play/Start/Run control.
-pub(crate) fn transport_targets(doc:&crate::live::LiveDocument,play:bool)->Vec<(String,String,Vec<serde_json::Value>)>{
+pub(crate) fn transport_targets(doc:&crate::live::LiveDocument,play:bool)->Vec<(String,String,Vec<crate::Atom>)>{
     let bus=if play{"gpui-session-play"}else{"gpui-session-stop"};
     if doc.nodes.iter().any(|n|{let a=crate::model::atoms(&n.text);n.kind=="obj"&&matches!(a.first().map(String::as_str),Some("r"|"receive"))&&a.get(1).is_some_and(|v|v==bus)}){return vec![(bus.into(),"bang".into(),vec![])];}
     doc.nodes.iter().filter_map(|n|{
@@ -98,7 +98,7 @@ pub(crate) fn transport_targets(doc:&crate::live::LiveDocument,play:bool)->Vec<(
         let label=widget.label.trim().to_ascii_lowercase();
         let is_play=matches!(label.as_str(),"play"|"start"|"run");let is_stop=matches!(label.as_str(),"stop");
         let selector=if widget.name=="tgl"&&is_play{"float"}else if widget.name=="bng"&&if play{is_play}else{is_stop}{"bang"}else{return None};
-        Some((format!("__gpui_in_{}",n.id),selector.into(),if selector=="float"{vec![serde_json::json!(if play{1}else{0})]}else{vec![]}))
+        Some((format!("__gpui_in_{}",n.id),selector.into(),if selector=="float"{vec![crate::Atom::Float(if play{1.}else{0.})]}else{vec![]}))
     }).collect()
 }
 #[cfg(test)]mod transport_tests{
@@ -108,7 +108,7 @@ pub(crate) fn transport_targets(doc:&crate::live::LiveDocument,play:bool)->Vec<(
         let doc=document("#N canvas 0 0 500 400 12;#X obj 20 20 bng 20 250 50 0 empty empty START 0 -10 0 12 #ffffff #000000 #000000;#X obj 20 60 print transport-start;#X obj 200 20 bng 20 250 50 0 empty empty RANDOM 0 -10 0 12 #ffffff #000000 #000000;#X connect 0 0 1 0;");
         let targets=super::transport_targets(&doc,true);assert_eq!(targets.len(),1);
         let mut engine=pd_runtime::native::Engine::new(48000).unwrap();engine.editor_load(doc,&std::env::temp_dir()).unwrap();engine.take_prints();
-        for(receiver,selector,values)in targets{engine.message(&receiver,&selector,&values).unwrap();}
+        for(receiver,selector,values)in targets{engine.send_message(&receiver,&selector,&values).unwrap();}
         assert!(engine.take_prints().contains("transport-start: bang"));
     }
     #[test]fn explicit_transport_bus_prevents_duplicate_control_activation(){

@@ -455,7 +455,7 @@ export const editorHost={
     }
     if(command==='view-refresh'){post({type:'view',id:Number(argument),refresh:true});return;}
     if(command==='view'){post({type:'view',id:Number(argument)});return;}
-    if(command==='message'){const m=JSON.parse(argument);try{send(m.receiver,m.selector,m.values);}catch(e){log(e.message);}return;}
+    if(command==='message'){const m=typeof argument==='string'?JSON.parse(argument):argument;try{send(m.receiver,m.selector,m.values);}catch(e){log(e.message);}return;}
     if(command==='assist-asset'){
       const request=JSON.parse(argument);
       void musicLibrary().then(({files})=>{

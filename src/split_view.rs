@@ -98,6 +98,9 @@ impl crate::EditorHost for Host{
     fn output_levels(&self)->Option<[f32;7]>{self.local.output_levels()}
     fn mute_output(&self,value:bool){self.shared.set_mute(value);}
     fn volume_output(&self,value:f32){self.shared.set_volume(value);}
+    fn send_message(&self, receiver: &str, selector: &str, values: &[crate::Atom]) -> Result<(), String> {
+        self.local.send_message(receiver, selector, values)
+    }
     fn dispatch(&self,command:&str,argument:&str)->Result<(),String>{if matches!(command,"start"|"resume"|"example"|"example-document"){self.wants_running.set(true);if command=="example"{self.enabled.set(true);self.apply();}}if command=="stop"{self.wants_running.set(false);}self.local.dispatch(command,argument)}
     fn poll(&self)->Vec<(String,String)>{self.local.poll().into_iter().map(|(command,value)|if command=="event"&&self.shared.control_event(&value){("redraw".into(),String::new())}else{(command,value)}).collect()}
 }

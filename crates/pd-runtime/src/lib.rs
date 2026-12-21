@@ -21,3 +21,11 @@ pub enum Backend { #[default] Synth, Pd }
 impl Backend {
     pub fn name(self) -> &'static str { match self { Self::Synth => "Synth", Self::Pd => "Pure Data" } }
 }
+
+/// A scalar in a Pd message. Untagged serialization preserves external command compatibility.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Atom {
+    Float(f32),
+    Symbol(String),
+}

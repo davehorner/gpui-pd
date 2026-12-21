@@ -1,4 +1,8 @@
-# gpui-pd 0.1.8 release
+# gpui-pd 0.1.9 release
+
+Publish pd-runtime 0.1.6 before gpui-pd 0.1.9. The runtime and editor now pass typed Pd atoms through native and browser sessions. pd-engine-sys remains at 0.1.5.
+
+## gpui-pd 0.1.8 release
 
 Publish in order, waiting for each version to resolve on crates.io before proceeding.
 

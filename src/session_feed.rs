@@ -1,5 +1,5 @@
 //! Embedders provide already-due application messages in session clock time.
-use serde_json::{Value, json};
+use crate::Atom;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cue {
@@ -24,11 +24,11 @@ pub(crate) struct Feed {
 }
 
 // Pd floats have 24 significant bits. Split long timestamps at day boundaries.
-fn time(ms: f64) -> [Value; 3] {
+fn time(ms: f64) -> [Atom; 3] {
     [
-        json!((ms / 86400000.).floor()),
-        json!((ms.rem_euclid(86400000.) / 1000.).floor()),
-        json!(ms.rem_euclid(1000.)),
+        Atom::Float(((ms / 86400000.).floor()) as f32),
+        Atom::Float(((ms.rem_euclid(86400000.) / 1000.).floor()) as f32),
+        Atom::Float((ms.rem_euclid(1000.)) as f32),
     ]
 }
 
@@ -36,7 +36,7 @@ impl Feed {
     pub(crate) fn update(
         &mut self,
         sample: Option<Sample>,
-        mut send: impl FnMut(&str, &[Value]) -> bool,
+        mut send: impl FnMut(&str, &[Atom]) -> bool,
     ) {
         let Some(s) = sample else {
             if self.last.take().is_some() {
@@ -51,7 +51,7 @@ impl Feed {
         {
             self.last = Some(s.host_ms);
             let [d, t, m] = time(s.host_ms);
-            send("clock", &[d, t, m, json!(s.offset_ms), json!(s.rtt_ms)]);
+            send("clock", &[d, t, m, Atom::Float(s.offset_ms as f32), Atom::Float(s.rtt_ms as f32)]);
         }
         if let Some(c) = s.cue.filter(|c| Some(*c) != self.delivered) {
             let [d, t, m] = time(c.at_ms);
@@ -59,14 +59,14 @@ impl Feed {
             if send(
                 "cue",
                 &[
-                    json!(c.value as u16),
-                    json!(c.value >> 16),
-                    json!(c.schema as u16),
-                    json!(c.schema >> 16),
-                    json!(r as u16),
-                    json!((r >> 16) as u16),
-                    json!((r >> 32) as u16),
-                    json!(r >> 48),
+                    Atom::Float((c.value as u16) as f32),
+                    Atom::Float((c.value >> 16) as f32),
+                    Atom::Float((c.schema as u16) as f32),
+                    Atom::Float((c.schema >> 16) as f32),
+                    Atom::Float((r as u16) as f32),
+                    Atom::Float(((r >> 16) as u16) as f32),
+                    Atom::Float(((r >> 32) as u16) as f32),
+                    Atom::Float((r >> 48) as f32),
                     d,
                     t,
                     m,
@@ -89,11 +89,7 @@ pub fn update_browser(sample: Option<Sample>) {
     BROWSER.with(|f| {
         if let Some(feed) = f.borrow_mut().as_mut() {
             feed.update(sample, |selector, values| {
-                crate::dispatch(
-                    "message",
-                    &json!({"receiver":"emidi-session","selector":selector,"values":values})
-                        .to_string(),
-                )
+                crate::EditorHost::send_message(&crate::BrowserHost, "emidi-session", selector, values)
                 .is_ok()
             });
         }
@@ -128,10 +124,7 @@ mod tests {
             events.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
             ["clock", "cue", "offline", "clock", "cue"]
         );
-        assert_eq!(json!(events[0].1), json!([1., 1., 2.5, -3., 8.]));
-        assert_eq!(
-            json!(events[1].1),
-            json!([7, 0, 22136, 4660, 65535, 65535, 65535, 65535, 1., 1., 0.])
-        );
+        assert_eq!(events[0].1, [1., 1., 2.5, -3., 8.].map(Atom::Float));
+        assert_eq!(events[1].1, [7., 0., 22136., 4660., 65535., 65535., 65535., 65535., 1., 1., 0.].map(Atom::Float));
     }
 }

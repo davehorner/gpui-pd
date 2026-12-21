@@ -74,7 +74,7 @@ pub fn mark(m: Mark) {
         }
     });
 }
-pub(crate) fn capture(patch: &Patch, id: u32, selector: &str, values: &serde_json::Value) -> bool {
+pub(crate) fn capture(patch: &Patch, id: u32, selector: &str, values: &[crate::Atom]) -> bool {
     STATE.with_borrow_mut(|s| {
         if !s.viewer {
             return false;
@@ -97,7 +97,7 @@ pub(crate) fn capture(patch: &Patch, id: u32, selector: &str, values: &serde_jso
         let continuous = matches!(rule, Rule::Continuous(..));
         let value = match selector {
             "bang" => None,
-            "float" => values[0].as_f64().map(|v| v as f32),
+            "float" => match values.first() { Some(crate::Atom::Float(v)) => Some(*v), _ => None },
             _ => return false,
         };
         if s.play && rule.accepts(value) {
@@ -233,20 +233,20 @@ fn viewer_gestures_are_scoped_and_coalesced() {
             &patch,
             slots[3].unwrap(),
             "float",
-            &serde_json::json!([v])
+            &[crate::Atom::Float(v as f32)]
         ));
     }
     assert_eq!(take().unwrap().value, Some(0.));
     assert_eq!(take().unwrap().value, Some(1.));
     configure(Some((8, hash)), true, false);
-    assert!(capture(&patch, bang, "bang", &serde_json::json!([])));
+    assert!(capture(&patch, bang, "bang", &[]));
     assert!(take().is_none());
     configure(Some((8, hash)), true, true);
     for v in [200, 330] {
-        assert!(capture(&patch, slider, "float", &serde_json::json!([v])));
+        assert!(capture(&patch, slider, "float", &[crate::Atom::Float(v as f32)]));
     }
     for _ in 0..2 {
-        assert!(capture(&patch, bang, "bang", &serde_json::json!([])));
+        assert!(capture(&patch, bang, "bang", &[]));
     }
     let input = take().unwrap();
     assert_eq!((input.slot, input.value), (4, Some(330.)));
@@ -273,14 +273,14 @@ fn sustained_drag_retains_release() {
     let (hash, slots) = layout(&LiveDocument::new(&patch, false, false));
     configure(Some((1, hash)), true, true);
     for v in 150..350 {
-        capture(&patch, slots[4].unwrap(), "float", &serde_json::json!([v]));
+        capture(&patch, slots[4].unwrap(), "float", &[crate::Atom::Float(v as f32)]);
     }
     assert_eq!(take().unwrap().value, Some(349.));
     capture(
         &patch,
         slots[4].unwrap(),
         "float",
-        &serde_json::json!([440]),
+        &[crate::Atom::Float(440 as f32)],
     );
     assert!(take().is_none());
     STATE.with_borrow_mut(|s| s.last_slider = None);
@@ -299,7 +299,7 @@ fn waveform_and_number_controls_follow_patch_bounds() {
             &patch,
             slots[6].unwrap(),
             "float",
-            &serde_json::json!([v])
+            &[crate::Atom::Float(v as f32)]
         ));
     }
     for v in [2., 4., 0.] {
@@ -311,7 +311,7 @@ fn waveform_and_number_controls_follow_patch_bounds() {
             &patch,
             slots[7].unwrap(),
             "float",
-            &serde_json::json!([v])
+            &[crate::Atom::Float(v as f32)]
         ));
     }
     assert_eq!(take().unwrap().value, Some(990.));
@@ -492,7 +492,7 @@ fn message_box_clicks_are_discrete_host_scheduled_bangs() {
     patch.ensure_ids(&mut 40);
     let doc = LiveDocument::new(&patch, false, false);
     let (hash, slots) = layout(&doc);
-    let click = |i: usize| capture(&patch, slots[i].unwrap(), "bang", &serde_json::json!([]));
+    let click = |i: usize| capture(&patch, slots[i].unwrap(), "bang", &[]);
     configure(Some((8, hash)), true, false);
     assert!(click(0));
     assert!(take().is_none());

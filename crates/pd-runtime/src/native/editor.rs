@@ -41,7 +41,7 @@ impl Engine {
     pub fn dsp_active(&mut self)->bool{
         let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());let active=ffi::pd_getdspstate()!=0;ffi::libpd_set_instance(ffi::libpd_main_instance());active}
     }
-    pub fn set_dsp(&mut self,active:bool)->Result<(),String>{self.message("pd","dsp",&[serde_json::json!(if active{1}else{0})])}
+    pub fn set_dsp(&mut self,active:bool)->Result<(),String>{self.send_message("pd","dsp",&[crate::Atom::Float(if active{1.}else{0.})])}
     pub fn take_prints(&mut self)->String{PRINTS.get_or_init(Default::default).lock().unwrap().remove(&(self.instance.as_ptr() as usize)).unwrap_or_default()}
     pub fn editor_output_level(&mut self,level:f32){let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::gpui_pd_output_level(self.patch.as_ptr(),level.clamp(0.,1.));if !self.editor.is_null(){ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_gop_values();}ffi::libpd_set_instance(ffi::libpd_main_instance());}}
     pub fn search_path(&mut self,path:&std::path::Path)->Result<(),String>{
@@ -204,9 +204,37 @@ impl Engine {
         }
     }
     pub fn message(&mut self,receiver:&str,selector:&str,values:&[serde_json::Value])->Result<(),String>{
-        let receiver=c(receiver)?;let selector=c(selector)?;
-        let _guard=LOCK.lock().unwrap_or_else(|e|e.into_inner());
-        let result=unsafe{ffi::libpd_set_instance(self.instance.as_ptr());ffi::libpd_start_message(values.len() as i32);for value in values{if let Some(number)=value.as_f64(){ffi::libpd_add_float(number as f32);}else{ffi::libpd_add_symbol(c(value.as_str().ok_or("Invalid Pd message atom")?)?.as_ptr());}}let result=ffi::libpd_finish_message(receiver.as_ptr(),selector.as_ptr());if !self.editor.is_null(){ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());ffi::gpui_pd_gop_values();}ffi::libpd_set_instance(ffi::libpd_main_instance());result};
+        let atoms = values.iter().map(|v| serde_json::from_value(v.clone()).map_err(|e| e.to_string()))
+            .collect::<Result<Vec<crate::Atom>, _>>()?;
+        self.send_message(receiver, selector, &atoms)
+    }
+    pub fn send_message(&mut self, receiver: &str, selector: &str, values: &[crate::Atom]) -> Result<(), String> {
+        use crate::Atom;
+        let receiver = c(receiver)?;
+        let selector = c(selector)?;
+        let symbols = values.iter().filter_map(|v| match v {
+            Atom::Symbol(text) => Some(c(text)),
+            Atom::Float(_) => None,
+        }).collect::<Result<Vec<_>, _>>()?;
+        let mut symbols = symbols.iter();
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let result = unsafe {
+            ffi::libpd_set_instance(self.instance.as_ptr());
+            ffi::libpd_start_message(values.len() as i32);
+            for value in values {
+                match value {
+                    Atom::Float(n) => { ffi::libpd_add_float(*n); }
+                    Atom::Symbol(_) => { ffi::libpd_add_symbol(symbols.next().unwrap().as_ptr()); }
+                }
+            }
+            let result = ffi::libpd_finish_message(receiver.as_ptr(), selector.as_ptr());
+            if !self.editor.is_null() {
+                ffi::gpui_pd_context_select(self.editor,self.patch.as_ptr());
+                ffi::gpui_pd_gop_values();
+            }
+            ffi::libpd_set_instance(ffi::libpd_main_instance());
+            result
+        };
         check(result)
     }
 }

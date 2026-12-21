@@ -1,3 +1,6 @@
+macro_rules! floats {
+    ($($n:expr),+ $(,)?) => { &[$(crate::Atom::Float(($n) as f32)),+] };
+}
 use crate::model::{Node, Patch, Wire};
 use gpui_kit::component::{
     button::Button,
@@ -270,7 +273,7 @@ impl Editor {
         let controls=self.gop_controls();
         for(key,value)in &self.values{if let Ok(id)=key.parse::<u32>(){
             let node=self.patch.find_id(id).map(|(path,index)|&self.patch.at(&path).nodes[index]).or_else(||controls.iter().find(|(key,_)|*key==id).map(|(_,node)|node));
-            if node.is_some_and(crate::split_view::persistent_control){let _=self.host_bridge.dispatch("message",&serde_json::json!({"receiver":format!("__gpui_in_{id}"),"selector":"float","values":[value]}).to_string());}
+            if node.is_some_and(crate::split_view::persistent_control){let _=self.host_bridge.send_message(&format!("__gpui_in_{id}"),"float",floats!(*value));}
         }}
         self.engine_started=true;self.pending_structure=false;self.replace_document=false;self.restore_arrays=false;cx.notify();Ok(())
     }
@@ -612,7 +615,7 @@ impl Editor {
                     }
                 }
             } else if self.current().nodes[i].kind == "symbolatom" {
-                self.send(i, "symbol", serde_json::json!([text]));
+                self.send(i, "symbol", &[crate::Atom::Symbol(text.to_string())]);
             } else if let Ok(value) = text.parse::<f32>() {
                 if value.is_finite() {
                     self.set_control(i, value);
@@ -1040,14 +1043,14 @@ impl Editor {
                 if !crate::interaction::actions(&node).contains(&action){return Err("Unsupported control action".into());}
                 let current=self.values.get(&id.to_string()).copied().unwrap_or_else(||node.widget().map(|w|w.initial).unwrap_or(0.));
                 match action {
-                    "pointer"=>{let phase=request["phase"].as_u64().filter(|v|*v<=2).ok_or("Expected pointer phase 0, 1 or 2")?;let x=request["x"].as_f64().filter(|v|v.is_finite()).ok_or("Expected finite x")?;let y=request["y"].as_f64().filter(|v|v.is_finite()).ok_or("Expected finite y")?;self.send_gop(id,"_gpui_pointer",serde_json::json!([phase,x,y]));}
-                    "bang"=>{self.values.insert(id.to_string(),1.);self.bang_flashes.insert(id.to_string(),web_time::Instant::now()+std::time::Duration::from_millis(120));if let Some(i)=index{self.send(i,"bang",serde_json::json!([]));}else{self.send_gop(id,"bang",serde_json::json!([]));}}
+                    "pointer"=>{let phase=request["phase"].as_u64().filter(|v|*v<=2).ok_or("Expected pointer phase 0, 1 or 2")?;let x=request["x"].as_f64().filter(|v|v.is_finite()).ok_or("Expected finite x")?;let y=request["y"].as_f64().filter(|v|v.is_finite()).ok_or("Expected finite y")?;self.send_gop(id,"_gpui_pointer",floats!(phase,x,y));}
+                    "bang"=>{self.values.insert(id.to_string(),1.);self.bang_flashes.insert(id.to_string(),web_time::Instant::now()+std::time::Duration::from_millis(120));if let Some(i)=index{self.send(i,"bang",&[]);}else{self.send_gop(id,"bang",&[]);}}
                     "toggle"|"value"=>{
                         let value=if action=="toggle"{if current==0.{node.widget().map(|w|w.high).filter(|v|*v!=0.).unwrap_or(1.)}else{0.}}else{request["value"].as_f64().map(|v|v as f32).filter(|v|v.is_finite()).ok_or("Expected finite value")?};
                         if let Some(w)=node.widget(){if value<w.low.min(w.high)||value>w.low.max(w.high){return Err("Value outside control range".into());}}
-                        if let Some(i)=index{self.set_control(i,value);}else{self.values.insert(id.to_string(),value);self.send_gop(id,"float",serde_json::json!([value]));}
+                        if let Some(i)=index{self.set_control(i,value);}else{self.values.insert(id.to_string(),value);self.send_gop(id,"float",floats!(value));}
                     }
-                    "note"=>{let note=request["note"].as_u64().filter(|v|*v<=127).ok_or("Expected MIDI note 0..127")?;let velocity=request["velocity"].as_u64().filter(|v|*v<=127).ok_or("Expected velocity 0..127")?;if let Some(i)=index{self.send(i,"list",serde_json::json!([note,velocity]));}else{self.send_gop(id,"list",serde_json::json!([note,velocity]));}}
+                    "note"=>{let note=request["note"].as_u64().filter(|v|*v<=127).ok_or("Expected MIDI note 0..127")?;let velocity=request["velocity"].as_u64().filter(|v|*v<=127).ok_or("Expected velocity 0..127")?;if let Some(i)=index{self.send(i,"list",floats!(note,velocity));}else{self.send_gop(id,"list",floats!(note,velocity));}}
                     _=>unreachable!(),
                 }
             }
@@ -1494,12 +1497,11 @@ impl Editor {
         }else{self.sync_live();}
         Ok(())
     }
-    fn send(&mut self, index: usize, selector: &str, values: serde_json::Value) {
-        if crate::audience::capture(&self.patch,self.current().ids[index],selector,&values){return;}
+    fn send(&mut self, index: usize, selector: &str, values: &[crate::Atom]) {
+        if crate::audience::capture(&self.patch,self.current().ids[index],selector,values){return;}
         if let Err(error)=self.prepare_control_runtime(){self.logs.push(format!("Cannot prepare Pd controls: {error}"));return;}
-        self.record_control(self.current().ids[index],selector,&values);
-        let data = serde_json::json!({"receiver":format!("__gpui_in_{}",self.current().ids[index]),"selector":selector,"values":values});
-        if let Err(e) = self.host_bridge.dispatch("message", &data.to_string()) {
+        self.record_control(self.current().ids[index],selector,values);
+        if let Err(e) = self.host_bridge.send_message(&format!("__gpui_in_{}",self.current().ids[index]), selector, values) {
             self.logs.push(e);
         }
     }
@@ -1550,7 +1552,7 @@ impl Editor {
                 }
             }
         }
-        self.send(index, "float", serde_json::json!([value]));
+        self.send(index, "float", floats!(value));
     }
     fn properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.selected else { return };
@@ -1767,10 +1769,9 @@ impl Editor {
         }
         let (id,path,index)=stroke.resolve(&self.patch)?;
         let start=stroke.start as usize;
-        let mut values=vec![serde_json::json!(start)];
-        values.extend(stroke.samples.iter().map(|v|serde_json::json!(v)));
-        let message=serde_json::json!({"receiver":format!("__gpui_array_{id}"),"selector":"list","values":values});
-        self.host_bridge.dispatch("message",&message.to_string()).ok()?;
+        let mut values=vec![crate::Atom::Float(start as f32)];
+        values.extend(stroke.samples.iter().copied().map(crate::Atom::Float));
+        self.host_bridge.send_message(&format!("__gpui_array_{id}"),"list",&values).ok()?;
         let data=self.patch.at_mut(&path).data.get_mut(&index)?;
         let span=start..start+stroke.samples.len();
         data[span.clone()].copy_from_slice(&stroke.samples);
@@ -1811,8 +1812,7 @@ impl Editor {
                 old + (value - old) * step as f32 / distance as f32
             };
             data[i] = v;
-            let message = serde_json::json!({"receiver":format!("__gpui_array_{}",p.ids[index]),"selector":"list","values":[i,v]});
-            let _ = self.host_bridge.dispatch("message", &message.to_string());
+            let _=self.host_bridge.send_message(&format!("__gpui_array_{}",p.ids[index]),"list",floats!(i,v));
         }
         let id=p.ids[index];
         let samples=data[from.min(at)..=from.max(at)].to_vec();
@@ -1826,19 +1826,18 @@ impl Editor {
             for control in &view.controls {if let Some(mut node)=control.node.clone(){node.x+=p.nodes[i].x;node.y+=p.nodes[i].y;result.push((control.id,node));}}
         }}result
     }
-    fn record_control(&mut self,id:u32,selector:&str,values:&serde_json::Value){
+    fn record_control(&mut self,id:u32,selector:&str,values:&[crate::Atom]){
         if !self.interaction_recorder.active&&!self.help_interactions.active{return;}
         let index=self.current().ids.iter().position(|key|*key==id);
         let node=index.map(|i|self.current().nodes[i].clone()).or_else(||self.gop_controls().into_iter().find(|(key,_)|*key==id).map(|(_,n)|n));
         let event=serde_json::json!({"at_unix_ms":crate::help_audition::now_ms(),"id":id,"index":index,"path":self.path,"runtime_owner":self.runtime_frames.last().map(|v|v.owner),"actions":node.as_ref().map(crate::interaction::actions),"text":node.map(|n|n.text),"selector":selector,"values":values});
         self.interaction_recorder.push(event.clone());self.help_interactions.push(event);
     }
-    fn send_gop(&mut self,id:u32,selector:&str,values:serde_json::Value){
-        if crate::audience::capture(&self.patch,id,selector,&values){return;}
+    fn send_gop(&mut self,id:u32,selector:&str,values:&[crate::Atom]){
+        if crate::audience::capture(&self.patch,id,selector,values){return;}
         if let Err(error)=self.prepare_control_runtime(){self.logs.push(format!("Cannot prepare Pd controls: {error}"));return;}
-        self.record_control(id,selector,&values);
-        let argument=serde_json::json!({"receiver":format!("__gpui_in_{id}"),"selector":selector,"values":values});
-        if let Err(error)=self.host_bridge.dispatch("message",&argument.to_string()){self.logs.push(error);}
+        self.record_control(id,selector,values);
+        if let Err(error) = self.host_bridge.send_message(&format!("__gpui_in_{id}"), selector, values){self.logs.push(error);}
     }
     fn runtime_array_frames(&self)->Vec<(u32,(f32,f32,f32,f32),[f32;2])>{
         let mut result=vec![];let patch=self.current();
@@ -1852,34 +1851,34 @@ impl Editor {
         let Some(data)=self.runtime_arrays.get_mut(&id).filter(|d|!d.is_empty())else{return (0,0.);};
         let at=(((x-frame.0)/frame.2).clamp(0.,1.)*(data.len()-1)as f32).round()as usize;
         let value=range[0]+(range[1]-range[0])*((y-frame.1)/frame.3).clamp(0.,1.);let (from,old)=last.unwrap_or((at,value));let from=from.min(data.len()-1);let distance=at.abs_diff(from);
-        for step in 0..=distance{let index=if at>=from{from+step}else{from-step};let value=if distance==0{value}else{old+(value-old)*step as f32/distance as f32};data[index]=value;let message=serde_json::json!({"receiver":format!("__gpui_array_{id}"),"selector":"list","values":[index,value]});let _=self.host_bridge.dispatch("message",&message.to_string());}
+        for step in 0..=distance{let index=if at>=from{from+step}else{from-step};let value=if distance==0{value}else{old+(value-old)*step as f32/distance as f32};data[index]=value;let _=self.host_bridge.send_message(&format!("__gpui_array_{id}"),"list",floats!(index,value));}
         crate::audience::draw(&self.patch,id,from.min(at),&data[from.min(at)..=from.max(at)]);
         (at,value)
     }
     fn press_button(&mut self,id:u32,widget:&crate::model::Widget,value:f32){
-        if widget.count==2{self.send_gop(id,"bang",serde_json::json!([]));self.values.insert(id.to_string(),1.);self.bang_flashes.insert(id.to_string(),web_time::Instant::now()+std::time::Duration::from_millis(120));}
-        else{let value=if widget.count==0||value==0.{1.}else{0.};self.values.insert(id.to_string(),value);self.send_gop(id,"float",serde_json::json!([value]));if widget.count==0{self.pressed_buttons.insert(id);}}
+        if widget.count==2{self.send_gop(id,"bang",&[]);self.values.insert(id.to_string(),1.);self.bang_flashes.insert(id.to_string(),web_time::Instant::now()+std::time::Duration::from_millis(120));}
+        else{let value=if widget.count==0||value==0.{1.}else{0.};self.values.insert(id.to_string(),value);self.send_gop(id,"float",floats!(value));if widget.count==0{self.pressed_buttons.insert(id);}}
     }
     fn open_choices(&mut self,id:u32,window:&mut Window,cx:&mut Context<Self>){
         let choices=self.gops.values().flat_map(|v|v.controls.iter()).chain(self.runtime_nodes.values()).find(|c|c.id==id).map(|c|c.choices.clone()).unwrap_or_default();
-        let editor=cx.entity();window.open_dialog(cx,move|dialog,_,_|dialog.title("Select preset").w(px(260.)).child(div().v_flex().children(choices.iter().enumerate().map(|(index,label)|{let editor=editor.clone();Button::new(SharedString::from(format!("pd-choice-{index}"))).label(label.clone()).on_click(move|_,window,cx|{editor.update(cx,|editor,cx|{editor.send_gop(id,"float",serde_json::json!([index]));cx.notify();});window.close_dialog(cx);})}))).footer(Button::new("close-choices").label("Close").on_click(|_,window,cx|window.close_dialog(cx))));
+        let editor=cx.entity();window.open_dialog(cx,move|dialog,_,_|dialog.title("Select preset").w(px(260.)).child(div().v_flex().children(choices.iter().enumerate().map(|(index,label)|{let editor=editor.clone();Button::new(SharedString::from(format!("pd-choice-{index}"))).label(label.clone()).on_click(move|_,window,cx|{editor.update(cx,|editor,cx|{editor.send_gop(id,"float",floats!(index));cx.notify();});window.close_dialog(cx);})}))).footer(Button::new("close-choices").label("Close").on_click(|_,window,cx|window.close_dialog(cx))));
     }
     fn pad_press(&mut self,id:u32,node:Node,x:f32,y:f32){
         let w=node.widget().unwrap();let px=x-node.x;let py=w.height-(y-node.y);
-        self.send_gop(id,"_gpui_pointer",serde_json::json!([0,px,py]));
+        self.send_gop(id,"_gpui_pointer",floats!(0,px,py));
         self.drag=Some(Drag::Pad{id,node,x:px,y:py});
     }
     fn keyboard_press(&mut self,id:u32,node:Node,x:f32,y:f32){
         let Some(widget)=node.widget()else{return;};let note=keyboard_note(&widget,x-node.x,y-node.y);
         let velocity=keyboard_velocity(&widget,note,y-node.y);
-        self.send_gop(id,"list",serde_json::json!([note,velocity]));self.values.insert(id.to_string(),note);
+        self.send_gop(id,"list",floats!(note,velocity));self.values.insert(id.to_string(),note);
         self.drag=Some(Drag::Keyboard{id,node,note});
     }
     fn release_pointer(&mut self){
-        for id in std::mem::take(&mut self.pressed_buttons){self.send_gop(id,"float",serde_json::json!([0]));self.values.insert(id.to_string(),0.);}
+        for id in std::mem::take(&mut self.pressed_buttons){self.send_gop(id,"float",floats!(0));self.values.insert(id.to_string(),0.);}
         match self.drag.take(){
-            Some(Drag::Keyboard{id,note,..})=>{self.send_gop(id,"off",serde_json::json!([note]));self.values.insert(id.to_string(),-1.);}
-            Some(Drag::Pad{id,x,y,..})=>self.send_gop(id,"_gpui_pointer",serde_json::json!([2,x,y])),
+            Some(Drag::Keyboard{id,note,..})=>{self.send_gop(id,"off",floats!(note));self.values.insert(id.to_string(),-1.);}
+            Some(Drag::Pad{id,x,y,..})=>self.send_gop(id,"_gpui_pointer",floats!(2,x,y)),
             _=>{}
         }
         for(id,node)in self.gop_controls().into_iter().chain(self.current().ids.iter().copied().zip(self.current().nodes.iter().cloned())).collect::<Vec<_>>(){if node.widget().is_some_and(|w|w.name=="bng"){self.values.insert(id.to_string(),0.);}}
@@ -1887,7 +1886,7 @@ impl Editor {
     fn restore_canvas_press(&mut self){
         if let Some((id,value))=self.canvas_press_value.take(){
             if let Some(index)=self.current().ids.iter().position(|n|*n==id){self.set_control(index,value);}
-            else{self.values.insert(id.to_string(),value);self.send_gop(id,"float",serde_json::json!([value]));}
+            else{self.values.insert(id.to_string(),value);self.send_gop(id,"float",floats!(value));}
         }
     }
     pub(crate) fn pause_agent_pointer(&mut self){if let Some(pointer)=&mut self.agent_pointer{pointer.2=false;}self.agent_reveal=None;}
@@ -1936,7 +1935,7 @@ impl Editor {
         }}
         for (id,node) in self.gop_controls().into_iter().rev(){
             if id==0||x<node.x||y<node.y||x>node.x+node.width()||y>node.y+node.height(){continue;}
-            if node.kind=="msg" {self.send_gop(id,"bang",serde_json::json!([]));return true;}
+            if node.kind=="msg" {self.send_gop(id,"bang",&[]);return true;}
             let widget=node.widget();let value=self.values.get(&id.to_string()).copied().unwrap_or_else(||widget.as_ref().map(|w|w.initial).unwrap_or(0.));
             let next=if let Some(w)=&widget {match w.name.as_str(){
                 "pad"|"slider2d"|"circle"=>{self.pad_press(id,node.clone(),x,y);return true;},
@@ -1944,14 +1943,14 @@ impl Editor {
                 "button"=>{self.press_button(id,w,value);return true;},
                 "popmenu"=>{self.open_choices(id,window,cx);return true;},
                 "knob"=>{self.drag=Some(Drag::Gop{id,node:node.clone(),start:position,value});return true;},
-                "bng"=>{let r=w.width/2.;if ((x-node.x-r).powi(2)+(y-node.y-r).powi(2))>r*r{continue;}self.values.insert(id.to_string(),1.);self.send_gop(id,"bang",serde_json::json!([]));return true;},
+                "bng"=>{let r=w.width/2.;if ((x-node.x-r).powi(2)+(y-node.y-r).powi(2))>r*r{continue;}self.values.insert(id.to_string(),1.);self.send_gop(id,"bang",&[]);return true;},
                 "tgl"=>if value==0.{if w.high==0.{1.}else{w.high}}else{0.},
                 "hsl"|"vsl"=>{self.drag=Some(Drag::Gop{id,node:node.clone(),start:position,value});w.slider_value(if w.name=="hsl"{(x-node.x)/w.width}else{1.-(y-node.y)/w.height})},
                 "hradio"|"vradio"=>{let t=if w.name=="hradio"{(x-node.x)/w.width}else{(y-node.y)/w.height};(t*w.count as f32).floor().clamp(0.,w.high)},
                 "nbx"|"numbox~"=>{self.drag=Some(Drag::Gop{id,node:node.clone(),start:position,value});return true;},
                 _=>continue,
             }}else if node.kind=="floatatom" {self.drag=Some(Drag::Gop{id,node:node.clone(),start:position,value});return true;}else{continue;};
-            self.values.insert(id.to_string(),next);self.send_gop(id,"float",serde_json::json!([next]));return true;
+            self.values.insert(id.to_string(),next);self.send_gop(id,"float",floats!(next));return true;
         }false
     }
     fn open_text_buffer(&mut self,name:&str,window:&mut Window,cx:&mut Context<Self>){
@@ -2006,7 +2005,7 @@ impl Editor {
                     self.open_text_buffer(&args[3],window,cx);return;
                 }
                 if args.first().is_some_and(|name|name=="js") {if let Some(name)=args.get(1){self.open_text_buffer(name,window,cx);}return;}
-                if n.text=="loadbang" {self.send(i,"loadbang",serde_json::json!([0]));cx.notify();return;}
+                if n.text=="loadbang" {self.send(i,"loadbang",floats!(0));cx.notify();return;}
             }
             let (w, h) = self.current().dimensions(i);
             let (ins, outs) = self.current().ports(i);
@@ -2099,7 +2098,7 @@ impl Editor {
                     "knob"=>{self.drag=Some(Drag::Control{index:i,start:ev.position,value:self.value(i)}); }
                     "bng" => {
                         self.values.insert(self.current().ids[i].to_string(), 1.);
-                        self.send(i, "bang", serde_json::json!([]));
+                        self.send(i, "bang", &[]);
                     }
                     "tgl" => self.set_control(
                         i,
@@ -2143,7 +2142,7 @@ impl Editor {
                     _ => {}
                 }
             } else if n.kind == "msg" {
-                self.send(i, "bang", serde_json::json!([]));
+                self.send(i, "bang", &[]);
             } else if n.kind == "floatatom" {
                 self.drag = Some(Drag::Control {
                     index: i,
@@ -2227,19 +2226,19 @@ impl Editor {
                     moved,
                 })
             }
-            Drag::Pad{id,node,..}=>{let w=node.widget().unwrap();let px=x-node.x;let py=w.height-(y-node.y);self.send_gop(id,"_gpui_pointer",serde_json::json!([1,px,py]));Some(Drag::Pad{id,node,x:px,y:py})}
+            Drag::Pad{id,node,..}=>{let w=node.widget().unwrap();let px=x-node.x;let py=w.height-(y-node.y);self.send_gop(id,"_gpui_pointer",floats!(1,px,py));Some(Drag::Pad{id,node,x:px,y:py})}
             Drag::Keyboard{id,node,note}=>{
                 let widget=node.widget().unwrap();let next=keyboard_note(&widget,x-node.x,y-node.y);
                 if next!=note&&x>=node.x&&x<node.x+widget.width&&y>=node.y&&y<node.y+widget.height{
-                    self.send_gop(id,"off",serde_json::json!([note]));
-                    self.send_gop(id,"list",serde_json::json!([next,keyboard_velocity(&widget,next,y-node.y)]));self.values.insert(id.to_string(),next);
+                    self.send_gop(id,"off",floats!(note));
+                    self.send_gop(id,"list",floats!(next,keyboard_velocity(&widget,next,y-node.y)));self.values.insert(id.to_string(),next);
                     Some(Drag::Keyboard{id,node,note:next})
                 }else{Some(Drag::Keyboard{id,node,note})}
             }
             Drag::RuntimeArray{id,frame,range,last}=>{let last=self.draw_runtime_array(id,frame,range,x,y,Some(last));Some(Drag::RuntimeArray{id,frame,range,last})}
             Drag::Gop{id,node,start,value}=>{
                 let next=if let Some(w)=node.widget(){if w.name=="knob"{w.slider_value(w.fraction(value)-f32::from((ev.position-start).y)/100.)}else if w.name=="hsl"||w.name=="vsl"{w.slider_value(if w.name=="hsl"{(x-node.x)/w.width}else{1.-(y-node.y)/w.height})}else{(value-f32::from((ev.position-start).y)).clamp(w.low.min(w.high),w.low.max(w.high))}}else{value-f32::from((ev.position-start).y)};
-                self.values.insert(id.to_string(),next);self.send_gop(id,"float",serde_json::json!([next]));Some(Drag::Gop{id,node,start,value})
+                self.values.insert(id.to_string(),next);self.send_gop(id,"float",floats!(next));Some(Drag::Gop{id,node,start,value})
             }
             Drag::Control {
                 index,

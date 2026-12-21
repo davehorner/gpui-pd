@@ -113,6 +113,10 @@ pub trait EditorHost {
     fn asset_bytes(&self,_name:&str)->Option<Vec<u8>>{None}
     /// Offline tour data resolved relative to the mounted application library.
     fn assist_asset_bytes(&self,name:&str)->Option<Vec<u8>>{self.asset_bytes(name)}
+    fn send_message(&self, receiver: &str, selector: &str, values: &[crate::Atom]) -> Result<(), String> {
+        // Compatibility for external hosts implementing only the text command interface.
+        self.dispatch("message", &serde_json::json!({ "receiver":receiver, "selector":selector, "values":values }).to_string())
+    }
     fn dispatch(&self, command: &str, argument: &str) -> Result<(), String>;
     fn poll(&self)->Vec<(String,String)>{vec![]}
     fn native_files(&self)->bool{false}
@@ -126,6 +130,10 @@ pub struct BrowserHost;
 #[wasm_bindgen::prelude::wasm_bindgen(module="/web/help-audition.js")]
 extern "C" {#[wasm_bindgen::prelude::wasm_bindgen(js_name=takeHelpResults)] fn browser_help_results()->String;}
 impl EditorHost for BrowserHost {
+    #[cfg(target_family="wasm")]
+    fn send_message(&self, receiver: &str, selector: &str, values: &[crate::Atom]) -> Result<(), String> {
+        host_message("message", &js_message(receiver, selector, values)?).map_err(|e| format!("{e:?}"))
+    }
     #[cfg(target_family="wasm")]
     fn release_session(&self)->Result<(),String>{dispatch("release-session","")}
     fn prepare_playback(&self,name:&str,sample_id:Option<&str>){let _=dispatch("playback-profile",&serde_json::json!({"name":name,"id":sample_id}).to_string());}
@@ -239,6 +247,8 @@ use wasm_bindgen::prelude::*;
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(catch, js_namespace = pdHost, js_name = dispatch)]
+    fn host_message(command: &str, source: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, js_namespace = pdHost, js_name = dispatch)]
     fn host_dispatch(command: &str, source: &str) -> Result<(), JsValue>;
 }
@@ -464,3 +474,21 @@ mod mcp_remote;
 
 /// Saved native main-window geometry for applications embedding the Pd workspace.
 pub fn restored_window_bounds(cx:&App)->Option<WindowBounds>{window_state::bounds("main",cx)}
+
+pub use pd_runtime::Atom;
+
+#[cfg(target_family="wasm")]
+fn js_message(receiver: &str, selector: &str, values: &[Atom]) -> Result<JsValue, String> {
+    let message = js_sys::Object::new();
+    let atoms = js_sys::Array::new();
+    for atom in values {
+        atoms.push(&match atom {
+            Atom::Float(n) => JsValue::from_f64(*n as f64),
+            Atom::Symbol(text) => JsValue::from_str(text),
+        });
+    }
+    for (key, value) in [("receiver", receiver.into()), ("selector", selector.into()), ("values", JsValue::from(atoms))] {
+        js_sys::Reflect::set(&message, &JsValue::from_str(key), &value).map_err(|e| format!("{e:?}"))?;
+    }
+    Ok(message.into())
+}

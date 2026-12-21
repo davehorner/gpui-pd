@@ -14,7 +14,7 @@ impl State {
             Some(true) => {}
         }
         feed.update(sample, |selector, values| {
-            engine.message("emidi-session", selector, values).is_ok()
+            engine.send_message("emidi-session", selector, values).is_ok()
         });
         true
     }
@@ -109,7 +109,7 @@ impl NativeHost{
         let Some(doc)=self.transport.borrow().clone()else{return Ok(())};
         let Some(audio)=self.audio.borrow().as_ref().map(|a|a.state.clone())else{return Ok(())};
         let mut state=audio.lock().unwrap();
-        for(receiver,selector,values)in crate::session_document::transport_targets(&doc,play){state.engine.message(&receiver,&selector,&values)?;}
+        for(receiver,selector,values)in crate::session_document::transport_targets(&doc,play){state.engine.send_message(&receiver,&selector,&values)?;}
         Ok(())
     }
     fn session_control_messages(&self,doc:&LiveDocument,force:bool)->Vec<(String,f32)>{
@@ -189,6 +189,19 @@ impl EditorHost for NativeHost{
     fn mute_output(&self,muted:bool){self.mute(muted);}
     fn volume_output(&self,volume:f32){self.volume(volume);}
     fn native_files(&self)->bool{true}
+    fn send_message(&self, receiver: &str, selector: &str, values: &[crate::Atom]) -> Result<(), String> {
+        let state=self.audio()?;let mut state=state.lock().unwrap();
+        if state.running && state.queue_control(receiver, selector, values){
+            if let Some(send)=self.publish_control.borrow().as_ref(){
+                if let Some(delta)=state.delta(){
+                    drop(state);
+                    send(delta);
+                }
+            }
+            return Ok(())
+        }
+        state.engine.send_message(receiver, selector, values)
+    }
     fn dispatch(&self,command:&str,argument:&str)->Result<(),String>{
         match command{
             "help-load"=>{
@@ -212,7 +225,7 @@ impl EditorHost for NativeHost{
             "start"=>{let doc:LiveDocument=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;let initial_controls=self.session_control_messages(&doc,true);let mut state=state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));state.engine.editor_sync(doc.clone(),&self.directory.borrow())?;
                 state.playback.start_document(&doc,self.example_id());
                 state.feed=Default::default();
-                for(receiver,value)in initial_controls{state.engine.message(&receiver,"set",&[serde_json::json!(value)])?;}
+                for(receiver,value)in initial_controls{state.engine.send_message(&receiver,"set",&[crate::Atom::Float(value)])?;}
                 *self.transport.borrow_mut()=Some(doc.clone());self.initialize_playback(&mut state.engine,&doc)?;
                 state.engine.set_dsp(true)?;state.running=true;self.event("event","DSP on");}
             "sync"=>{if self.loading.get(){return Ok(());}let doc:LiveDocument=serde_json::from_str(argument).map_err(|e|e.to_string())?;*self.transport.borrow_mut()=Some(doc.clone());let initial_controls=self.session_control_messages(&doc,false);if let Some(a)=self.audio.borrow().as_ref(){let mut state=a.state.lock().unwrap();state.has_audio_input=doc.nodes.iter().any(|n|n.kind=="obj"&&n.text.split_whitespace().next()==Some("adc~"));if doc.scope==0 {
@@ -226,7 +239,7 @@ impl EditorHost for NativeHost{
                             state.playback.begin(&doc,id);
                         }
                     } else {state.playback.slots=slots;}
-                } state.engine.editor_sync(doc,&self.directory.borrow())?;for(receiver,value)in initial_controls{state.engine.message(&receiver,"set",&[serde_json::json!(value)])?;}}}
+                } state.engine.editor_sync(doc,&self.directory.borrow())?;for(receiver,value)in initial_controls{state.engine.send_message(&receiver,"set",&[crate::Atom::Float(value)])?;}}}
             "session-document"|"session-local"=>{
                 if let Some(a)=self.audio.borrow().as_ref(){a.state.lock().unwrap().playback.session_document=command=="session-document";}
             }
@@ -239,17 +252,12 @@ impl EditorHost for NativeHost{
             "canvas-mouse"=>{let v:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;if let Some(a)=self.audio.borrow().as_ref(){let pair=|key:&str|std::array::from_fn(|i|v[key][i].as_f64().unwrap_or(0.) as f32);a.state.lock().unwrap().engine.editor_canvas_mouse(v["id"].as_u64().unwrap_or(0) as u32,v["phase"].as_i64().unwrap_or(1) as i32,pair("position"),pair("screen"),pair("delta"));}}
             "view-adopt"=>{}
             "view"=>{let id=argument.parse().map_err(|_|"Invalid runtime view ID")?;let state=self.audio()?;let view=state.lock().unwrap().engine.editor_view(id)?;self.event("view-feedback",view);}
-            "message"=>{let m:serde_json::Value=serde_json::from_str(argument).map_err(|e|e.to_string())?;let state=self.audio()?;let mut state=state.lock().unwrap();
-                if state.running && state.queue_control(&m){
-                    if let Some(send)=self.publish_control.borrow().as_ref(){
-                        if let Some(delta)=state.delta(){
-                            drop(state);
-                            send(delta);
-                        }
-                    }
-                    return Ok(())
-                }
-                state.engine.message(m["receiver"].as_str().ok_or("Missing receiver")?,m["selector"].as_str().ok_or("Missing selector")?,m["values"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;}
+            "message"=>{
+                #[derive(serde::Deserialize)]
+                struct Message { receiver:String, selector:String, #[serde(default)] values:Vec<crate::Atom> }
+                let m:Message=serde_json::from_str(argument).map_err(|e|e.to_string())?;
+                self.send_message(&m.receiver, &m.selector, &m.values)?;
+            }
             "example"=>{
                 let example=self.examples.borrow().iter().find(|e|e.id==argument).cloned().ok_or("Unknown Pd example")?;
                 #[cfg(not(feature="help-none"))]
@@ -420,7 +428,7 @@ impl crate::Editor{
   let mut patch=crate::model::Patch::parse(&crate::session_document::source(&[(1,"Tone".into(),1.,false)],0.4,false)).unwrap();patch.ensure_ids(&mut 1);
   let doc=LiveDocument::new(&patch,false,false);let route=doc.nodes.iter().find(|n|n.text.contains("gpui-session-1-route")).unwrap().id;
   let mut engine=pd_runtime::native::Engine::new(48000).unwrap();engine.editor_load(doc.clone(),&dir).unwrap();engine.take_prints();
-  for(receiver,value)in host.session_control_messages(&doc,true){engine.message(&receiver,"set",&[serde_json::json!(value)]).unwrap();}
+  for(receiver,value)in host.session_control_messages(&doc,true){engine.send_message(&receiver,"set",&[crate::Atom::Float(value)]).unwrap();}
   engine.editor_gops().unwrap();assert!(engine.editor_feedback().contains(&(route.to_string(),1.)));
   assert!(!engine.take_prints().contains("__GPUI_SESSION__"));assert!(host.session_control_messages(&doc,false).is_empty());
   host.graph.lock().unwrap().command(r#"{"action":"connect","document":1,"to":"session"}"#).unwrap();

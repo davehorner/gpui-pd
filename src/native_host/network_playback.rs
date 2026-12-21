@@ -152,19 +152,11 @@ impl State {
         Some(delta)
     }
 
-    pub(super) fn queue_control(&mut self, m: &serde_json::Value) -> bool {
-        let Some(id) = m["receiver"]
-            .as_str()
-            .and_then(|r| self.playback.message_control(r))
-        else {
-            return false;
-        };
-        let value = match m["selector"].as_str() {
-            Some("bang") => None,
-            Some("float") => match m["values"][0].as_f64() {
-                Some(v) if (v as f32).is_finite() => Some(v as f32),
-                _ => return false,
-            },
+    pub(super) fn queue_control(&mut self, receiver:&str, selector:&str, values:&[crate::Atom]) -> bool {
+        let Some(id) = self.playback.message_control(receiver) else { return false };
+        let value = match (selector, values.first()) {
+            ("bang", _) => None,
+            ("float", Some(crate::Atom::Float(v))) if v.is_finite() => Some(*v),
             _ => return false,
         };
         self.playback.record(self.rate, id, value)
@@ -213,8 +205,8 @@ impl State {
                     let _ = match e.value {
                         Some(v) => self
                             .engine
-                            .message(&receiver, "float", &[serde_json::json!(v)]),
-                        None => self.engine.message(&receiver, "bang", &[]),
+                            .send_message(&receiver, "float", &[crate::Atom::Float(v)]),
+                        None => self.engine.send_message(&receiver, "bang", &[]),
                     };
                 }
             }
@@ -245,12 +237,11 @@ impl NativeHost {
             .as_ref()
             .and_then(|a| a.state.lock().ok()?.playback.id(slot))
             .ok_or("Probe unavailable")?;
-        let (selector, values) = if let Some(v) = value {
-            ("float", vec![v])
-        } else {
-            ("bang", vec![])
-        };
-        self.dispatch("message",&serde_json::json!({"receiver":format!("__gpui_in_{id}"),"selector":selector,"values":values}).to_string())
+        let receiver = format!("__gpui_in_{id}");
+        match value {
+            Some(v) => self.send_message(&receiver, "float", &[crate::Atom::Float(v)]),
+            None => self.send_message(&receiver, "bang", &[]),
+        }
     }
     #[cfg(any(debug_assertions, feature = "pd-timing"))]
     pub fn probe_samples(&self) -> Vec<(u64, &'static str, std::time::Instant, u64)> {
